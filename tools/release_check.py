@@ -13,14 +13,16 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = {"core": ROOT / "core", "qguard": ROOT / "products/tls", "qreadiness": ROOT / "products/readiness", "qvpn": ROOT / "products/vpn"}
-TITLES = {"core": "Acxelin Core", "qguard": "Acxelin QGuard", "qreadiness": "Acxelin QReadiness", "qvpn": "Acxelin QVPN"}
+FOLDERS = {"core": ROOT / "core", "qguard": ROOT / "products/tls", "qreadiness": ROOT / "products/readiness",
+           "qvpn": ROOT / "products/vpn", "qverify": ROOT / "products/verify"}
+TITLES = {"core": "Acxelin Core", "qguard": "Acxelin QGuard", "qreadiness": "Acxelin QReadiness",
+          "qvpn": "Acxelin QVPN", "qverify": "Acxelin QVerify"}
 
 
 def parse_tag(tag):
-    m = re.fullmatch(r"(?:refs/tags/)?(core|qguard|qvpn|qreadiness)-v(\d+\.\d+\.\d+)", tag)
+    m = re.fullmatch(rf"(?:refs/tags/)?({'|'.join(FOLDERS)})-v(\d+\.\d+\.\d+)", tag)
     if not m:
-        raise ValueError(f"{tag!r} is not a release tag: use core-vX.Y.Z, qguard-vX.Y.Z, qvpn-vX.Y.Z or qreadiness-vX.Y.Z")
+        raise ValueError(f"{tag!r} is not a release tag: use PRODUCT-vX.Y.Z, where PRODUCT is one of {', '.join(FOLDERS)}")
     return m.group(1), m.group(2)
 
 

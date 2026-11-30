@@ -3,7 +3,7 @@ name: release-products
 # product whose acxelin-core range has no released core in it.
 on:
   push:
-    tags: ["core-v*", "qguard-v*", "qvpn-v*", "qreadiness-v*"]
+    tags: ["core-v*", "qguard-v*", "qvpn-v*", "qreadiness-v*", "qverify-v*"]
 permissions:
   contents: read
 jobs:
