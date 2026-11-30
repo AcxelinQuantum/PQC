@@ -1,0 +1,302 @@
+import datetime as dt
+import asyncio
+import http.client
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import socket
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from acxelin_core import openssl, tls
+from acxelin_core.pki import CA
+from acxelin_core.pki.ocsp import respond
+from acxelin_verify import verification as verify
+
+
+@pytest.fixture
+def credentials(tmp_path):
+    now = dt.datetime.now(dt.timezone.utc)
+    key = ec.generate_private_key(ec.SECP256R1())
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    san = x509.DNSName("localhost")
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "root")])
+    def builder(subject, public_key):
+        return (x509.CertificateBuilder().subject_name(subject).issuer_name(name).public_key(public_key)
+                .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=2))
+                .not_valid_after(now + dt.timedelta(days=2)))
+    root = (builder(name, ca_key.public_key()).add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), False)
+            .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), True)
+            .sign(ca_key, hashes.SHA256()))
+    leaf = (builder(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]), key.public_key())
+            .add_extension(x509.SubjectAlternativeName([san]), False)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False)
+            .sign(ca_key, hashes.SHA256()))
+    ca, cert, private = [tmp_path / f for f in ("ca.pem", "cert.pem", "key.pem")]
+    ca.write_bytes(root.public_bytes(serialization.Encoding.PEM))
+    cert.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+    private.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    return ca, cert, private
+
+
+@pytest.mark.skipif(openssl.available() is not None, reason="requires OpenSSL 3.5+")
+def test_ordinary_hybrid_and_classical_observations(credentials):
+    ca, cert, key = credentials
+    policy = tls.Policy("fixture", "X25519MLKEM768:X25519", None, "TLS_AES_128_GCM_SHA256")
+    ctx = tls.server_context(policy, cert, key)
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as pool:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+        def serve():
+            for _ in range(3):
+                raw, _ = listener.accept()
+                with ctx.wrap(raw, timeout=4):
+                    pass
+        server = pool.submit(serve)
+        try:
+            target = verify.Endpoint("127.0.0.1", listener.getsockname()[1], "localhost", ca, addresses=("127.0.0.1",))
+            report = verify.endpoint_report(target, "hybrid")
+            checks = {c["check"]: c for c in report["checks"]}
+            assert checks["trust"]["verdict"] == "PASS"
+            assert checks["group"]["verdict"] == "PASS"
+            assert checks["classical_exposure"]["accepted"] is True
+            assert report["tls"]["signature"].lower() == "ecdsa_secp256r1_sha256"
+            assert report["verdict"] == "PASS"
+        finally:
+            listener.close()
+            ctx.close()
+        server.result()
+
+
+def test_offline_credentials_check_identity_and_match(credentials):
+    ca, cert, key = credentials
+    bundle = verify.Credential(cert, ca, "server", "localhost", key)
+    assert verify.credential_report(bundle, "observe")["verdict"] == "PASS"
+    bad = verify.Credential(cert, ca, "server", "elsewhere.example", key)
+    assert verify.credential_report(bad, "observe")["verdict"] == "FAIL"
+    private = ec.generate_private_key(ec.SECP256R1())
+    other = cert.with_name("other-key.pem")
+    other.write_bytes(private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    mismatched = verify.credential_report(verify.Credential(cert, ca, "server", "localhost", other), "observe")
+    assert next(c for c in mismatched["checks"] if c["check"] == "key_match")["verdict"] == "FAIL"
+
+
+def test_revocation_evidence_must_be_authenticated_and_fresh(tmp_path):
+    ca = CA.init(tmp_path / "ca", "Verify scenario root")
+    directory, record = ca.issue("fixture.example", "server")
+    leaf = x509.load_pem_x509_certificate((directory / "cert.pem").read_bytes())
+    result = {"chain": [leaf, ca.cert], "staple": None}
+    assert verify.revocation(result, True)["verdict"] == "INCONCLUSIVE"
+    result["staple"] = respond(ca, leaf)
+    assert verify.revocation(result, True)["verdict"] == "PASS"
+    ca.revoke(record.serial)
+    result["staple"] = respond(ca, leaf)
+    assert verify.revocation(result, True)["verdict"] == "FAIL"
+
+
+def test_inventory_rejects_path_and_host_overrides(tmp_path, monkeypatch):
+    from acxelin_verify.service import Service
+
+    app = Service({}, {}, tmp_path)
+    monkeypatch.setattr(verify, "endpoint_report", lambda *a: pytest.fail("unauthorized network access"))
+    with pytest.raises(ValueError):
+        app.call("verify_endpoint", {"endpoint_id": "host.invalid", "policy_id": "observe"})
+    with pytest.raises(ValueError):
+        app.call("verify_endpoint", {"endpoint_id": "host.invalid", "policy_id": "observe", "host": "localhost"})
+    with pytest.raises(ValueError):
+        app.call("verify_result", {"run_id": str(Path("..") / "private")})
+
+
+def test_dns_change_to_private_address_is_refused(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
+        (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 443)),
+    ])
+    with pytest.raises(ValueError):
+        verify.resolve(verify.Endpoint("public.example", 443, "public.example"))
+
+
+def test_console_and_stdio_agree_and_enforce_separate_access(credentials, tmp_path):
+    from acxelin_core.console import serve
+    from acxelin_verify.console import build
+    from acxelin_verify.service import Service, load
+
+    ca, cert, key = credentials
+    config = tmp_path / "verify.toml"
+    config.write_text(f"""[credentials.fixture]
+purpose = "server"
+identity = "localhost"
+ca = "{ca.name}"
+cert = "{cert.name}"
+key = "{key.name}"
+""", encoding="utf-8")
+    home = tmp_path / "home"
+    endpoints, creds, revision = load(config)
+    app = build(Service(endpoints, creds, home, revision))
+    assert b"brandbar" in app.html and b"Host Grotesk" in app.html and b"<!--LOGO-->" not in app.html
+    server = serve(app)
+    port = server.server_address[1]
+
+    def request(method, path, body=None, **headers):
+        with_headers = {"Content-Type": "application/json"} | headers
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request(method, "/api/" + path, json.dumps(body) if body is not None else None, with_headers)
+            answer = conn.getresponse()
+            assert answer.getheader("Set-Cookie") is None
+            return answer.status, json.loads(answer.read())
+        finally:
+            conn.close()
+
+    try:
+        assert request("GET", "inventory")[0] == 401
+        ticket = app.sessions.ticket()
+        assert request("POST", "session", {"ticket": ticket}, Origin="https://elsewhere.example")[0] == 403
+        assert request("GET", "inventory", Host="elsewhere.example")[0] == 421
+        status, session = request("POST", "session", {"ticket": ticket})
+        assert status == 200
+        assert request("POST", "session", {"ticket": ticket})[0] == 401
+        status, saved = request("POST", "credential", {"credential_id": "fixture", "policy_id": "observe"},
+                                Authorization="Bearer " + session["token"])
+        assert status == 200 and saved["verdict"] == "PASS"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    pytest.importorskip("mcp")
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
+
+    async def exercise():
+        args = ["-m", "acxelin_verify", "--home", str(home), "--config", str(config), "mcp"]
+        async with Client(StdioServerParameters(command=sys.executable, args=args), read_timeout_seconds=20) as client:
+            allowed = await client.call_tool("verify_result", {"run_id": saved["run_id"]})
+            assert not allowed.is_error and allowed.structured_content["checks"] == saved["checks"]
+            refused = await client.call_tool("verify_result", {"run_id": saved["run_id"], "token": session["token"]})
+            assert refused.is_error and refused.structured_content["verdict"] == "DENIED"
+            denied = await client.call_tool("verify_endpoint", {"endpoint_id": "unconfigured", "policy_id": "observe"})
+            assert denied.is_error and denied.structured_content["verdict"] == "DENIED"
+
+    asyncio.run(exercise())
+
+
+def test_browser_console_uses_shared_style_and_renders_a_report(credentials, tmp_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    from acxelin_core.console import serve
+    from acxelin_verify.console import build
+    from acxelin_verify.service import Service
+
+    ca, cert, key = credentials
+    app = build(Service({}, {"fixture": verify.Credential(cert, ca, "server", "localhost", key)}, tmp_path / "home"))
+    server = serve(app)
+    try:
+        with playwright.sync_playwright() as runtime:
+            try:
+                browser = runtime.chromium.launch()
+            except playwright.Error as error:
+                pytest.skip(f"Chromium unavailable: {str(error).splitlines()[0]}")
+            with browser:
+                for width in (1200, 390):
+                    page = browser.new_page(viewport={"width": width, "height": 820})
+                    page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
+                    page.get_by_text("Choose an inventory item.", exact=True).wait_for()
+                    page.locator("#mode").select_option("credential")
+                    page.get_by_role("button", name="Run Verify").click()
+                    page.get_by_role("heading", name="Verification report").wait_for()
+                    assert page.locator(".brandbar .logo svg").is_visible()
+                    assert page.locator("body").evaluate("el => getComputedStyle(el).fontFamily").startswith('"Host Grotesk"')
+                    assert page.locator("#checks .pill.ok").count() >= 2
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    page.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def free_port():
+    with socket.create_server(("127.0.0.1", 0)) as net:
+        return net.getsockname()[1]
+
+
+def ready(process, port):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and process.poll() is None:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return
+        except OSError:
+            time.sleep(0.05)
+    pytest.fail("Fixture did not open its loopback listener.")
+
+
+def evidence(command, target, policy, path):
+    with path.open("wb") as output, subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT) as process:
+        try:
+            ready(process, target.port)
+            return verify.endpoint_report(target, policy)
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+
+@pytest.mark.skipif(openssl.available() is not None, reason="requires OpenSSL 3.5+")
+@pytest.mark.skipif(importlib.util.find_spec("acxelin_tls") is None, reason="QGuard external fixture is not installed")
+@pytest.mark.parametrize("policy,expected,group", [
+    ("strict", "INCONCLUSIVE", "X25519MLKEM768"),
+    ("transition", "PASS", "X25519MLKEM768"),
+    ("cnsa2", "INCONCLUSIVE", "MLKEM1024"),
+])
+def test_qguard_verify_profiles(tmp_path, policy, expected, group):
+    ca = CA.init(tmp_path / "ca", "Verify scenario root")
+    cert, _ = ca.issue("fixture.example", "server", algorithm="ML-DSA-87")
+    port = free_port()
+    config = tmp_path / "edge.toml"
+    config.write_text(f'''[[edge]]
+name = "verify-fixture"
+mode = "terminate"
+listen = "127.0.0.1:{port}"
+target = "127.0.0.1:{free_port()}"
+policy = "{policy}"
+cert = "{(cert / 'chain.pem').as_posix()}"
+key = "{(cert / 'key.pem').as_posix()}"
+''', encoding="utf-8")
+    target = verify.Endpoint("127.0.0.1", port, "fixture.example", ca.root / "ca.crt", addresses=("127.0.0.1",))
+    report = evidence([sys.executable, "-m", "acxelin_tls", "edge", "--config", str(config)],
+                      target, "hybrid" if policy == "transition" else policy, tmp_path / "guard.log")
+    print(report["verdict"], report.get("tls"))
+    assert report["verdict"] == expected, report
+    assert report["tls"]["group"].casefold() == group.casefold()
+
+
+@pytest.mark.skipif(openssl.available() is not None or shutil.which("nginx") is None, reason="requires nginx and OpenSSL 3.5+")
+@pytest.mark.parametrize("groups,verdict", [("X25519MLKEM768:X25519", "PASS"), ("X25519", "FAIL")])
+def test_nginx_hybrid_policy(credentials, tmp_path, groups, verdict):
+    ca, cert, key = credentials
+    port = free_port()
+    config = tmp_path / "nginx.conf"
+    temp = " ".join(f"{n}_temp_path '{tmp_path.as_posix()}/{n}';" for n in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi"))
+    config.write_text(f"""daemon off; master_process off; pid '{tmp_path.as_posix()}/nginx.pid';
+error_log stderr; events {{}} http {{ access_log off; {temp}
+server {{ listen 127.0.0.1:{port} ssl; server_name localhost;
+ssl_protocols TLSv1.3; ssl_certificate '{cert.as_posix()}'; ssl_certificate_key '{key.as_posix()}';
+ssl_ecdh_curve {groups}; return 204; }} }}""", encoding="utf-8")
+    target = verify.Endpoint("127.0.0.1", port, "localhost", ca, addresses=("127.0.0.1",))
+    report = evidence(["nginx", "-p", str(tmp_path), "-c", str(config)], target, "hybrid", tmp_path / "nginx.log")
+    print(report["verdict"], report.get("tls"))
+    assert report["verdict"] == verdict, report

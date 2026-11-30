@@ -1,0 +1,136 @@
+"""Operator-owned inventory and shared Verify entry points."""
+
+import hashlib
+import ipaddress
+import json
+import re
+import tomllib
+import uuid
+from pathlib import Path
+
+from acxelin_core.files import locked, write
+from acxelin_core.mcp_support import Gate, verdict
+from acxelin_core.pki import general_names
+
+from . import verification as verify
+
+IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
+RUN_ID = re.compile(r"[0-9a-f]{32}")
+TOOLS = {
+    "verify_endpoint": ("endpoint_id", "policy_id"),
+    "verify_credential": ("credential_id", "policy_id"),
+    "verify_result": ("run_id",),
+}
+
+
+def identifier(value):
+    return isinstance(value, str) and IDENT.fullmatch(value) is not None
+
+
+def name(value):
+    if not isinstance(value, str) or "*" in value:
+        raise ValueError("Use an exact DNS name or IP address.")
+    general_names([value])
+    return value
+
+
+def load(path):
+    path = Path(path).resolve()
+    with path.open("rb") as stream:
+        raw = stream.read(262145)
+    if len(raw) > 262144:
+        raise ValueError("Inventory exceeds 256 KiB.")
+    data = tomllib.loads(raw.decode("utf-8"))
+    if set(data) - {"credentials", "endpoints"}:
+        raise ValueError("Unknown inventory section.")
+
+    def recordset(key):
+        records = data.get(key, {})
+        if not isinstance(records, dict) or len(records) > 100 or any(
+            not identifier(k) or not isinstance(v, dict) for k, v in records.items()
+        ):
+            raise ValueError("Invalid inventory table.")
+        return records
+
+    def file(record, key):
+        value = record.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value:
+            raise ValueError("Configure an ordinary file path.")
+        return (path.parent / value).resolve()
+
+    credentials = {}
+    for key, record in recordset("credentials").items():
+        if set(record) - {"purpose", "identity", "cert", "ca", "key"}:
+            raise ValueError("Unknown credential option.")
+        purpose, identity = record.get("purpose"), record.get("identity")
+        cert, ca = file(record, "cert"), file(record, "ca")
+        if not cert or not ca or purpose not in ("server", "client") or (purpose == "server") != (identity is not None):
+            raise ValueError("Credentials need a chain, anchors, purpose and a server identity when applicable.")
+        credentials[key] = verify.Credential(cert, ca, purpose, name(identity) if identity is not None else None, file(record, "key"))
+    endpoints = {}
+    for key, record in recordset("endpoints").items():
+        if set(record) - {"host", "server_name", "port", "ca", "require_revocation", "client", "addresses"}:
+            raise ValueError("Unknown endpoint option.")
+        host = name(record.get("host"))
+        port = record.get("port", 443)
+        require = record.get("require_revocation", False)
+        addresses = record.get("addresses", [])
+        client_id = record.get("client")
+        if type(port) is not int or not 1 <= port <= 65535 or type(require) is not bool:
+            raise ValueError("Invalid endpoint port or revocation setting.")
+        if not isinstance(addresses, list) or any(not isinstance(v, str) for v in addresses) or len(addresses) > 16:
+            raise ValueError("Configure up to 16 exact endpoint addresses.")
+        client = None
+        if client_id is not None:
+            if not identifier(client_id) or client_id not in credentials:
+                raise ValueError("Unknown client credential.")
+            client = credentials[client_id]
+            if client.purpose != "client" or not client.key or not addresses:
+                raise ValueError("A bound client credential needs a key and pinned endpoint addresses.")
+        endpoints[key] = verify.Endpoint(host, port, name(record.get("server_name", host)), file(record, "ca"),
+                                         require, client, tuple(str(ipaddress.ip_address(v)) for v in addresses))
+    return endpoints, credentials, hashlib.sha256(raw).hexdigest()
+
+
+class Service:
+    def __init__(self, endpoints, credentials, home, revision=None):
+        self.endpoints, self.credentials = endpoints, credentials
+        self.home, self.revision = Path(home).resolve(), revision
+
+    def inventory(self):
+        return {"endpoints": sorted(self.endpoints), "credentials": sorted(self.credentials), "policies": list(verify.POLICIES)}
+
+    def call(self, tool, args):
+        if tool not in TOOLS or set(args) != set(TOOLS[tool]) or not all(identifier(v) for v in args.values()):
+            raise ValueError("Use configured IDs and the declared tool fields.")
+        if tool == "verify_result":
+            if not RUN_ID.fullmatch(args["run_id"]):
+                raise ValueError("Unknown run ID.")
+            path = self.home / "reports" / (args["run_id"] + ".json")
+            if not path.is_file() or path.is_symlink():
+                raise ValueError("Unknown run ID.")
+            return json.loads(path.read_text(encoding="utf-8"))
+        key, policy = args[TOOLS[tool][0]], args["policy_id"]
+        table, run = ((self.endpoints, verify.endpoint_report) if tool == "verify_endpoint" else
+                      (self.credentials, verify.credential_report))
+        if key not in table or policy not in verify.POLICIES:
+            raise ValueError("Unknown inventory or policy ID.")
+        self.home.mkdir(parents=True, exist_ok=True)
+        with locked(self.home, ".verify-operation.lock"):
+            report = run(table[key], policy)
+            run_id = uuid.uuid4().hex
+            report.update(run_id=run_id, inventory_id=key, inventory_revision=self.revision)
+            write(self.home / "reports" / (run_id + ".json"), json.dumps(report, ensure_ascii=True).encode(), secret=True)
+        return report
+
+    def gated(self):
+        gate = Gate(self.home / "verify-audit.jsonl", limit=12)
+
+        def invoke(tool, args):
+            if tool not in TOOLS:
+                return verdict("DENIED", "Unknown Verify tool.")
+            return gate.call(tool, lambda: self.call(tool, args))
+
+        return invoke
