@@ -12,7 +12,7 @@ from acxelin_core.files import locked, write
 from acxelin_core.mcp_support import Gate, verdict
 from acxelin_core.pki import general_names
 
-from . import verification as verify
+from . import challenge, verification as verify
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
@@ -20,6 +20,8 @@ TOOLS = {
     "verify_endpoint": ("endpoint_id", "policy_id"),
     "verify_credential": ("credential_id", "policy_id"),
     "verify_result": ("run_id",),
+    "challenge_cases": ("profile_id",),
+    "challenge_result": ("run_id",),
 }
 
 
@@ -95,9 +97,10 @@ def load(path):
 
 
 class Service:
-    def __init__(self, endpoints, credentials, home, revision=None):
+    def __init__(self, endpoints, credentials, home, revision=None, challenge_scope=None):
         self.endpoints, self.credentials = endpoints, credentials
         self.home, self.revision = Path(home).resolve(), revision
+        self.challenge_scope = Path(challenge_scope) if challenge_scope else self.home / "challenge-scope.json"
 
     def inventory(self):
         return {"endpoints": sorted(self.endpoints), "credentials": sorted(self.credentials), "policies": list(verify.POLICIES)}
@@ -105,6 +108,10 @@ class Service:
     def call(self, tool, args):
         if tool not in TOOLS or set(args) != set(TOOLS[tool]) or not all(identifier(v) for v in args.values()):
             raise ValueError("Use configured IDs and the declared tool fields.")
+        if tool == "challenge_cases":
+            return challenge.cases(self.challenge_scope, args["profile_id"])
+        if tool == "challenge_result":
+            return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
             if not RUN_ID.fullmatch(args["run_id"]):
                 raise ValueError("Unknown run ID.")

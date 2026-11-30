@@ -16,7 +16,7 @@ details{margin-top:16px}
 <form id="verify"><label for="mode">Check</label><select id="mode"><option value="endpoint">Endpoint</option><option value="credential">Credential</option></select>
 <label for="target">Inventory item</label><select id="target"></select>
 <label for="policy">Policy</label><select id="policy"></select><button class="btn" id="submit" disabled>Run Verify</button></form>
-<form class="saved" id="review"><label for="runid">Saved run ID</label><input id="runid" maxlength="32" required><button class="btn quiet" id="load" disabled>Open report</button></form>
+<form class="saved" id="review"><label for="kind">Saved report</label><select id="kind"><option value="result">Verify</option><option value="challenge-result">Challenge evidence</option></select><label for="runid">Run ID</label><input id="runid" maxlength="32" required><button class="btn quiet" id="load" disabled>Open report</button></form>
 </div><section aria-label="Verification report">
 <p id="status" class="state" role="status">Opening the console…</p>
 <div id="result" hidden><h2>Verification report</h2><p class="facts" id="run"></p>
@@ -70,7 +70,7 @@ byId("verify").onsubmit = async event => {
 };
 byId("review").onsubmit = event => {
   event.preventDefault();
-  display("result", {run_id: byId("runid").value});
+  display(byId("kind").value, {run_id: byId("runid").value});
 };
 (async () => {
   if (!await acx.start()) {

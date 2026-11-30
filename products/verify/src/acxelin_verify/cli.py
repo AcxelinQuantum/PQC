@@ -3,25 +3,34 @@ import json
 import sys
 from pathlib import Path
 
+from . import challenge
 from .service import TOOLS, Service, load
 
 
-def mcp(service):
+def tool_specs(names):
     from mcp.types import ToolAnnotations
-    from acxelin_core.mcp_support import run_stdio, stdio_server
 
     descriptions = {"verify_endpoint": "Check an operator-configured TLS endpoint and save the report.",
                     "verify_credential": "Check a configured local credential and save the report.",
-                    "verify_result": "Read a saved Verify report by run ID."}
+                    "verify_result": "Read a saved Verify report by run ID.",
+                    "challenge_cases": "List cases in an operator-owned Challenge profile.",
+                    "challenge_result": "Read a local imported Challenge evidence report by run ID."}
     specs = {}
-    for tool, fields in TOOLS.items():
-        read = tool == "verify_result"
+    for tool in names:
+        fields = TOOLS[tool]
+        read = tool not in {"verify_endpoint", "verify_credential"}
         specs[tool] = {"description": descriptions[tool],
                        "input_schema": {"type": "object", "properties": {k: {"type": "string", "maxLength": 64} for k in fields},
                                         "required": list(fields), "additionalProperties": False},
                        "annotations": ToolAnnotations(read_only_hint=read, destructive_hint=False, idempotent_hint=read,
                                                       open_world_hint=tool == "verify_endpoint")}
-    run_stdio(stdio_server("QVerify", specs, service.gated()))
+    return specs
+
+
+def mcp(service):
+    from acxelin_core.mcp_support import run_stdio, stdio_server
+
+    run_stdio(stdio_server("QVerify", tool_specs(TOOLS), service.gated()))
     return 0
 
 
@@ -29,6 +38,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="acxelin-qverify", description="Verify TLS endpoints and credentials against a policy.")
     parser.add_argument("--home", type=Path, default=Path.home() / ".acxelin-qverify")
     parser.add_argument("--config", type=Path, help="operator inventory (default: HOME/verify.toml)")
+    parser.add_argument("--scope", type=Path, help="operator Challenge scope (default: HOME/challenge-scope.json)")
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("endpoint", "credential", "result"):
         action = commands.add_parser(command)
@@ -38,6 +48,13 @@ def main(argv=None):
         action.add_argument("--json", action="store_true")
     commands.add_parser("mcp")
     commands.add_parser("doctor")
+    for command in ("challenge-preview", "challenge-import"):
+        action = commands.add_parser(command)
+        action.add_argument("evidence", type=Path)
+        if command == "challenge-import":
+            action.add_argument("--approve", required=True, help="approval digest from challenge-preview")
+    action = commands.add_parser("challenge-result")
+    action.add_argument("run_id")
     ui = commands.add_parser("console")
     ui.add_argument("action", nargs="?", choices=["link"])
     ui.add_argument("--port", type=int, default=8915)
@@ -51,11 +68,23 @@ def main(argv=None):
         print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
         return int(bool(problem))
     try:
+        if args.command in {"challenge-preview", "challenge-import", "challenge-result"}:
+            scope = args.scope or args.home / "challenge-scope.json"
+            if args.command == "challenge-preview":
+                report = challenge.preview(scope, args.evidence)
+                print(json.dumps(report, ensure_ascii=True, indent=2))
+                return 0
+            if args.command == "challenge-import":
+                report = challenge.import_evidence(args.home, scope, args.evidence, args.approve)
+            else:
+                report = challenge.read_result(args.home, args.run_id)
+            print(json.dumps(report, ensure_ascii=True, indent=2))
+            return {"PASS": 0, "FAIL": 2, "INCONCLUSIVE": 3}.get(report["verdict"], 1)
         if args.command == "console" and args.action == "link":
             from acxelin_core.console import link_running
             return 0 if link_running(args.port, args.home) is not None else 1
         endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
-        service = Service(endpoints, credentials, args.home, revision)
+        service = Service(endpoints, credentials, args.home, revision, args.scope)
         if args.command == "mcp":
             return mcp(service)
         if args.command == "console":

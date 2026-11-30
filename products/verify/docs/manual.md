@@ -48,7 +48,33 @@ Exit status is 0 for `PASS`, 2 for `FAIL`, 3 for `INCONCLUSIVE` or `NOT_APPLICAB
 
 ## Console and MCP
 
-Run `acxelin-qverify console` to select configured endpoints, credentials and policies. The console uses Acxelin's existing local sign-in rules. Set up an MCP client to launch `acxelin-qverify mcp`, with any global `--home` and `--config` options before `mcp`. It exposes `verify_endpoint`, `verify_credential`, and `verify_result`. Tool calls accept only configured IDs and save to the same report store. The audit log records operation names and verdicts. Challenge and remote connector transport are outside this version.
+Run `acxelin-qverify console` to select configured endpoints, credentials and policies. The console uses Acxelin's existing local sign-in rules. Set up an MCP client to launch `acxelin-qverify mcp`, with any global `--home` and `--config` options before `mcp`. It exposes `verify_endpoint`, `verify_credential`, and `verify_result`. Tool calls accept only configured IDs and save to the same report store. The audit log records operation names and verdicts.
+
+## Challenge evidence
+
+Challenge reviews results collected by an operator from controlled test fixtures. QVerify makes no network connections during
+preview, import, or review. Record the fixture identifier, its positive control decision, and the observed decisions. An
+unconfirmed decision stays inconclusive. Operator-provided evidence is not an independent attestation.
+
+Create a private scope file as the operator. The default path is `~/.acxelin-qverify/challenge-scope.json`. Use
+`--scope PATH` before the command to choose another. A scope names fixture IDs and permits explicit case IDs.
+
+```json
+{"version":1,"profiles":{"lab":{"fixture":"gateway","cases":["missing_client_certificate"]}}}
+```
+
+For that scope, an evidence file from a controlled fixture has this shape:
+
+```json
+{"version":1,"profile_id":"lab","fixture":"gateway","positive_control":"ACCEPTED","cases":{"missing_client_certificate":"REFUSED"}}
+```
+
+Run `acxelin-qverify challenge-preview evidence.json`. Review the decisions and the approval digest, then use
+`acxelin-qverify challenge-import evidence.json --approve DIGEST` to store the report. The digest covers both files, so
+changes require a new preview. Repeating an identical import is refused. The local audit records the import outcome.
+Find the saved report by run ID in the console, with `challenge-result RUN_ID`, or with the read-only
+`challenge_result` MCP tool. `challenge_cases` lists the cases allowed by a configured profile. Both MCP tools
+provide read access only.
 
 ## Packaging
 

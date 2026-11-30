@@ -15,7 +15,7 @@ def build(service):
         return handle
 
     routes = {("GET", "/api/inventory"): lambda _: (200, service.inventory())}
-    routes.update({("POST", "/api/" + tool.removeprefix("verify_")): route(tool) for tool in TOOLS})
+    routes.update({("POST", "/api/" + tool.removeprefix("verify_").replace("_", "-")): route(tool) for tool in TOOLS})
     page = shell.render(Path(__file__).with_name("console.html").read_text(encoding="utf-8"))
     return console.App(page, routes, body_limit=4096)
 
