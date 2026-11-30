@@ -1,6 +1,7 @@
 # QVerify manual
 
-Install from the repository with `python -m pip install ./core ./products/verify`. Include the `mcp` extra for the local MCP interface. Endpoint checks need OpenSSL 3.5 or newer.
+Install from the repository with `python -m pip install ./core ./products/verify`. Include the `mcp` extra for the local
+MCP interface. Endpoint checks and Challenge need OpenSSL 3.5 or newer; `acxelin-qverify doctor` checks it.
 
 ## Configure
 
@@ -12,10 +13,9 @@ host = "example.com"
 port = 443
 
 [endpoints.internal]
-host = "127.0.0.1"
+host = "service.example"
 port = 8443
-server_name = "service.example"
-addresses = ["127.0.0.1"]
+addresses = ["10.20.0.15"]
 ca = "root.pem"
 
 [credentials.service]
@@ -26,7 +26,13 @@ ca = "root.pem"
 key = "service-key.pem"
 ```
 
-When `ca` is omitted on an endpoint, use the platform trust bundle. Without an explicit `addresses` list, only globally routable DNS answers are eligible. The service selects one eligible address for all observations in a run. A client credential must use `purpose = "client"` and have a key. Bind its ID to an endpoint with `client = "alias"` and configure exact permitted addresses. A local check of client credentials validates certificate purpose and chain without applying a service-specific client identity rule.
+When `ca` is omitted on an endpoint, use the platform trust bundle. With an `addresses` list, QVerify connects to the
+first listed address without a DNS lookup, so lab and internal names work; the host name is still used for SNI and the
+certificate check. Without it, only globally routable DNS answers are eligible. A client credential must use
+`purpose = "client"` and have a key. Bind its ID to an endpoint with `client = "alias"` and configure exact permitted
+addresses. A local check of client credentials validates certificate purpose and chain without applying a
+service-specific client identity rule. A client certificate that names its holder only in the subject, without a
+subjectAltName, is accepted, as RFC 5280 allows and as QCertificate issues them.
 
 ## Run Verify
 
@@ -36,45 +42,120 @@ Use `endpoint ID` or `credential ID`, followed by `--policy POLICY` and optional
 | Policy | Required observations |
 | --- | --- |
 | `observe` | Verified TLS and credential metadata where applicable. Records whether the finite classical-only offer completed. |
-| `hybrid` | A verified TLS offer using one of the supported ECDHE with ML-KEM hybrid groups. |
-| `strict` | Hybrid group, ML-DSA key, handshake signature and issuer signatures below the trust anchor, and no confirmed classical acceptance. |
-| `cnsa2` | ML-KEM-1024, ML-DSA-87 for endpoint authentication and issuer signatures below the trust anchor, AES-256-GCM, and no confirmed classical acceptance. |
+| `transition` | A verified TLS offer using one of the supported ECDHE with ML-KEM hybrid groups. Classical clients may still connect, as with QGuard's `transition`. |
+| `strict` | Hybrid group, ML-DSA key, handshake signature and issuer signatures below the trust anchor, and the classical-only offer refused. |
+| `cnsa2` | ML-KEM-1024, ML-DSA-87 for endpoint authentication and issuer signatures below the trust anchor, AES-256-GCM, and the classical-only offer refused. |
 
-These are QVerify policy profiles. They provide evidence about sampled TLS behavior. Each run opens at most three ordinary TLS connections to one address. An ambiguous failed offer cannot prove refusal, so a policy requiring proof of classical refusal remains inconclusive. A successful classical-only connection is an observed result even when a policy allows it. Older TLS versions and certificate composites are outside the implemented validation profile.
+These are QVerify policy profiles. They provide evidence about sampled TLS behaviour. Each run opens at most three
+ordinary TLS connections to one address. A classical-only offer counts as refused only when the server answers it with
+a TLS alert after a working baseline on the same address; a timeout or reset stays inconclusive. A successful
+classical-only connection is an observed result even when a policy allows it. Older TLS versions and certificate
+composites are outside the implemented validation profile.
 
-If `require_revocation = true`, the tool asks for an OCSP staple. It can evaluate supported, fresh, issuer-signed leaf staples, using the core direct ML-DSA verifier. It does not fetch revocation data. An unsupported, stale, missing, or unverified staple leaves this check inconclusive. An observed authenticated revocation result fails the check.
+If `require_revocation = true`, the tool asks for an OCSP staple. It can evaluate supported, fresh, issuer-signed leaf
+staples, using the core direct ML-DSA verifier. It does not fetch revocation data. An unsupported, stale, missing, or
+unverified staple leaves this check inconclusive. An observed authenticated revocation result fails the check.
 
-Exit status is 0 for `PASS`, 2 for `FAIL`, 3 for `INCONCLUSIVE` or `NOT_APPLICABLE`, and 1 for tool and configuration errors. A report includes the policy revision and available certificate and handshake evidence. Certificate subject and issuer text is marked untrusted.
+Exit status is 0 for `PASS`, 2 for `FAIL`, 3 for `INCONCLUSIVE` or `NOT_APPLICABLE`, and 1 for tool and configuration
+errors. A report includes the policy revision and available certificate and handshake evidence. Certificate subject
+and issuer text is marked untrusted.
+
+## Challenge
+
+Challenge sends negative TLS 1.3 tests to hosts you own. Write the scope as the operator, outside any repository, at
+`~/.acxelin-qverify/challenge-scope.toml` or a path given with `--scope PATH` before the command. On Linux and macOS
+QVerify refuses a scope that is not yours or that others can write to.
+
+```toml
+[targets.payments]
+host = "api.internal.example"
+port = 443
+addresses = ["10.20.0.15"]        # the only addresses QVerify contacts; no DNS lookup
+policy = "strict"                  # transition, strict or cnsa2: it shapes the offers
+ca = "root.pem"                    # trust for the server certificate (default: the platform's)
+probe = "http"                     # optional: also read an HTTP status after the handshake
+cases = ["classical_only", "forbidden_group", "forbidden_signature", "missing_client_certificate",
+         "untrusted_client_certificate", "expired_client_certificate", "revoked_client_certificate"]
+client = { cert = "operator-chain.pem", key = "operator-key.pem" }   # a credential the server accepts
+
+[targets.payments.credentials]
+expired_client_certificate = { cert = "expired.pem", key = "expired-key.pem" }
+revoked_client_certificate = { cert = "revoked.pem", key = "revoked-key.pem" }
+```
+
+| Case | Offer | Needs |
+| --- | --- | --- |
+| `classical_only` | X25519, P-256, P-384, X448 and P-521 only | a policy that forbids classical key exchange |
+| `forbidden_group` | post-quantum groups outside the policy (ML-KEM-1024 for `strict`, the hybrids for `cnsa2`) | a policy with such groups |
+| `forbidden_signature` | ECDSA, RSA-PSS and EdDSA handshake signatures only | a policy that restricts signatures |
+| `missing_client_certificate` | no client certificate | `client` |
+| `untrusted_client_certificate` | the client's subject from a throwaway issuer made for the run | `client` |
+| `expired_client_certificate`, `revoked_client_certificate`, `wrong_client_identity` | the supplied credential | `client` and the credential |
+
+Every other part of the offer stays the policy's own, and the working `client` credential is presented unless the case
+is about the client certificate. Each run starts with a positive control: the policy's own offer, with `client`. Then:
+
+| Outcome | Verdict |
+| --- | --- |
+| A TLS alert from the server, such as `handshake failure`, `certificate required`, `unknown ca` or `certificate expired` | `PASS` |
+| With `probe = "http"`, HTTP status 400, 401, 403, 421, 495 or 496 | `PASS` |
+| The handshake completes and no refusal follows within 1.5 seconds, or HTTP answers with another status | `FAIL` |
+| A reset, a timeout before the handshake ends, a close without an alert, or a failed positive control | `INCONCLUSIVE` |
+| A case that presents a certificate and is answered `certificate required`: the key type is outside the server's signature list, so the certificate was never sent | `INCONCLUSIVE` |
+
+Use `probe = "http"` for servers that check client certificates in HTTP rather than in TLS; nginx is one. A TLS server
+does not usually compare a client certificate's name with anything, so `wrong_client_identity` passes only where the
+service enforces an identity rule.
+
+```
+acxelin-qverify challenge-cases payments
+acxelin-qverify challenge-run payments
+acxelin-qverify challenge-result RUN_ID --json
+```
+
+Each target allows one run a minute. Every test is written to `challenge-audit.jsonl` (target, address, port, case, run
+and scope digest) before it is sent, and its outcome after; a log that cannot be written stops the run before any
+connection. Reports are stored under `challenge-reports`.
+
+### Approval for AI-started runs
+
+The console and the command line act for the person using them; the console asks for confirmation, naming the
+addresses and tests. An MCP client needs an approval first:
+
+```
+acxelin-qverify challenge-approve payments --minutes 30 --runs 1
+```
+
+The approval names one target, lapses after the given minutes, covers the given number of runs and is tied to the
+scope file's digest, so editing the scope voids it. Anything that can run commands as you can also run this command:
+the approval guards what an AI assistant does through MCP, not code with a shell on your account.
 
 ## Console and MCP
 
-Run `acxelin-qverify console` to select configured endpoints, credentials and policies. The console uses Acxelin's existing local sign-in rules. Set up an MCP client to launch `acxelin-qverify mcp`, with any global `--home` and `--config` options before `mcp`. It exposes `verify_endpoint`, `verify_credential`, and `verify_result`. Tool calls accept only configured IDs and save to the same report store. The audit log records operation names and verdicts.
+Run `acxelin-qverify console` to select configured endpoints, credentials and policies, run Challenge against a scoped
+target, and open saved reports. The console uses Acxelin's existing local sign-in rules.
 
-## Challenge evidence
+Set up an MCP client to launch `acxelin-qverify mcp`, with any global `--home`, `--config` and `--scope` options before
+`mcp`. For Claude Code: `claude mcp add qverify -- acxelin-qverify mcp`. For Codex, in `~/.codex/config.toml`:
 
-Challenge reviews results collected by an operator from controlled test fixtures. QVerify makes no network connections during
-preview, import, or review. Record the fixture identifier, its positive control decision, and the observed decisions. An
-unconfirmed decision stays inconclusive. Operator-provided evidence is not an independent attestation.
-
-Create a private scope file as the operator. The default path is `~/.acxelin-qverify/challenge-scope.json`. Use
-`--scope PATH` before the command to choose another. A scope names fixture IDs and permits explicit case IDs.
-
-```json
-{"version":1,"profiles":{"lab":{"fixture":"gateway","cases":["missing_client_certificate"]}}}
+```toml
+[mcp_servers.qverify]
+command = "acxelin-qverify"
+args = ["mcp"]
 ```
 
-For that scope, an evidence file from a controlled fixture has this shape:
+| Tool | Inputs | Annotation |
+| --- | --- | --- |
+| `verify_endpoint` | `endpoint_id`, `policy_id` | not read-only, open world |
+| `verify_credential` | `credential_id`, `policy_id` | not read-only, local |
+| `verify_result` | `run_id` | read-only |
+| `challenge_cases` | `target_id` | read-only |
+| `challenge_run` | `target_id` | destructive, open world, needs an approval |
+| `challenge_result` | `run_id` | read-only |
 
-```json
-{"version":1,"profile_id":"lab","fixture":"gateway","positive_control":"ACCEPTED","cases":{"missing_client_certificate":"REFUSED"}}
-```
-
-Run `acxelin-qverify challenge-preview evidence.json`. Review the decisions and the approval digest, then use
-`acxelin-qverify challenge-import evidence.json --approve DIGEST` to store the report. The digest covers both files, so
-changes require a new preview. Repeating an identical import is refused. The local audit records the import outcome.
-Find the saved report by run ID in the console, with `challenge-result RUN_ID`, or with the read-only
-`challenge_result` MCP tool. `challenge_cases` lists the cases allowed by a configured profile. Both MCP tools
-provide read access only.
+Tool calls accept only configured IDs; any other field is refused before a connection. The audit log
+(`verify-audit.jsonl`) records operation names and verdicts, never arguments. All tools share a budget of 12 calls a
+minute per home.
 
 ## Packaging
 
@@ -90,6 +171,6 @@ and publish the port on `127.0.0.1`.
 
 ## Customer-hosted HTTPS
 
-The optional `mcp-https` command serves saved reports using the customer's OAuth system. See the
-[customer-hosted guide](../../../documents/customer-hosted-mcp.md) in this checkout or
-`docs/customer-hosted-mcp.md` in the release folder.
+The optional `mcp-https` command serves saved reports, read-only, using the customer's OAuth system. Challenge runs
+are not available over it. See the [customer-hosted guide](../../../documents/customer-hosted-mcp.md) in this checkout
+or `docs/customer-hosted-mcp.md` in the release folder.

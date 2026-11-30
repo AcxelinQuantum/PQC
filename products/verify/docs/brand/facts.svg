@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 96" width="760" height="96" role="img" aria-label="Verify: safe on production · Challenge: your hosts only · A person approves every AI-started run · Every test audited · Runs on your machines · Local and customer-hosted MCP">
+  <style>
+    .pill{fill:#f7f6f2;stroke:#e3e1da}
+    .t{font-family:Host Grotesk,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;fill:#1e2a38}
+    .d{fill:#ffbf00}
+  </style>
+  <g>
+    <rect class="pill" x="2" y="4" width="236" height="38" rx="19"/><circle class="d" cx="22" cy="23" r="5"/><text class="t" x="34" y="28">Verify: safe on production</text>
+    <rect class="pill" x="248" y="4" width="226" height="38" rx="19"/><circle class="d" cx="268" cy="23" r="5"/><text class="t" x="280" y="28">Challenge: your hosts only</text>
+    <rect class="pill" x="484" y="4" width="274" height="38" rx="19"/><circle class="d" cx="504" cy="23" r="5"/><text class="t" x="516" y="28">A person approves AI-started runs</text>
+    <rect class="pill" x="2" y="54" width="196" height="38" rx="19"/><circle class="d" cx="22" cy="73" r="5"/><text class="t" x="34" y="78">Every test audited</text>
+    <rect class="pill" x="208" y="54" width="226" height="38" rx="19"/><circle class="d" cx="228" cy="73" r="5"/><text class="t" x="240" y="78">Runs on your machines</text>
+    <rect class="pill" x="444" y="54" width="314" height="38" rx="19"/><circle class="d" cx="464" cy="73" r="5"/><text class="t" x="476" y="78">Local and customer-hosted MCP</text>
+  </g>
+</svg>

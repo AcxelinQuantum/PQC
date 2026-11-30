@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 220" width="880" height="220" role="img" aria-label="Acxelin QVerify: proof that your TLS refuses what your post-quantum policy forbids">
+  <defs>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffbf00" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffbf00" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="880" height="220" rx="18" fill="#0e151d"/>
+  <rect width="880" height="220" rx="18" fill="url(#glow)"/>
+  <g fill="none" stroke="#ffbf00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(56 58)">
+    <path d="M52 0 L100 18 V56 C100 86 80 104 52 116 C24 104 4 86 4 56 V18 Z" stroke-opacity="0.95"/>
+    <path d="M30 58 L46 74 L76 40"/>
+  </g>
+  <text x="196" y="96" font-family="Host Grotesk, Segoe UI, Helvetica, Arial, sans-serif" font-size="22" font-weight="500" fill="#a9b4bf" letter-spacing="1">ACXELIN QUANTUM</text>
+  <text x="194" y="146" font-family="Host Grotesk, Segoe UI, Helvetica, Arial, sans-serif" font-size="52" font-weight="700" fill="#eef1f4">QVerify</text>
+  <text x="196" y="182" font-family="Host Grotesk, Segoe UI, Helvetica, Arial, sans-serif" font-size="19" fill="#ffcf4d">Proof that your TLS refuses what your post-quantum policy forbids.</text>
+</svg>

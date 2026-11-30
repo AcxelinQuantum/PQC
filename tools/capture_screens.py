@@ -163,7 +163,68 @@ def qreadiness(browser, tmp):
         server.shutdown()
 
 
-MAKERS = {"qguard": qguard, "qvpn": qvpn, "qreadiness": qreadiness}
+def qverify(browser, tmp):
+    """A Challenge run, confirmed in the console, against a strict mTLS server on loopback that refuses every negative test."""
+    import threading
+    from acxelin_core import openssl
+    from acxelin_core.pki import CA
+    from acxelin_verify.console import build
+    from acxelin_verify.service import Service
+    home = tmp / "qverify"
+    ca = CA.init(tmp / "qverify-ca", "Lab root")
+    server, _ = ca.issue("api.lab.example", "server", names=["api.lab.example"])
+    client, _ = ca.issue("operator", "client")
+    context = openssl.Context(True, "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024", cert=server / "chain.pem",
+                              key=server / "key.pem", ca=ca.root / "ca.crt", require_client_cert=True)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(16)
+
+    def answer(raw):
+        try:
+            with context.wrap(raw, timeout=4) as conn:
+                conn.recv(timeout=2)
+        except (OSError, openssl.TLSError):
+            pass
+
+    def accept():
+        while True:
+            try:
+                threading.Thread(target=answer, args=(listener.accept()[0],), daemon=True).start()
+            except OSError:
+                return
+
+    threading.Thread(target=accept, daemon=True).start()
+    home.mkdir(parents=True)
+    scope = home / "challenge-scope.toml"
+    scope.write_text(f'''[targets.payments-api]
+host = "api.lab.example"
+port = {listener.getsockname()[1]}
+addresses = ["127.0.0.1"]
+policy = "strict"
+ca = "{(ca.root / 'ca.crt').as_posix()}"
+cases = ["classical_only", "forbidden_group", "forbidden_signature", "missing_client_certificate", "untrusted_client_certificate"]
+client = {{ cert = "{(client / 'chain.pem').as_posix()}", key = "{(client / 'key.pem').as_posix()}" }}
+''', encoding="utf-8")
+    app = build(Service({}, {}, home, challenge_scope=scope))
+    web, base = serve(app, home)
+    try:
+        page = browser.new_page(viewport=SIZE)
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.goto(f"{base}/#{app.sessions.ticket()}")
+        page.get_by_text("Choose an inventory item.", exact=True).wait_for()
+        page.get_by_role("button", name="Run Challenge").click()
+        page.locator("#status", has_text="PASS: All applicable checks passed.").wait_for(timeout=60000)
+        page.wait_for_timeout(500)
+        save(page, "qverify-console.png")
+        page.close()
+    finally:
+        web.shutdown()
+        listener.close()
+        context.close()
+
+
+MAKERS = {"qguard": qguard, "qvpn": qvpn, "qreadiness": qreadiness, "qverify": qverify}
 
 
 def main(names):
