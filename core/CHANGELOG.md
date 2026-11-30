@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added optional MCP stdio setup, shared tool rate limits and auditing, bounded result pages, and labelled external text.
+
 ## 1.4.0
 
 - Fixed: a certificate's lifetime is exact. Issuing read the clock twice, so a 24-hour certificate could come out a second short.
