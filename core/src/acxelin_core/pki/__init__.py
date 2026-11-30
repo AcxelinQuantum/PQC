@@ -259,7 +259,7 @@ class CA:
         self._save(self.records() + [rec])
         return rec
 
-    def issue(self, common_name, kind, names=(), days=None, algorithm="ML-DSA-65", out=None, passphrase=None, replace=False, hours=None):
+    def issue(self, common_name, kind, names=(), days=None, algorithm="ML-DSA-87", out=None, passphrase=None, replace=False, hours=None):
         """Generate a key pair and certificate; writes cert.pem, key.pem and chain.pem to `out`, which must not hold a key yet
         unless `replace` (renewal in place). Lives `days` (default 397) or, for a short-lived certificate, `hours`. Holds the CA lock
         throughout, so two renewals of one folder cannot mix their files."""

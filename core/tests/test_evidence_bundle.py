@@ -52,7 +52,7 @@ def test_a_signed_bundle_verifies_against_its_ca(pki):
     assert r["signed_by"].startswith("CN=auditor.acme") and r["product"] == "acxelin-test"
     assert set(r["files"]) == {"build.json", "config.toml"}
     manifest = json.loads(zipfile.ZipFile(io.BytesIO(data)).read("manifest.json"))
-    assert manifest["format"] == evidence.FORMAT and len(manifest["files"]["config.toml"]) == 64
+    assert manifest["format"] == evidence.FORMAT and len(manifest["files"]["config.toml"]) == 96
 
 
 @pytest.mark.parametrize("change,says", [
@@ -69,7 +69,7 @@ def test_a_manifest_rewritten_to_match_a_changed_file_breaks_the_signature(pki):
     def forge(e):
         e["config.toml"] = b"listen = \"0.0.0.0:443\"\n"
         m = json.loads(e["manifest.json"])
-        m["files"]["config.toml"] = evidence.sha256(e["config.toml"])
+        m["files"]["config.toml"] = evidence.digest(e["config.toml"])
         e["manifest.json"] = json.dumps(m).encode()
     r = evidence.verify(rezip(make(pki), forge), (pki / "pki" / "ca.crt").read_bytes())
     assert not r["ok"] and any("signature" in p for p in r["problems"]), r

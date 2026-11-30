@@ -36,7 +36,7 @@ def respond(ca, cert, hours=24):
     revoked = rec.status == "revoked"
     reason = REASONS.get(rec.reason) if revoked else None
     builder = ocsp.OCSPResponseBuilder().add_response(
-        cert=cert, issuer=ca.cert, algorithm=hashes.SHA256(),
+        cert=cert, issuer=ca.cert, algorithm=hashes.SHA384(),
         cert_status=ocsp.OCSPCertStatus.REVOKED if revoked else ocsp.OCSPCertStatus.GOOD,
         this_update=start, next_update=start + dt.timedelta(hours=hours),
         revocation_time=dt.datetime.fromisoformat(rec.revoked_at) if revoked else None, revocation_reason=reason)

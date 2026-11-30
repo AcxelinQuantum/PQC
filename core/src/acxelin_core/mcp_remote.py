@@ -196,7 +196,7 @@ def build(settings, name, specs, product, lookup=None):
         async def verify_token(self, token):
             if not 1 <= len(token) <= 8192 or any(ord(c) < 33 or ord(c) > 126 for c in token):
                 return None
-            key = hashlib.sha256(token.encode("ascii")).digest()
+            key = hashlib.sha384(token.encode("ascii")).digest()
             if recall(refused, key):
                 return None
             if capacity.locked() or not admitted(peer.get()):

@@ -201,7 +201,7 @@ def verify(token, policy, now=None):
 
 
 def digest(token):
-    return hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha384(token.encode()).hexdigest()
 
 
 def spent(root):

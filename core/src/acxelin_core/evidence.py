@@ -18,15 +18,16 @@ from cryptography.hazmat.primitives import serialization
 from .files import write as _write
 from .pki import ALGORITHMS, CAError, signed_by
 
-FORMAT = "acxelin-evidence/1"
+FORMAT = "acxelin-evidence/2"  # 2: SHA-384 file digests (core 2.0)
+DIGESTS = {FORMAT: hashlib.sha384, "acxelin-evidence/1": hashlib.sha256}  # 1.x bundles still verify
 LIMIT = 64 * 1024 * 1024  # bytes a bundle may hold, packed or unpacked
 ENTRIES = 1000
 RESERVED = {"manifest.json", "manifest.sig", "signer.pem"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
 
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
+def digest(data):
+    return hashlib.sha384(data).hexdigest()
 
 
 def _bytes(value):
@@ -62,7 +63,7 @@ class Signer:
 
 
 def create(product, parts, signer=None, created=None):
-    """The bundle as zip bytes: each part (bytes, text, or anything JSON can hold), a manifest of their SHA-256, and the signature."""
+    """The bundle as zip bytes: each part (bytes, text, or anything JSON can hold), a manifest of their SHA-384, and the signature."""
     files = {}
     for name, value in parts.items():
         if not _safe(name) or name in RESERVED:
@@ -73,7 +74,7 @@ def create(product, parts, signer=None, created=None):
         files[name] = data
     created = created or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     manifest = json.dumps({"format": FORMAT, "product": product, "created": created.isoformat(),
-                           "files": {n: sha256(b) for n, b in sorted(files.items())}}, indent=1, sort_keys=True).encode() + b"\n"
+                           "files": {n: digest(b) for n, b in sorted(files.items())}}, indent=1, sort_keys=True).encode() + b"\n"
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", manifest)
@@ -140,15 +141,18 @@ def verify(data, ca_pem=None):
         manifest_bytes = z.read("manifest.json")
         try:
             manifest = json.loads(manifest_bytes)
-            assert manifest.get("format") == FORMAT and isinstance(manifest.get("files"), dict)
+            assert manifest.get("format") in DIGESTS and isinstance(manifest.get("files"), dict)
         except (ValueError, AssertionError, AttributeError):
             problem(f"manifest.json is not an {FORMAT} manifest")
             return r
         r["product"], r["created"] = manifest.get("product"), manifest.get("created")
+        hashed = DIGESTS[manifest["format"]]
+        if manifest["format"] != FORMAT:
+            r["notes"].append(f"made by an older release ({manifest['format']}, SHA-256 file digests)")
         for name, digest in sorted(manifest["files"].items()):
             if name not in names:
                 problem(f"{name} is in the manifest but missing")
-            elif sha256(z.read(name)) != digest:
+            elif hashed(z.read(name)).hexdigest() != digest:
                 problem(f"{name} was changed after the bundle was made")
             else:
                 r["files"][name] = digest
@@ -221,7 +225,7 @@ def installed(dist):
         elif _b64sha256(path.read_bytes()) != row[1][7:]:
             modified.append(row[0])
     return {"name": dist.metadata["Name"], "version": dist.version, "files": checked, "modified": sorted(modified),
-            "missing": sorted(missing), "record_sha256": sha256(record.encode())}
+            "missing": sorted(missing), "record_sha384": digest(record.encode())}
 
 
 def environment():
@@ -234,7 +238,7 @@ def environment():
 def describe(r):
     """`verify`'s result as text for people."""
     out = [f"{'OK' if r['ok'] else 'FAILED'}: {r['product'] or 'unknown product'} evidence made {r['created'] or 'at an unknown time'}"]
-    out += [f"  file  {n}  sha256 {h[:16]}…" for n, h in r["files"].items()]
+    out += [f"  file  {n}  sha384 {h[:16]}…" for n, h in r["files"].items()]
     out.append(f"  signed by  {r['signed_by']}" if r["signed_by"] else "  not signed")
     out += [f"  note  {n}" for n in r["notes"]] + [f"  PROBLEM  {p}" for p in r["problems"]]
     return "\n".join(out)
@@ -263,7 +267,7 @@ def certificates(path, **where):
                              "serial": format(c.serial_number, "x"),
                              "algorithm": algorithm_of(key) or type(key).__name__.lstrip("_").replace("PublicKey", ""),
                              "not_before": c.not_valid_before_utc.isoformat(), "not_after": c.not_valid_after_utc.isoformat(),
-                             "sha256": c.fingerprint(hashes.SHA256()).hex()})
+                             "sha384": c.fingerprint(hashes.SHA384()).hex()})
     return rows
 
 

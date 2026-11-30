@@ -14,6 +14,10 @@ from acxelin_core.pki import CA, CAError, generate
 from support import REASON
 
 
+def est_client(ca):
+    return tls.client_context(est.CLIENT, ca)
+
+
 @unittest.skipIf(REASON, REASON)
 class ESTTest(unittest.TestCase):
     def setUp(self):
@@ -30,7 +34,20 @@ class ESTTest(unittest.TestCase):
         got = est.fetch_ca(self.url, est.fingerprint(self.ca.cert), self.d / "ca.crt")
         self.assertEqual(got, self.ca.cert)
         with self.assertRaisesRegex(CAError, "do not trust"):
-            est.fetch_ca(self.url, "00" * 32, self.d / "bad.crt")
+            est.fetch_ca(self.url, "00" * 48, self.d / "bad.crt")
+
+    def test_2x_clients_get_cnsa_and_1x_clients_are_admitted_unless_cnsa2_only(self):
+        with tls.connect("127.0.0.1", self.server.port, est_client(self.cafile), "localhost") as conn:
+            self.assertEqual((conn.group, conn.cipher, conn.peer_signature), ("MLKEM1024", "TLS_AES_256_GCM_SHA384", "mldsa87"))
+        with tls.connect("127.0.0.1", self.server.port, support.client_context(self.cafile), "localhost") as conn:
+            self.assertEqual(conn.group, "X25519MLKEM768")  # a 1.x client: quantum-safe, not CNSA 2.0
+        srv, _ = self.ca.issue("localhost", "server", ["127.0.0.1"], out=self.d / "strict")
+        strict = est.serve(self.d / "pki", "127.0.0.1:0", srv / "chain.pem", srv / "key.pem", cnsa2_only=True)
+        strict.start()
+        self.addCleanup(strict.stop, 1)
+        with self.assertRaises(tls.TLSError):
+            tls.connect("127.0.0.1", strict.port, support.client_context(self.cafile), "localhost").close()
+        tls.connect("127.0.0.1", strict.port, est_client(self.cafile), "localhost").close()
 
     def test_enroll_once_with_a_token_bound_to_one_name(self):
         token = est.create_token(self.ca, "web1.acme", "server", ["10.0.0.7"])
@@ -75,7 +92,7 @@ class ESTTest(unittest.TestCase):
                .sign(ec.generate_private_key(ec.SECP256R1()), hashes.SHA256()))
         auth = base64.b64encode(f"{tid}:{secret}".encode()).decode()
         with self.assertRaisesRegex(CAError, "403.*ML-DSA"):
-            est._call(self.url, support.client_context(self.cafile), "/simpleenroll", base64.encodebytes(csr.public_bytes(Encoding.DER)),
+            est._call(self.url, support.est_context(self.cafile), "/simpleenroll", base64.encodebytes(csr.public_bytes(Encoding.DER)),
                       {"Content-Type": "application/pkcs10", "Authorization": f"Basic {auth}"}, "localhost")
         est.enroll(self.url, token, "web4.acme", [], self.d / "web4", self.cafile)
 
@@ -168,11 +185,11 @@ class ESTTest(unittest.TestCase):
     def test_renewal_cannot_become_someone_else(self):
         token = est.create_token(self.ca, "app.acme", "server")
         est.enroll(self.url, token, "app.acme", [], self.d / "app", self.cafile)
-        ctx = support.client_context(self.cafile, self.d / "app" / "chain.pem", self.d / "app" / "key.pem")
+        ctx = support.est_context(self.cafile, self.d / "app" / "chain.pem", self.d / "app" / "key.pem")
         with self.assertRaisesRegex(CAError, "403.*keeps its identity"):
             est._call(self.url, ctx, "/simplereenroll", est._csr(generate("ML-DSA-65"), "ca-admin.acme", []), {})
         with self.assertRaisesRegex(CAError, "401"):
-            est._call(self.url, support.client_context(self.cafile), "/simplereenroll", est._csr(generate("ML-DSA-65"), "app.acme", []), {})
+            est._call(self.url, support.est_context(self.cafile), "/simplereenroll", est._csr(generate("ML-DSA-65"), "app.acme", []), {})
 
 
 class HTTPTest(unittest.TestCase):

@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 from pathlib import Path
 from urllib.parse import urlparse
@@ -23,9 +24,12 @@ from . import oidc
 from . import CA, CAError, USAGE, algorithm_of, cert_pem, check_revocation, append, general_names, generate, key_pem, locked, names_of, now, write
 from ..https import HTTPError, request
 
-# RFC 7030 enrollment here always runs over post-quantum-only TLS 1.3; this is the protocol profile, not a product policy.
-PROFILE = tls.Policy("est", "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768", "mldsa87:mldsa65:mldsa44",
-                     "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256")
+# RFC 7030 enrolment runs over post-quantum TLS 1.3 with CNSA 2.0 first: two 2.0 peers agree ML-KEM-1024, ML-DSA-87 and
+# AES-256; a 1.x peer still gets in on a hybrid ML-KEM group. STRICT (cnsa2_only) admits CNSA 2.0 alone.
+PROFILE = CLIENT = tls.Policy("est", "MLKEM1024:SecP384r1MLKEM1024:X25519MLKEM768:SecP256r1MLKEM768", "mldsa87:mldsa65:mldsa44",
+                              "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256")
+STRICT = tls.Policy("est-cnsa2", "MLKEM1024", "mldsa87", "TLS_AES_256_GCM_SHA384", "ML-DSA-87")
+log = logging.getLogger(__name__)
 PREFIX = "/.well-known/est"
 PKCS7 = {"Content-Type": "application/pkcs7-mime; smime-type=certs-only", "Content-Transfer-Encoding": "base64"}
 
@@ -66,7 +70,7 @@ def create_token(ca, common_name, kind, names=(), hours=24):
     tid, secret = secrets.token_hex(8), secrets.token_urlsafe(24)
     names = list(dict.fromkeys(([common_name] if kind != "client" else []) + list(names)))
     general_names(names)
-    entry = {"id": tid, "hash": hashlib.sha256(secret.encode()).hexdigest(), "common_name": common_name, "kind": kind, "names": names,
+    entry = {"id": tid, "hash": hashlib.sha384(secret.encode()).hexdigest(), "common_name": common_name, "kind": kind, "names": names,
              "expires": (now() + dt.timedelta(hours=hours)).isoformat(), "used": ""}
     with locked(ca.root):
         write(_tokens_path(ca.root), json.dumps(_load_tokens(ca.root) + [entry], indent=1).encode(), secret=True)
@@ -155,7 +159,7 @@ class Service:
         with locked(self.ca.root):
             tokens = _load_tokens(self.ca.root)
             t = next((t for t in tokens if t["id"] == tid), None)
-            if not auth.startswith("Basic ") or not t or not hmac.compare_digest(t["hash"], hashlib.sha256(secret.encode()).hexdigest()):
+            if not auth.startswith("Basic ") or not t or not token_matches(t["hash"], secret):
                 self.audit("enroll_refused", reason="bad token", token=tid[:16], common_name=cn)
                 raise HTTPError(401, "missing or wrong enrollment token")
             if t["used"] or dt.datetime.fromisoformat(t["expires"]) < now():
@@ -236,7 +240,8 @@ def _call(url, ctx, path, body=b"", headers=None, server_name=None):
 
 
 def fetch_ca(url, fingerprint, out, server_name=None):
-    """Bootstrap trust: download the CA certificate and accept it only if its SHA-256 fingerprint matches the one given."""
+    """Bootstrap trust: download the CA certificate and accept it only if its SHA-384 fingerprint matches the one given."""
+    check_fingerprint(fingerprint)
     host, port = _target(url)
     ctx = tls.client_context(PROFILE, verify=False)  # RFC 7030 bootstrap: the CA certificate is pinned by fingerprint below
     with tls.connect(host, port, ctx, server_name or host, timeout=15) as conn:
@@ -244,8 +249,7 @@ def fetch_ca(url, fingerprint, out, server_name=None):
     if status != 200:
         raise CAError(f"EST server said {status}")
     certs = _parse_certs(body)
-    want = fingerprint.replace(":", "").lower()
-    match = [c for c in certs if hashlib.sha256(c.public_bytes(Encoding.DER)).hexdigest() == want]
+    match = [c for c in certs if pin_matches(c, fingerprint)]
     if not match:
         raise CAError("the CA certificate does not match the fingerprint you were given: do not trust this server")
     write(Path(out), cert_pem(match[0]))
@@ -253,7 +257,30 @@ def fetch_ca(url, fingerprint, out, server_name=None):
 
 
 def fingerprint(cert):
-    return hashlib.sha256(cert.public_bytes(Encoding.DER)).hexdigest()
+    return hashlib.sha384(cert.public_bytes(Encoding.DER)).hexdigest()
+
+
+def check_fingerprint(value):
+    """The CA pin as hex, colons allowed: SHA-384 (96 digits), or a SHA-256 pin from core 1.x (64 digits), still accepted."""
+    want = value.replace(":", "").lower()
+    if len(want) not in (64, 96) or any(c not in "0123456789abcdef" for c in want):
+        raise CAError("give the CA's SHA-384 fingerprint: 96 hex digits ('ca info' shows it)")
+    return want
+
+
+def pin_matches(cert, value):
+    want = check_fingerprint(value)
+    der = cert.public_bytes(Encoding.DER)
+    if len(want) == 64:
+        log.warning("the CA is pinned by a SHA-256 fingerprint from core 1.x; pin it by its SHA-384 fingerprint, shown by 'ca info'")
+        return hmac.compare_digest(hashlib.sha256(der).hexdigest(), want)
+    return hmac.compare_digest(hashlib.sha384(der).hexdigest(), want)
+
+
+def token_matches(stored, secret):
+    """Tokens are kept as SHA-384; one made by core 1.x (SHA-256, 64 digits) still works until it is used or expires."""
+    algorithm = hashlib.sha256 if len(stored) == 64 else hashlib.sha384
+    return hmac.compare_digest(stored, algorithm(secret.encode()).hexdigest())
 
 
 def _csr(key, common_name, names):
@@ -271,7 +298,7 @@ def _save(out, key, certs, ca_cert, passphrase):
     write(out / "ca.crt", cert_pem(ca_cert))
 
 
-def enroll(url, token, common_name, names=(), out=".", ca=None, algorithm="ML-DSA-65", passphrase=None, server_name=None, oidc=False):
+def enroll(url, token, common_name, names=(), out=".", ca=None, algorithm="ML-DSA-87", passphrase=None, server_name=None, oidc=False):
     """First enrollment with a one-time token, or with an OIDC ID token when `oidc`. Writes key.pem, cert.pem, chain.pem and
     ca.crt into `out`."""
     if (Path(out) / "key.pem").exists():
@@ -298,21 +325,21 @@ def renew(url, folder, algorithm=None, within_days=None, passphrase=None, server
     if within_days is not None and current.not_valid_after_utc - now() > dt.timedelta(days=within_days):
         return None
     cn, names = names_of(current)
-    key = generate(algorithm or algorithm_of(current.public_key()) or "ML-DSA-65")
+    key = generate(algorithm or algorithm_of(current.public_key()) or "ML-DSA-87")
     ctx = tls.client_context(PROFILE, folder / "ca.crt", folder / "chain.pem", folder / "key.pem", key_passphrase=passphrase)
     certs = _parse_certs(_call(url, ctx, "/simplereenroll", _csr(key, cn, names), {"Content-Type": "application/pkcs10"}, server_name), key)
     _save(folder, key, certs, x509.load_pem_x509_certificate((folder / "ca.crt").read_bytes()), passphrase)
     return certs[0]
 
 
-def serve(ca_dir, listen, cert, key, passphrase=None, key_passphrase=None):
-    """Run the EST service on a PQC TLS listener (client certificates requested, not required)."""
+def serve(ca_dir, listen, cert, key, passphrase=None, key_passphrase=None, cnsa2_only=False):
+    """Run the EST service on a PQC TLS listener (client certificates requested, not required); `cnsa2_only` refuses 1.x clients."""
     from ..https import handler
     from ..server import Server
     ca = CA(ca_dir, passphrase)
     ca.signer  # a wrong passphrase fails now, not at the first enrollment
     cafile = str(ca.anchor)
-    make = lambda: tls.server_context(PROFILE, cert, key, cafile, key_passphrase=key_passphrase,
+    make = lambda: tls.server_context(STRICT if cnsa2_only else PROFILE, cert, key, cafile, key_passphrase=key_passphrase,
                                          request_client_cert=True, any_purpose=True)
     return Server(hostport(listen), make, handler(Service(ca)), watch=[cert, key], name="est")
 

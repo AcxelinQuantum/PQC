@@ -28,14 +28,14 @@ class Pager:
         self.key = secrets.token_bytes(32)
 
     def _signature(self, query, offset):
-        return hmac.new(self.key, f"{offset}:{query}".encode(), hashlib.sha256).hexdigest()
+        return hmac.new(self.key, f"{offset}:{query}".encode(), hashlib.sha384).hexdigest()
 
     def page(self, items, query, cursor=None, size=25):
         if type(size) is not int or not 1 <= size <= MAX_PAGE:
             raise ValueError("Invalid page size")
         offset = 0
         if cursor is not None:
-            if not isinstance(cursor, str) or len(cursor) > 90:
+            if not isinstance(cursor, str) or len(cursor) > 120:
                 raise ValueError("Invalid cursor")
             token, _, signature = cursor.partition(".")
             if not token.isascii() or not token.isdecimal() or not signature.isascii():

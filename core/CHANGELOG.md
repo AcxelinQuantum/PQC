@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0
+
+CNSA 2.0 first, with 1.x kept working:
+
+- `CA.issue`, EST enrolment and re-enrolment make ML-DSA-87 keys unless another algorithm is asked for (was ML-DSA-65).
+- EST puts CNSA 2.0 first: two 2.0 peers agree ML-KEM-1024, ML-DSA-87 and TLS_AES_256_GCM_SHA384. A 1.x client still
+  enrols on a hybrid ML-KEM group. `est.serve(..., cnsa2_only=True)` admits CNSA 2.0 alone.
+- New pins, tokens and records use SHA-384: the CA fingerprint (`est.fingerprint`), EST enrolment tokens, OIDC replay
+  records, OCSP certificate IDs, MCP page cursors (HMAC-SHA384), remote MCP token records, and the console's
+  `sha384-` Content-Security-Policy hash. A SHA-256 CA pin and EST tokens made by 1.x still work, with a warning for the pin.
+- Evidence bundles are `acxelin-evidence/2`, with SHA-384 file digests. `acxelin-evidence/1` bundles still verify, with a
+  note that an older release made them.
+- Kept: passphrase-protected keys use PKCS#8 PBES2 with AES-256-CBC and a PBKDF2-HMAC-SHA256 PRF, the only PBES2
+  choice `cryptography` offers; wheel RECORD hashes stay SHA-256 as the wheel format requires.
+
 ## 1.4.1
 
 - Added optional MCP stdio setup, shared tool rate limits and auditing, bounded result pages, and labelled external text.

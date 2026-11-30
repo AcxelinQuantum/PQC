@@ -104,7 +104,7 @@ def test_console_page_flow_issues_no_cookie_and_keeps_secrets_out_of_logs(tmp_pa
     port = server.server_address[1]
     try:
         page = urllib.request.urlopen(f"http://127.0.0.1:{port}/")
-        assert "Set-Cookie" not in page.headers and "sha256-" in page.headers["Content-Security-Policy"]
+        assert "Set-Cookie" not in page.headers and "sha384-" in page.headers["Content-Security-Policy"]
         ticket = app.sessions.ticket()
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/session", json.dumps({"ticket": ticket}).encode(), {"Content-Type": "application/json"})
         answer = urllib.request.urlopen(req)
@@ -245,7 +245,7 @@ def test_the_script_hash_matches_what_a_browser_hashes_on_a_crlf_checkout():
     import hashlib
     from acxelin_core.console import policy
     lf = b"<html><script>\nconst a = 1;\nrun(a);\n</script></html>"
-    browser = "sha256-" + base64.b64encode(hashlib.sha256(b"\nconst a = 1;\nrun(a);\n").digest()).decode()
+    browser = "sha384-" + base64.b64encode(hashlib.sha384(b"\nconst a = 1;\nrun(a);\n").digest()).decode()
     assert browser in policy(lf) and browser in policy(lf.replace(b"\n", b"\r\n")) and browser in policy(lf.replace(b"\n", b"\r"))
 
 

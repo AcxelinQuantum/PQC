@@ -42,7 +42,7 @@ class CATest(unittest.TestCase):
         self.assertEqual(list(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value), [ExtendedKeyUsageOID.SERVER_AUTH])
         self.assertFalse(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
         self.assertEqual((out / "chain.pem").read_bytes().count(b"BEGIN CERTIFICATE"), 2)
-        self.assertEqual(rec.algorithm, "ML-DSA-65")
+        self.assertEqual(rec.algorithm, "ML-DSA-87")
 
     def test_atomic_key_write_preserves_a_preexisting_temporary_symlink(self):
         victim = self.root / "keep"

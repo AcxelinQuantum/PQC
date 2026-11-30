@@ -224,7 +224,7 @@ class EnrolTest(unittest.TestCase):
         csr = (x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ana@corp.example")]))
                .sign(ec.generate_private_key(ec.SECP256R1()), hashes.SHA256()))
         with self.assertRaisesRegex(CAError, "403.*ML-DSA"):
-            est._call(self.url, support.client_context(self.cafile), "/simpleenroll", base64.encodebytes(csr.public_bytes(Encoding.DER)),
+            est._call(self.url, support.est_context(self.cafile), "/simpleenroll", base64.encodebytes(csr.public_bytes(Encoding.DER)),
                       {"Content-Type": "application/pkcs10", "Authorization": f"Bearer {token}"}, "localhost")
         self.enrol(token)
 

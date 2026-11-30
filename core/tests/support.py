@@ -26,6 +26,11 @@ def client_context(ca=None, cert=None, key=None, **kw):
     return tls.client_context(PQ, ca, cert, key, **kw)
 
 
+def est_context(ca=None, cert=None, key=None, **kw):
+    from acxelin_core.pki import est
+    return tls.client_context(est.CLIENT, ca, cert, key, **kw)
+
+
 def echo(conn, addr):
     while data := conn.recv(timeout=5):
         conn.sendall(data)
