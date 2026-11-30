@@ -33,9 +33,10 @@ Opening the same Windows workspace through the console service returned identica
 
 ### Claude Code 2.1.312
 
-Registered the WSL stdio executable with `claude mcp add --scope local`. Both attempts to run the same prompt
-returned `Failed to authenticate: OAuth session expired and could not be refreshed`. No tool conversation
-completed. The account owner needs to refresh Claude Code's login before the demonstration can run.
+Registered the WSL stdio executable with `claude mcp add --scope local`. The owner refreshed the expired login.
+`claude mcp list` then reported `qreadiness-stage1` connected. The same prompt reached Claude Code, which
+reported its weekly model limit and did not call any tools. The conversation remains open with the owner's
+approval to proceed to Stage 2.
 
 Claude Desktop and remote connectors were outside the executed Stage 1 client demonstrations.
 
