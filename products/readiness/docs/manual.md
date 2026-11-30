@@ -30,6 +30,8 @@ target, or supply an AWS account. The server puts one line of verdict text and s
 Treat fields marked `untrusted` as data. Your MCP client may send tool results to its model provider, so choose
 projects you are authorized to share with that provider.
 
+Your client may ask for approval when `scan` or `grade` saves a new workspace result.
+
 Start with `projects`, then call `scan` with a project ID. The scan saves into the console workspace and returns
 the same headline counts and a snapshot ID. Use that ID with `findings`, `finding`, `compliance`, `changes`,
 and `cbom`. Results use the current snapshot. `changes` compares it with the preceding scan and includes up to
