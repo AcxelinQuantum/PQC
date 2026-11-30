@@ -30,6 +30,8 @@ def test_unknown_endpoint_and_argument_overrides_do_not_probe(service, monkeypat
     assert server.call("grade", {"endpoint_id": "127.0.0.1:443"})["verdict"] == "DENIED"
     assert server.call("scan", {"project_id": "x", "aws": ["unapproved"]})["verdict"] == "DENIED"
     assert server.call("grade", {"endpoint_id": "public", "host": "127.0.0.1"})["verdict"] == "DENIED"
+    audit = (home / "mcp-audit.jsonl").read_text(encoding="utf-8")
+    assert "DENIED" in audit and "unapproved" not in audit and "127.0.0.1" not in audit
 
 
 def test_scan_and_findings_match_console_and_label_external_values(service, monkeypatch):

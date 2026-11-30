@@ -33,3 +33,10 @@ def test_external_text_is_bounded_and_cannot_inject_control_characters():
     assert evidence["truncated"] is True
     assert "\n" not in evidence["text"]
     assert len(evidence["text"]) <= 256
+
+
+def test_unavailable_audit_refuses_dispatch(tmp_path):
+    audit = tmp_path / "audit"
+    audit.mkdir()
+    gate = Gate(audit)
+    assert gate.call("example", lambda: pytest.fail("operation ran without an audit log"))["verdict"] == "ERROR"

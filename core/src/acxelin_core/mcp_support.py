@@ -105,13 +105,13 @@ def stdio_server(name, tool_specs, invoke):
 
     tools = [Tool(name=tool, **spec) for tool, spec in tool_specs.items()]
 
-    async def list_tools(request, ctx):
+    async def list_tools(ctx, params):
         from mcp.types import ListToolsResult
         return ListToolsResult(tools=tools)
 
-    async def call_tool(request, ctx):
+    async def call_tool(ctx, params):
         import asyncio
-        payload = await asyncio.to_thread(invoke, request.params.name, request.params.arguments or {})
+        payload = await asyncio.to_thread(invoke, params.name, params.arguments or {})
         return CallToolResult(
             content=[TextContent(type="text", text=payload["summary"]),
                      TextContent(type="text", text=json.dumps(payload, ensure_ascii=True))],
