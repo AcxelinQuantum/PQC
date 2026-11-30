@@ -156,6 +156,9 @@ def main(argv=None):
     k.add_argument("--home", metavar="DIR", help="where the console keeps its settings, workspace and token (default: ~/.acxelin-readiness)")
     k.add_argument("--container", action="store_true", help="inside a container: listen on every interface so a published port reaches it (publish it to 127.0.0.1 only)")
     k.add_argument("--no-browser", action="store_true", help="do not open a browser; print the launch address instead")
+    mcp = sub.add_parser("mcp", help="serve the local QReadiness workspace over MCP stdio")
+    mcp.add_argument("--home", metavar="DIR", help="use the same workspace directory as the console")
+    mcp.add_argument("--endpoint", action="append", default=[], metavar="ID=TLS_HOST[:PORT]", help="allow grade for one TLS endpoint")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -176,6 +179,17 @@ def main(argv=None):
         return doctor()
     if a.cmd == "console":
         return console(a)
+    if a.cmd == "mcp":
+        from . import readiness_mcp
+
+        try:
+            return readiness_mcp.run(Path(a.home).expanduser() if a.home else Path.home() / ".acxelin-readiness", a.endpoint)
+        except ModuleNotFoundError as error:
+            if error.name == "mcp":
+                sys.exit("Install acxelin-qreadiness[mcp] to start the MCP server.")
+            raise
+        except ValueError as error:
+            sys.exit(str(error))
 
     link = a.path and (a.path.startswith(("https://github.com/", "http://github.com/")) or a.path.startswith("github.com/") and not Path(a.path).exists())
     cfg = settings(a.config, None if link or a.path is None and (a.tls or a.ssh or a.pcap or a.aws) else Path(a.path or "."))  # a downloaded repository's settings are not trusted

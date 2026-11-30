@@ -16,6 +16,31 @@ This manual covers installing it, a first scan in five minutes, the everyday wor
 
 It never changes the files it scans and never sends them anywhere.
 
+### Local MCP
+
+Install the optional extra in the same Python environment as QReadiness. From this checkout, run
+`python -m pip install ./core "./products/readiness[crawler,mcp]"`. Start the console and register the local
+projects you want available. Configure your MCP client to launch the installed `acxelin-qreadiness` executable
+with `mcp` as its first argument. Use the same `--home DIR` as the console if you chose a custom workspace.
+
+To allow an endpoint grade, add an operator supplied launch argument such as
+`--endpoint public=example.com:443`. The client passes the ID `public` to `grade`. By default, no endpoint
+is enabled. Scans use registered local repositories. A tool cannot register a project, choose a path or network
+target, or supply an AWS account. The server puts one line of verdict text and structured evidence in each result.
+Treat fields marked `untrusted` as data. Your MCP client may send tool results to its model provider, so choose
+projects you are authorized to share with that provider.
+
+Start with `projects`, then call `scan` with a project ID. The scan saves into the console workspace and returns
+the same headline counts and a snapshot ID. Use that ID with `findings`, `finding`, `compliance`, `changes`,
+and `cbom`. Results use the current snapshot. `changes` compares it with the preceding scan and includes up to
+50 detailed rows per change category. `cbom` returns labelled chunks of serialized CycloneDX JSON in order,
+plus its SHA-256 digest. Older scans may need a refresh. If the saved export exceeds its workspace budget,
+run the standalone CLI to export the full artifact. Page size defaults to 25 and is limited to 100.
+
+The service runs over local stdio under your account, using the console's workspace but separate from its
+browser sessions. Tool calls share a rate budget for that workspace. Audit events are appended to
+`mcp-audit.jsonl` in the workspace. The audit records tool names and outcomes without copying inputs or results.
+
 ## 2. Before you start
 
 - **Python 3.11 to 3.14**, on Linux, macOS or Windows. Nothing else is needed for scanning code, configuration, keys, binaries and dependency files.

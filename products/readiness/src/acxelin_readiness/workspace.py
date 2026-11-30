@@ -120,13 +120,13 @@ def line_of(value):
 
 
 def scan(path, out=None, history=None, progress=None, exclude=(), cancel=None, max_files=50000, max_bytes=512_000_000, timeout=300, cache=None, name=None, horizon=None,
-         settings=None):
+         settings=None, collect_exports=False):
     notify = progress or (lambda stage: None)
     notify("Preparing project")
     root = Path(path).resolve()
     if not root.is_dir():
         raise ValueError("Choose an existing project folder")
-    from . import pipeline as pack, report
+    from . import cbom, compliance, pipeline as pack, report
     notify("Analyzing source and cryptography")
     from .detectors import Scope, ScanLimitError
     deadline = time.monotonic() + timeout
@@ -175,6 +175,16 @@ def scan(path, out=None, history=None, progress=None, exclude=(), cancel=None, m
                   "evidence_boundary": "Static source evidence is not runtime protection or proof of business ownership.",
                   "codeowners": owners.codeowners(root), "relationships": graph,
                   "libraries": [{"name": x.name, "ecosystem": x.ecosystem, "version": x.version, "pq": x.pq, "note": x.note} for x in result.libraries][:500]}
+    if collect_exports:
+        exports = {
+            "compliance": {framework: compliance.evaluate(result.assets, result.endpoints, {"profiles": [framework]})
+                           for framework in compliance.PROFILES},
+            "cbom": cbom.build(assessment["project"], result.assets, result.artifacts, result.libraries, result.endpoints),
+        }
+        if len(json.dumps(exports)) <= 512_000:
+            assessment["mcp_evidence"] = exports
+        else:
+            assessment["notes"].append("MCP exports exceeded the workspace budget. Use the command line to export the complete report.")
     if out:
         folder = Path(out)
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -384,10 +394,16 @@ class ProjectStore:
             order = lambda a: (TIER_ORDER.get(a['tier'], 9), a['name'])
             live = {a['id'] for a in current['assets'] if not a['test_only']}
             was = {k for k, a in old.items() if not a.get('test_only')}  # findings only in tests are not counted, as they are not listed
+            shared = live & was
+            observed = [a for a in current['assets'] if a['id'] in shared and any(
+                json.dumps(a.get(k)) != json.dumps(old[a['id']].get(k)) for k in ('tier', 'confidence', 'seen', 'locations')
+            )]
             current['comparison'] = {'baseline': bool(previous), 'new': len(live - old.keys()), 'persisting': len(ids & old.keys()),
-                                     'not_observed': len(was - ids), 'previous_finished': previous.get('assessment', {}).get('finished'),
+                                     'not_observed': len(was - ids), 'changed': len(observed),
+                                     'previous_finished': previous.get('assessment', {}).get('finished'),
                                      'new_findings': [brief(a) for a in sorted((a for a in current['assets'] if a['id'] not in old and not a['test_only']), key=order)][:50] if previous else [],
-                                     'gone_findings': [brief(a) for a in sorted((a for k, a in old.items() if k not in ids and not a.get('test_only')), key=order)][:50]}
+                                     'gone_findings': [brief(a) for a in sorted((a for k, a in old.items() if k not in ids and not a.get('test_only')), key=order)][:50],
+                                     'changed_findings': [brief(a) for a in sorted(observed, key=order)][:50]}
             history = previous.get('history', [])[-29:] + [{k: current[k] for k in ('project', 'finished', 'summary', 'comparison')}]
             graph = json.dumps(current.pop('relationships', {}), separators=(',', ':')).encode()
             if len(graph) > self.GRAPH_LIMIT:

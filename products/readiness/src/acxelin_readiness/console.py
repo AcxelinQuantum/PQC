@@ -29,7 +29,7 @@ STATUS = {"open": "To do", "planned": "Planned", "in_progress": "In progress", "
 
 
 class Readiness:
-    def __init__(self, home):
+    def __init__(self, home, *, repair=True):
         self.home = Path(home)
         self.lock = threading.Lock()
         self.cancel = threading.Event()
@@ -63,6 +63,8 @@ class Readiness:
         try:
             self.store.read()
         except ValueError:  # a damaged workspace: keep it aside for recovery and start an empty one, rather than not starting
+            if not repair:
+                raise
             kept = self.store.path.with_name(f"{self.store.path.name}.damaged-{int(time.time())}")
             self.store.path.replace(kept)
             self.notice = f"The project workspace was damaged; it was kept as {kept.name} and the console started with an empty one."
@@ -256,14 +258,14 @@ class Readiness:
             except (OSError, ValueError):
                 state["workspace_error"] = "The saved workspace is unavailable; this session's results are kept."
         if state["last"]:
-            state["last"] = {k: v for k, v in state["last"].items() if k != "relationships"}
+            state["last"] = {k: v for k, v in state["last"].items() if k not in {"relationships", "mcp_evidence"}}
         try:
             state["history"] = workspace.read_history(self.history)
         except (OSError, ValueError):
             state["history"] = []
         return 200, state
 
-    def scan(self, body):
+    def scan(self, body, *, background=True):
         i, path = self.selected(body)
         self.begin(i)
 
@@ -277,7 +279,10 @@ class Readiness:
             finally:
                 with self.lock:
                     self.job["running"] = False
-        threading.Thread(target=work, daemon=True, name="project-scan").start()
+        if background:
+            threading.Thread(target=work, daemon=True, name="project-scan").start()
+        else:
+            work()
         return 200, {"started": i}
 
     def begin(self, i):
@@ -309,7 +314,7 @@ class Readiness:
                 cfg, note = workspace.repo_settings(path) if path.parent != self.remote_dir else ({}, None)  # a download's own settings are not trusted
                 horizon = Horizon(cfg.get("shelf_life", 10), cfg.get("migration", 5), cfg.get("crqc_year", 2035), owners.secrets(self.store.owner_rules(path)))
                 result = workspace.scan(path, history=self.history, progress=progress, exclude=[self.store.path], cancel=self.cancel, cache=self.cache, name=name,
-                                        horizon=horizon, settings=cfg)
+                                        horizon=horizon, settings=cfg, collect_exports=True)
                 if note:
                     result["notes"].insert(0, note)
             result["project_key"] = self.store.key(path)
@@ -570,7 +575,7 @@ class Readiness:
             raise ValueError("aggressive is true or false")
         return pacing.profile(body.get("rate"), body.get("workers"), body.get("aggressive", False))
 
-    def endpoint_scan(self, body):
+    def endpoint_scan(self, body, *, background=True):
         targets = self.targets(body)
         asked = {k: body[k] for k in ("rate", "workers", "aggressive") if k in body}
         options = {"profile": self.pacing_of(asked)} if asked else {}
@@ -604,7 +609,10 @@ class Readiness:
             finally:
                 with self.lock:
                     self.ep["running"] = False
-        threading.Thread(target=work, daemon=True, name="endpoint-scan").start()
+        if background:
+            threading.Thread(target=work, daemon=True, name="endpoint-scan").start()
+        else:
+            work()
         return 200, {"started": len(targets)}
 
     def endpoint_csv(self, body):
