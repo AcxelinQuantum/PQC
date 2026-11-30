@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Acxelin Quantum's post-quantum products, each standalone: QReadiness, QGuard (with QCertificate, its CA) and QVPN. Folders
+Acxelin Quantum's post-quantum products, each standalone: QReadiness, QGuard (with QCertificate, its CA), QVPN and QVerify. Folders
 and Python modules keep their first names (`products/tls`, `acxelin_tls`); the old commands work through 1.x. The owner
 develops on Windows with PowerShell, prefers minimal code with few comments, wants limits stated honestly and pushes back on
 overclaiming.
@@ -18,6 +18,8 @@ overclaiming.
   (`tools/capture_screens.py`), checked against the source.
 - `products/vpn/` (acxelin-qvpn): QVPN: site-to-site IPsec, WireGuard remote access, the desktop app and its installers, the VPN's
   CA subset, console and CBOM export, the gateway image and systemd units.
+- `products/verify/` (acxelin-qverify): QVerify: TLS endpoint and credential checks against post-quantum policies,
+  Challenge (approved negative tests against scoped hosts), console, local and customer-hosted MCP.
 - `documents/`: the customer guide to verifying a release (shipped as VERIFY.md), the product film script and its voice-over lines,
   and the knowledge-transfer guide to all three products (`knowledge-transfer.md`).
 - `video/`: the three product films, one command each (`python video/build.py <film>`): real console recordings, the stage
@@ -39,7 +41,7 @@ overclaiming.
 7. Consoles: loopback only (`--container` in Docker), single-use launch tickets in the URL fragment, session tokens in
    sessionStorage, no cookies, Host and Origin checks, lockout after 10 wrong attempts a minute, no secrets in URLs or logs.
 8. Customer-facing pages use Acxelin's style. Proprietary licence: "© 2026 Acxelin Quantum, all rights reserved".
-9. Releases are per product by tag, core first (`core-vX.Y.Z`, then `qguard-vX.Y.Z`, `qvpn-vX.Y.Z`, `qreadiness-vX.Y.Z`;
+9. Releases are per product by tag, core first (`core-vX.Y.Z`, then `qguard-vX.Y.Z`, `qvpn-vX.Y.Z`, `qreadiness-vX.Y.Z`, `qverify-vX.Y.Z`;
    1.2/1.3 and earlier were `tls-`, `vpn-`, `readiness-`); the owner decides
    when. PyPI uploads are blocked on purpose.
 10. The mentor's AcxelinPQC repository is a feature reference only; never copy its code.
@@ -48,12 +50,13 @@ overclaiming.
 ## Commands
 
 ```
-pip install -e ./core -e "./products/readiness[crawler,test]" -e "./products/tls[test]" -e "./products/vpn[vpn,desktop,test]" ruff==0.14.0 playwright==1.56.0
+pip install -e ./core -e "./products/readiness[crawler,test]" -e "./products/tls[test]" -e "./products/verify[mcp,test]" -e "./products/vpn[vpn,desktop,test]" ruff==0.14.0 playwright==1.56.0
 npm ci --prefix tools/browser
 ruff check .
 python -m pytest -q core/tests products/tls/tests tools/tests
 python -m pytest -q products/readiness/tests website/tests
 python -m pytest -q products/vpn/tests          # run each product's tests separately (same-named test files clash)
+python -m pytest -q products/verify/tests
 ```
 
 On Linux set `ACXELIN_OPENSSL` and `LD_LIBRARY_PATH` to an OpenSSL 3.5+ lib folder.

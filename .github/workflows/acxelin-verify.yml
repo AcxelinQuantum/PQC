@@ -2,9 +2,9 @@ name: acxelin-qverify
 on:
   push:
     branches: [main]
-    paths: ["products/verify/**", "core/**", ".github/workflows/acxelin-verify.yml"]
+    paths: ["products/verify/**", "products/tls/**", "core/**", ".github/workflows/acxelin-verify.yml"]
   pull_request:
-    paths: ["products/verify/**", "core/**", ".github/workflows/acxelin-verify.yml"]
+    paths: ["products/verify/**", "products/tls/**", "core/**", ".github/workflows/acxelin-verify.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,14 +16,33 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.11", "3.14"]
     runs-on: ${{ matrix.os }}
+    env:
+      ACXELIN_REQUIRE_OPENSSL: ${{ matrix.os != 'ubuntu-latest' && '3.5+' || '' }}  # Linux runs the Debian 13 job below for the handshake tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install ./core "./products/verify[mcp,test]" playwright
+      - name: OpenSSL 3.5+ (Homebrew on macOS, Chocolatey on Windows)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install openssl@3 && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"; fi
+          if [ "$RUNNER_OS" = Windows ]; then choco install openssl -y --no-progress && echo "ACXELIN_OPENSSL=C:\\Program Files\\OpenSSL-Win64\\bin" >> "$GITHUB_ENV"; fi
+      - run: pip install ./core "./products/verify[mcp,test]" ./products/tls playwright  # QGuard only as a test target
       - run: python -m playwright install chromium
       - run: acxelin-qverify --help
+      - run: python -m pytest -q -ra products/verify/tests
+  linux-openssl-3-5:
+    # Debian 13's system OpenSSL is 3.5, so the handshake and nginx tests run here instead of being skipped
+    runs-on: ubuntu-latest
+    container: python:3.13-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd2181797bceed46aa725dd7cb2cd3b
+    env:
+      ACXELIN_REQUIRE_OPENSSL: "3.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: apt-get update && apt-get install -y --no-install-recommends openssl nginx
+      - run: pip install ./core "./products/verify[mcp,test]" ./products/tls
+      - run: acxelin-qverify doctor
       - run: python -m pytest -q -ra products/verify/tests
   image:
     runs-on: ubuntu-latest

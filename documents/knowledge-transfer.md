@@ -7,11 +7,11 @@ This is the knowledge-transfer guide to Acxelin Quantum's three post-quantum pro
   each product chapter.
 - **Someone who will install and use them**, including for a customer: *Part 2* (getting the software, now that the website
   has no downloads), then the product chapters.
-- **An engineer who will change them**: everything, especially *Part 6* (the shared foundation), *Part 7* (how the
+- **An engineer who will change them**: everything, especially *Part 7* (the shared foundation), *Part 8* (how the
   repository is built, tested and released) and each product's "Where to change things".
 
 Everything here was read from the repository (`AcxelinQuantum/PQC`, branch `main`) at the versions in the table below. Where
-the code and the documents disagree, *Part 8* says so instead of guessing.
+the code and the documents disagree, *Part 9* says so instead of guessing.
 
 | Product | Package and command | Folder in the repository | Python module | Next version (unreleased) | Latest release |
 |---|---|---|---|---|---|
@@ -110,7 +110,7 @@ anonymously yet, so the documentation tells customers to build them (below).
 > **The repository and its releases are public today.** Anyone with the link can download a release, even though the website
 > says access is by request and the licence calls the software confidential. For the "by request" model, make the
 > repository private (GitHub Pages for a private repository needs a paid GitHub plan) and send customers the release files
-> or a time-limited link. See *Part 8*.
+> or a time-limited link. See *Part 9*.
 
 ## Prerequisites
 
@@ -600,7 +600,7 @@ Status and metrics are served on `[metrics] listen` (the console uses `127.0.0.1
 | `console.py`, `console.html` | The console |
 
 The certificate authority, EST, OCSP, OIDC, KMS/HSM signers, TLS contexts and the console's security all come from
-`acxelin-core` (*Part 6*).
+`acxelin-core` (*Part 7*).
 
 ## Troubleshooting
 
@@ -817,7 +817,54 @@ Each unit starts only if its settings file exists, so only the right ones run.
 | Console, app, tray | `console.py`/`.html`, `app.py`/`.html`, `desktop.py`; tests in `tests/browser/` |
 | Installers, image, units | `packaging/`, `deploy/`; `test_deploy` checks them |
 
-# Part 6: The shared foundation (acxelin-core)
+# Part 6: QVerify
+
+## What it is and why a customer needs it
+
+> Software that checks your TLS endpoints and credentials against a post-quantum policy, and tests that your own systems
+> refuse what they should.
+
+A migration plan says which servers must offer ML-KEM and which certificates must move to ML-DSA; QVerify checks that they
+actually do. It is new (0.1.0, not yet released) and, like the others, stands alone: `acxelin-qverify`, with a console
+(`acxelin-qverify console`, port 8915, loopback only) and an MCP server.
+
+## The key ideas
+
+**Verify mode** connects to each endpoint in an operator-written inventory (`verify.toml`) with ordinary TLS 1.3 handshakes,
+validates its certificates locally and gives a verdict against a policy:
+
+| Policy | What it requires |
+|---|---|
+| `observe` | Nothing; reports what was negotiated |
+| `transition` | A hybrid ML-KEM group (X25519, P-256 or P-384 with ML-KEM); named to match QGuard (it was `hybrid` before 0.1.0 shipped) |
+| `strict` | A hybrid group, and ML-DSA certificates signed with ML-DSA |
+| `cnsa2` | ML-KEM-1024 alone, ML-DSA-87 and AES-256-GCM (CNSA 2.0) |
+
+**Challenge mode** runs active negative TLS tests from QVerify against hosts the operator lists in a scope file
+(`challenge-scope.toml`): it offers what the policy forbids and checks that the host refuses it. Only hosts in the scope
+file are touched, and a run started through MCP needs a person's approval that expires.
+
+**MCP:** `acxelin-qverify mcp` is a local stdio server for an assistant on the same machine; `mcp-https` is a
+customer-hosted HTTPS server (`docs/customer-hosted-mcp.md` in the release folder). Neither contacts Acxelin.
+
+## Limits, stated honestly
+
+- QVerify tests whether a system refuses what it should. It does not break or weaken ML-KEM or ML-DSA, and a pass is not a
+  proof that a system is secure.
+- It speaks TLS 1.3 only through OpenSSL, so it can't test TLS 1.2 or send forged signatures; both need a custom TLS client,
+  a later step.
+- Results describe the endpoints it reached from where it ran, at that moment.
+
+## Where to change things
+
+| Change | Files |
+|---|---|
+| Policies and verdicts | `verification.py` |
+| Challenge scope, approval and tests | `challenge.py` |
+| Commands | `cli.py` |
+| Console, MCP | `console.py`/`console.html`, `service.py`; the HTTPS transport is core's `mcp_remote.py` |
+
+# Part 7: The shared foundation (acxelin-core)
 
 `core/` holds mechanisms only: no product names, policies or commands. Every product builds on it, and it works with nothing
 else installed (CI installs it alone to prove it).
@@ -841,7 +888,7 @@ rebinding) and the Origin must match; 10 wrong attempts a minute lock an address
 content-security policy; no secrets in URLs or logs. To use a console on a remote server: `ssh -L 8900:127.0.0.1:8900
 server`, then `… console link --port 8900`.
 
-# Part 7: Working on the repository
+# Part 8: Working on the repository
 
 ## Layout
 
@@ -867,7 +914,7 @@ server`, then `… console link --port 8900`.
    delete a test to make something pass.
 5. Wire and cryptographic formats don't change; breaking changes go in the product's CHANGELOG.
 6. QReadiness's labelled corpus is a quality gate; `truth.json` changes only in `truth:` commits the owner approves.
-7. The console security contract (*Part 6*).
+7. The console security contract (*Part 7*).
 8. Customer-facing pages use Acxelin's style; the licence line is "© 2026 Acxelin Quantum, all rights reserved".
 9. Releases are per product by tag, core first; the owner decides when; nothing goes to PyPI.
 10. The mentor's AcxelinPQC repository is a feature reference only; never copy its code.
@@ -967,7 +1014,7 @@ Report vulnerabilities to info@acxelinquantum.com with "security" in the subject
 product's `docs/threat-model.md`. `SECURITY.md` lists every place classical cryptography is used on purpose (WireGuard's
 X25519 handshake, ACME account keys, SHA-1 only for key identifiers, the QReadiness corpus, the `transition` policy).
 
-# Part 8: Open items
+# Part 9: Open items
 
 What still needs a decision or an action, as of this guide.
 
