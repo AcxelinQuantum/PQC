@@ -68,7 +68,7 @@ def test_ordinary_hybrid_and_classical_observations(credentials):
         server = pool.submit(serve)
         try:
             target = verify.Endpoint("127.0.0.1", listener.getsockname()[1], "localhost", ca, addresses=("127.0.0.1",))
-            report = verify.endpoint_report(target, "hybrid")
+            report = verify.endpoint_report(target, "transition")
             checks = {c["check"]: c for c in report["checks"]}
             assert checks["trust"]["verdict"] == "PASS"
             assert checks["group"]["verdict"] == "PASS"
@@ -258,9 +258,9 @@ def evidence(command, target, policy, path):
 @pytest.mark.skipif(openssl.available() is not None, reason="requires OpenSSL 3.5+")
 @pytest.mark.skipif(importlib.util.find_spec("acxelin_tls") is None, reason="QGuard external fixture is not installed")
 @pytest.mark.parametrize("policy,expected,group", [
-    ("strict", "INCONCLUSIVE", "X25519MLKEM768"),
+    ("strict", "PASS", "X25519MLKEM768"),
     ("transition", "PASS", "X25519MLKEM768"),
-    ("cnsa2", "INCONCLUSIVE", "MLKEM1024"),
+    ("cnsa2", "PASS", "MLKEM1024"),
 ])
 def test_qguard_verify_profiles(tmp_path, policy, expected, group):
     ca = CA.init(tmp_path / "ca", "Verify scenario root")
@@ -278,10 +278,13 @@ key = "{(cert / 'key.pem').as_posix()}"
 ''', encoding="utf-8")
     target = verify.Endpoint("127.0.0.1", port, "fixture.example", ca.root / "ca.crt", addresses=("127.0.0.1",))
     report = evidence([sys.executable, "-m", "acxelin_tls", "edge", "--config", str(config)],
-                      target, "hybrid" if policy == "transition" else policy, tmp_path / "guard.log")
+                      target, policy, tmp_path / "guard.log")
     print(report["verdict"], report.get("tls"))
     assert report["verdict"] == expected, report
     assert report["tls"]["group"].casefold() == group.casefold()
+    classical = next(c for c in report["checks"] if c["check"] == "classical_exposure")
+    if policy != "transition":
+        assert classical["accepted"] is False and classical["alert"] == "handshake failure", classical
 
 
 @pytest.mark.skipif(openssl.available() is not None or shutil.which("nginx") is None, reason="requires nginx and OpenSSL 3.5+")
@@ -297,6 +300,50 @@ server {{ listen 127.0.0.1:{port} ssl; server_name localhost;
 ssl_protocols TLSv1.3; ssl_certificate '{cert.as_posix()}'; ssl_certificate_key '{key.as_posix()}';
 ssl_ecdh_curve {groups}; return 204; }} }}""", encoding="utf-8")
     target = verify.Endpoint("127.0.0.1", port, "localhost", ca, addresses=("127.0.0.1",))
-    report = evidence(["nginx", "-p", str(tmp_path), "-c", str(config)], target, "hybrid", tmp_path / "nginx.log")
+    report = evidence(["nginx", "-p", str(tmp_path), "-c", str(config)], target, "transition", tmp_path / "nginx.log")
     print(report["verdict"], report.get("tls"))
     assert report["verdict"] == verdict, report
+
+
+@pytest.mark.skipif(openssl.available() is not None, reason="requires OpenSSL 3.5+")
+def test_pinned_addresses_need_no_dns(credentials):
+    ca, cert, key = credentials
+    ctx = tls.server_context(tls.Policy("fixture", "X25519MLKEM768", None, "TLS_AES_128_GCM_SHA256"), cert, key)
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as pool:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+        def serve():
+            for _ in range(3):
+                raw, _ = listener.accept()
+                try:
+                    with ctx.wrap(raw, timeout=4):
+                        pass
+                except openssl.TLSError:
+                    pass
+        pool.submit(serve)
+        target = verify.Endpoint("lab.invalid", listener.getsockname()[1], "localhost", ca, addresses=("127.0.0.1",))
+        report = verify.endpoint_report(target, "transition")
+        assert report["address"] == "127.0.0.1" and report["checks"][0]["verdict"] == "PASS", report
+        listener.close()
+    ctx.close()
+
+
+def test_client_certificates_without_subject_alt_name_validate(tmp_path):
+    now = dt.datetime.now(dt.timezone.utc)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    root_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "root")])
+    root = (x509.CertificateBuilder().subject_name(root_name).issuer_name(root_name).public_key(ca_key.public_key())
+            .serial_number(1).not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=2))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+            .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), False).sign(ca_key, hashes.SHA256()))
+    leaf = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "operator")]))
+            .issuer_name(root_name).public_key(key.public_key()).serial_number(2)
+            .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=2))
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False).sign(ca_key, hashes.SHA256()))
+    (tmp_path / "ca.pem").write_bytes(root.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "leaf.pem").write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+    report = verify.credential_report(verify.Credential(tmp_path / "leaf.pem", tmp_path / "ca.pem", "client"), "observe")
+    assert {c["check"]: c["verdict"] for c in report["checks"]}["trust"] == "PASS", report

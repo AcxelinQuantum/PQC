@@ -20,7 +20,8 @@ TOOLS = {
     "verify_endpoint": ("endpoint_id", "policy_id"),
     "verify_credential": ("credential_id", "policy_id"),
     "verify_result": ("run_id",),
-    "challenge_cases": ("profile_id",),
+    "challenge_cases": ("target_id",),
+    "challenge_run": ("target_id",),
     "challenge_result": ("run_id",),
 }
 
@@ -100,16 +101,23 @@ class Service:
     def __init__(self, endpoints, credentials, home, revision=None, challenge_scope=None):
         self.endpoints, self.credentials = endpoints, credentials
         self.home, self.revision = Path(home).resolve(), revision
-        self.challenge_scope = Path(challenge_scope) if challenge_scope else self.home / "challenge-scope.json"
+        self.challenge_scope = Path(challenge_scope) if challenge_scope else self.home / "challenge-scope.toml"
 
     def inventory(self):
-        return {"endpoints": sorted(self.endpoints), "credentials": sorted(self.credentials), "policies": list(verify.POLICIES)}
+        try:
+            scoped = sorted(challenge.targets(self.challenge_scope)[0])
+        except (OSError, ValueError):
+            scoped = []
+        return {"endpoints": sorted(self.endpoints), "credentials": sorted(self.credentials), "policies": list(verify.POLICIES),
+                "challenge_targets": scoped}
 
-    def call(self, tool, args):
+    def call(self, tool, args, human=False):
         if tool not in TOOLS or set(args) != set(TOOLS[tool]) or not all(identifier(v) for v in args.values()):
             raise ValueError("Use configured IDs and the declared tool fields.")
         if tool == "challenge_cases":
-            return challenge.cases(self.challenge_scope, args["profile_id"])
+            return challenge.cases(self.challenge_scope, args["target_id"])
+        if tool == "challenge_run":
+            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=human)
         if tool == "challenge_result":
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
@@ -132,12 +140,12 @@ class Service:
             write(self.home / "reports" / (run_id + ".json"), json.dumps(report, ensure_ascii=True).encode(), secret=True)
         return report
 
-    def gated(self):
+    def gated(self, human=False):
         gate = Gate(self.home / "verify-audit.jsonl", limit=12)
 
         def invoke(tool, args):
             if tool not in TOOLS:
                 return verdict("DENIED", "Unknown Verify tool.")
-            return gate.call(tool, lambda: self.call(tool, args))
+            return gate.call(tool, lambda: self.call(tool, args, human))
 
         return invoke

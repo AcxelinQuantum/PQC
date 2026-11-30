@@ -16,7 +16,9 @@ details{margin-top:16px}
 <form id="verify"><label for="mode">Check</label><select id="mode"><option value="endpoint">Endpoint</option><option value="credential">Credential</option></select>
 <label for="target">Inventory item</label><select id="target"></select>
 <label for="policy">Policy</label><select id="policy"></select><button class="btn" id="submit" disabled>Run Verify</button></form>
-<form class="saved" id="review"><label for="kind">Saved report</label><select id="kind"><option value="result">Verify</option><option value="challenge-result">Challenge evidence</option></select><label for="runid">Run ID</label><input id="runid" maxlength="32" required><button class="btn quiet" id="load" disabled>Open report</button></form>
+<form class="saved" id="challenge"><h2>Challenge</h2><p class="facts">Negative tests against a host in your scope file. The host sees real connection attempts.</p>
+<label for="ctarget">Scoped target</label><select id="ctarget"></select><button class="btn" id="crun" disabled>Run Challenge</button></form>
+<form class="saved" id="review"><label for="kind">Saved report</label><select id="kind"><option value="result">Verify</option><option value="challenge-result">Challenge</option></select><label for="runid">Run ID</label><input id="runid" maxlength="32" required><button class="btn quiet" id="load" disabled>Open report</button></form>
 </div><section aria-label="Verification report">
 <p id="status" class="state" role="status">Opening the console…</p>
 <div id="result" hidden><h2>Verification report</h2><p class="facts" id="run"></p>
@@ -52,7 +54,7 @@ async function display(route, args) {
       status.append(badge);
       const evidence = row.insertCell();
       evidence.dataset.label = "Evidence";
-      evidence.textContent = check.reason;
+      evidence.textContent = check.reason + (check.alert ? " Alert: " + check.alert + "." : "");
       return row;
     }));
     byId("result").hidden = false;
@@ -68,6 +70,21 @@ byId("verify").onsubmit = async event => {
   await display(mode, {[mode + "_id"]: byId("target").value, policy_id: byId("policy").value});
   draw();
 };
+byId("challenge").onsubmit = async event => {
+  event.preventDefault();
+  const target = byId("ctarget").value;
+  try {
+    const scope = await acx.api("challenge-cases", {target_id: target});
+    const tests = scope.items.map(item => item.case_id.replaceAll("_", " ")).join(", ");
+    if (!confirm(`Send ${scope.items.length + 1} TLS connections to ${scope.addresses.join(", ")} port ${scope.port}? Tests: ${tests}.`)) return;
+  } catch (error) {
+    byId("status").textContent = error.message;
+    return;
+  }
+  byId("crun").disabled = true;
+  await display("challenge-run", {target_id: target});
+  byId("crun").disabled = false;
+};
 byId("review").onsubmit = event => {
   event.preventDefault();
   display(byId("kind").value, {run_id: byId("runid").value});
@@ -81,6 +98,8 @@ byId("review").onsubmit = event => {
     inventory = await acx.api("inventory");
     byId("policy").replaceChildren(...inventory.policies.map(value => new Option(value, value)));
     byId("load").disabled = false;
+    byId("ctarget").replaceChildren(...inventory.challenge_targets.map(value => new Option(value, value)));
+    byId("crun").disabled = !inventory.challenge_targets.length;
     draw();
     byId("status").textContent = "Choose an inventory item.";
   } catch (error) {

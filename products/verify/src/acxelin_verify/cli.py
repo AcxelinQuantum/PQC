@@ -1,6 +1,7 @@
 import argparse
 import json
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 from . import challenge
@@ -13,17 +14,19 @@ def tool_specs(names):
     descriptions = {"verify_endpoint": "Check an operator-configured TLS endpoint and save the report.",
                     "verify_credential": "Check a configured local credential and save the report.",
                     "verify_result": "Read a saved Verify report by run ID.",
-                    "challenge_cases": "List cases in an operator-owned Challenge profile.",
-                    "challenge_result": "Read a local imported Challenge evidence report by run ID."}
+                    "challenge_cases": "List the negative tests the operator's scope allows for one Challenge target.",
+                    "challenge_run": ("Send the scoped negative TLS tests to one operator-owned target and save the report. "
+                                      "Needs a current approval from a person (acxelin-qverify challenge-approve)."),
+                    "challenge_result": "Read a saved Challenge report by run ID."}
     specs = {}
     for tool in names:
         fields = TOOLS[tool]
-        read = tool not in {"verify_endpoint", "verify_credential"}
+        read = tool not in {"verify_endpoint", "verify_credential", "challenge_run"}
         specs[tool] = {"description": descriptions[tool],
                        "input_schema": {"type": "object", "properties": {k: {"type": "string", "maxLength": 64} for k in fields},
                                         "required": list(fields), "additionalProperties": False},
-                       "annotations": ToolAnnotations(read_only_hint=read, destructive_hint=False, idempotent_hint=read,
-                                                      open_world_hint=tool == "verify_endpoint")}
+                       "annotations": ToolAnnotations(read_only_hint=read, destructive_hint=tool == "challenge_run", idempotent_hint=read,
+                                                      open_world_hint=tool in {"verify_endpoint", "challenge_run"})}
     return specs
 
 
@@ -46,9 +49,10 @@ def remote(config):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="acxelin-qverify", description="Verify TLS endpoints and credentials against a policy.")
+    parser.add_argument("--version", action="version", version=f"acxelin-qverify {version('acxelin-qverify')}")
     parser.add_argument("--home", type=Path, default=Path.home() / ".acxelin-qverify")
     parser.add_argument("--config", type=Path, help="operator inventory (default: HOME/verify.toml)")
-    parser.add_argument("--scope", type=Path, help="operator Challenge scope (default: HOME/challenge-scope.json)")
+    parser.add_argument("--scope", type=Path, help="operator Challenge scope (default: HOME/challenge-scope.toml)")
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("endpoint", "credential", "result"):
         action = commands.add_parser(command)
@@ -60,13 +64,15 @@ def main(argv=None):
     remote_parser = commands.add_parser("mcp-https")
     remote_parser.add_argument("--remote-config", type=Path, required=True)
     commands.add_parser("doctor")
-    for command in ("challenge-preview", "challenge-import"):
+    for command in ("challenge-cases", "challenge-run", "challenge-approve"):
         action = commands.add_parser(command)
-        action.add_argument("evidence", type=Path)
-        if command == "challenge-import":
-            action.add_argument("--approve", required=True, help="approval digest from challenge-preview")
+        action.add_argument("target")
+        action.add_argument("--json", action="store_true")
+    action.add_argument("--minutes", type=int, default=30, help="how long MCP may run this target (default 30)")
+    action.add_argument("--runs", type=int, default=1, help="how many MCP runs the approval covers (default 1)")
     action = commands.add_parser("challenge-result")
     action.add_argument("run_id")
+    action.add_argument("--json", action="store_true")
     ui = commands.add_parser("console")
     ui.add_argument("action", nargs="?", choices=["link"])
     ui.add_argument("--port", type=int, default=8915)
@@ -82,47 +88,52 @@ def main(argv=None):
     try:
         if args.command == "mcp-https":
             return remote(args.remote_config)
-        if args.command in {"challenge-preview", "challenge-import", "challenge-result"}:
-            scope = args.scope or args.home / "challenge-scope.json"
-            if args.command == "challenge-preview":
-                report = challenge.preview(scope, args.evidence)
-                print(json.dumps(report, ensure_ascii=True, indent=2))
+        if args.command.startswith("challenge-"):
+            scope = args.scope or args.home / "challenge-scope.toml"
+            if args.command == "challenge-approve":
+                record = challenge.approve(args.home, scope, args.target, args.minutes, args.runs)
+                listed = challenge.cases(scope, args.target)
+                print(f"Approved {record['runs']} MCP run(s) of {args.target} ({', '.join(listed['addresses'])} port {listed['port']}) "
+                      f"for {args.minutes} minutes: {', '.join(i['case_id'] for i in listed['items'])}.")
                 return 0
-            if args.command == "challenge-import":
-                report = challenge.import_evidence(args.home, scope, args.evidence, args.approve)
-            else:
-                report = challenge.read_result(args.home, args.run_id)
-            print(json.dumps(report, ensure_ascii=True, indent=2))
-            return {"PASS": 0, "FAIL": 2, "INCONCLUSIVE": 3}.get(report["verdict"], 1)
-        if args.command == "console" and args.action == "link":
-            from acxelin_core.console import link_running
-            return 0 if link_running(args.port, args.home) is not None else 1
-        endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
-        service = Service(endpoints, credentials, args.home, revision, args.scope)
-        if args.command == "mcp":
-            return mcp(service)
-        if args.command == "console":
-            from .console import run
-            return run(service, args.port, args.no_browser, args.container)
-        tool = "verify_" + args.command
-        body = {TOOLS[tool][0]: args.id}
-        if args.command != "result":
-            body["policy_id"] = args.policy
-        report = service.gated()(tool, body)
+            report = (challenge.cases(scope, args.target) if args.command == "challenge-cases" else
+                      challenge.run(args.home, scope, args.target) if args.command == "challenge-run" else
+                      challenge.read_result(args.home, args.run_id))
+        else:
+            if args.command == "console" and args.action == "link":
+                from acxelin_core.console import link_running
+                return 0 if link_running(args.port, args.home) is not None else 1
+            endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
+            service = Service(endpoints, credentials, args.home, revision, args.scope or args.home / "challenge-scope.toml")
+            if args.command == "mcp":
+                return mcp(service)
+            if args.command == "console":
+                from .console import run
+                return run(service, args.port, args.no_browser, args.container)
+            tool = "verify_" + args.command
+            body = {TOOLS[tool][0]: args.id}
+            if args.command != "result":
+                body["policy_id"] = args.policy
+            report = service.gated()(tool, body)
     except ModuleNotFoundError as error:
         if args.command not in {"mcp", "mcp-https"} or error.name != "mcp":
             raise
         print("Install acxelin-qverify[mcp] to use MCP.", file=sys.stderr)
         return 1
-    except (OSError, ValueError):
-        print("QVerify could not load the inventory or open the requested interface.", file=sys.stderr)
+    except ValueError as error:
+        print(f"QVerify: {error}", file=sys.stderr)
+        return 1
+    except OSError:
+        print("QVerify could not read its files or open the requested interface.", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         print(report["summary"])
         for check in report.get("checks", []):
-            print(f"{check['check']}: {check['verdict']}. {check['reason']}")
+            print(f"{check['check']}: {check['verdict']}. {check['reason']}" + (f" ({check['alert']})" if check.get("alert") else ""))
+        for item in report.get("items", []):
+            print(f"{item['case_id']}: {item['description']} Expected: {item['expected']}.")
         if report.get("run_id"):
             print("Run", report["run_id"])
     return {"PASS": 0, "FAIL": 2, "INCONCLUSIVE": 3, "NOT_APPLICABLE": 3}.get(report["verdict"], 1)

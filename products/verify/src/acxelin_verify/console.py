@@ -7,7 +7,7 @@ from .service import TOOLS
 
 
 def build(service):
-    invoke = service.gated()
+    invoke = service.gated(human=True)  # a signed-in person at this computer, who confirms each Challenge run
 
     def route(tool):
         def handle(body):

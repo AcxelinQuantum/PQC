@@ -1,135 +1,279 @@
-"""Review operator-supplied evidence from controlled conformance fixtures."""
+"""Challenge: negative TLS 1.3 tests against hosts the operator lists in a scope file."""
 
+import datetime as dt
 import hashlib
-import hmac
+import ipaddress
 import json
 import os
 import re
-import stat
+import socket
+import tempfile
+import time
+import tomllib
+import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
-from acxelin_core.files import locked, write
-from acxelin_core.mcp_support import Gate, untrusted, verdict
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
+from acxelin_core import tls
+from acxelin_core.files import append, locked, write
+from acxelin_core.mcp_support import verdict
+from acxelin_core.pki import algorithm_of, general_names, generate, key_pem
+
+from . import verification as verify
 from .verification import check, finish
 
 CASES = {
-    "classical_only": "Classical-only TLS 1.3 negotiation",
-    "missing_client_certificate": "Missing client certificate",
-    "revoked_client_certificate": "Revoked client certificate",
-    "expired_client_certificate": "Expired client certificate",
-    "substituted_certificate": "Substituted client credential",
-    "wrong_client_identity": "Certificate outside the fixture identity policy",
-    "forbidden_fallback": "Policy-prohibited group or signature profile",
+    "classical_only": "Offers only classical key exchange groups.",
+    "forbidden_group": "Offers only post-quantum groups the policy does not allow.",
+    "forbidden_signature": "Accepts only classical handshake signatures.",
+    "missing_client_certificate": "Presents no client certificate.",
+    "untrusted_client_certificate": "Presents the operator's client name from an issuer the server never trusted.",
+    "expired_client_certificate": "Presents the operator's expired client certificate.",
+    "revoked_client_certificate": "Presents the operator's revoked client certificate.",
+    "wrong_client_identity": "Presents the operator's certificate for an identity the server should not admit.",
 }
-DECISIONS = {"ACCEPTED", "REFUSED", "UNKNOWN"}
+SUPPLIED = {"expired_client_certificate", "revoked_client_certificate", "wrong_client_identity"}
+CLIENT = SUPPLIED | {"missing_client_certificate", "untrusted_client_certificate"}
+CLASSICAL_SIGNATURES = ("ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:rsa_pss_rsae_sha256:"
+                        "rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:ed25519:ed448")
+FIELDS = {"host", "port", "server_name", "addresses", "policy", "ca", "cases", "client", "credentials", "probe"}
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
+COOLDOWN = 60
+SETTLE = 1.5
 
 
-def id_valid(value, pattern=ID):
-    return isinstance(value, str) and pattern.fullmatch(value) is not None
+@dataclass(frozen=True)
+class Target:
+    host: str
+    port: int
+    server_name: str
+    addresses: tuple
+    policy: str
+    ca: Path | None
+    cases: tuple
+    client: tuple | None
+    credentials: dict
+    probe: str = "tls"
 
 
-def read(path, *, scope=False):
+def name(value):
+    if not isinstance(value, str) or "*" in value:
+        raise ValueError("Use an exact DNS name or IP address.")
+    general_names([value])
+    return value
+
+
+def forbidden_groups(policy):
+    return tuple(g for g in (*verify.HYBRID, "MLKEM1024") if g not in policy.groups)
+
+
+def read_scope(path):
     path = Path(path)
-    if path.is_symlink():
-        raise ValueError("Evidence and scope must be regular files.")
-    metadata = path.stat()
-    if not stat.S_ISREG(metadata.st_mode):
-        raise ValueError("Evidence and scope must be regular files.")
-    if scope and os.name != "nt" and (metadata.st_uid != os.getuid() or metadata.st_mode & 0o022):
-        raise ValueError("The operator must own the scope file and be its only writer.")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("The Challenge scope must be a regular file.")
+    meta = path.stat()
+    if os.name != "nt" and (meta.st_uid != os.getuid() or meta.st_mode & 0o022):
+        raise ValueError("The operator must own the Challenge scope and be its only writer.")
     with path.open("rb") as stream:
         raw = stream.read(65537)
     if len(raw) > 65536:
-        raise ValueError("Challenge files are limited to 64 KiB.")
-    data = json.loads(raw)
-    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
-        raise ValueError("Unknown evidence format version.")
-    return data, hashlib.sha256(raw).hexdigest()
+        raise ValueError("The Challenge scope is limited to 64 KiB.")
+    return tomllib.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
 
 
-def profiles(path):
-    data, revision = read(path, scope=True)
-    values = data.get("profiles")
-    if set(data) != {"version", "profiles"} or not isinstance(values, dict) or not 1 <= len(values) <= 100:
-        raise ValueError("Invalid Challenge scope.")
-    for key, profile in values.items():
-        if not id_valid(key) or not isinstance(profile, dict) or set(profile) != {"fixture", "cases"} or not id_valid(profile["fixture"]):
-            raise ValueError("Invalid Challenge scope profile.")
-        allowed = profile["cases"]
-        if (not isinstance(allowed, list) or not allowed or not all(isinstance(case, str) and case in CASES for case in allowed)
-                or len(allowed) != len(set(allowed))):
-            raise ValueError("Invalid Challenge case list.")
-    return values, revision
+def targets(path):
+    data, digest = read_scope(path)
+    found = data.get("targets")
+    if set(data) != {"targets"} or not isinstance(found, dict) or not 1 <= len(found) <= 100:
+        raise ValueError("The Challenge scope needs a [targets.ID] table for each host.")
+    base = Path(path).resolve().parent
 
+    def file(value):
+        if not isinstance(value, str) or not value:
+            raise ValueError("Configure certificate and key files by path.")
+        return (base / value).resolve()
 
-def cases(path, profile_id):
-    values, revision = profiles(path)
-    if profile_id not in values:
-        raise ValueError("Unknown Challenge profile.")
-    profile = values[profile_id]
-    return verdict("OK", "Scoped Challenge case list returned.", profile_id=profile_id, scope_digest=revision,
-                   fixture=profile["fixture"], items=[{"case_id": case, "name": CASES[case], "expected": "REFUSED"} for case in profile["cases"]])
+    def pair(value, what):
+        if not isinstance(value, dict) or set(value) != {"cert", "key"}:
+            raise ValueError(f"Configure the {what} credential as a cert and key.")
+        return file(value["cert"]), file(value["key"])
 
-
-def preview(scope, source):
-    data, evidence_digest = read(source)
-    values, scope_digest = profiles(scope)
-    if set(data) - {"version", "profile_id", "fixture", "cases", "positive_control", "note"}:
-        raise ValueError("Unexpected evidence fields.")
-    profile_id = data.get("profile_id")
-    if not id_valid(profile_id) or profile_id not in values or data.get("fixture") != values[profile_id]["fixture"]:
-        raise ValueError("Evidence is outside the operator scope.")
-    profile = values[profile_id]
-    observed, control, note = data.get("cases"), data.get("positive_control"), data.get("note", "")
-    if (not isinstance(observed, dict) or not set(observed) <= set(profile["cases"])
-            or not all(isinstance(status, str) and status in DECISIONS for status in observed.values())
-            or not isinstance(control, str) or control not in DECISIONS or not isinstance(note, str)):
-        raise ValueError("Unknown case, control or decision.")
-    checks = []
-    for case in profile["cases"]:
-        decision = observed.get(case, "UNKNOWN")
-        if control != "ACCEPTED" or decision == "UNKNOWN":
-            checks.append(check(case, "INCONCLUSIVE", "A successful positive control and a case decision are required.", decision=decision))
-        else:
-            status = "PASS" if decision == "REFUSED" else "FAIL"
-            checks.append(check(case, status, "Compared the imported fixture decision to the expected refusal.", decision=decision))
-    approval = hashlib.sha256(f"{scope_digest}:{evidence_digest}".encode()).hexdigest()
-    return finish("challenge-evidence", checks, fixture=profile["fixture"], profile_id=profile_id, source="operator-supplied fixture evidence",
-                  positive_control=control, scope_digest=scope_digest, evidence_digest=evidence_digest, approval=approval,
-                  note=untrusted(note, "fixture evidence"))
-
-
-def import_evidence(home, scope, source, approval):
-    home = Path(home)
-
-    def work():
+    out = {}
+    for key, t in found.items():
+        if not ID.fullmatch(key) or not isinstance(t, dict) or set(t) - FIELDS:
+            raise ValueError("Unknown Challenge target or option.")
+        host = name(t.get("host"))
+        port = t.get("port", 443)
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("Configure a TCP port between 1 and 65535.")
+        addresses = t.get("addresses")
         try:
-            report = preview(scope, source)
-        except OSError as error:
-            raise ValueError("Challenge evidence is unavailable.") from error
-        expected = report.pop("approval")
-        if not id_valid(approval, re.compile(r"[0-9a-f]{64}")) or not hmac.compare_digest(approval, expected):
-            raise ValueError("The approval does not match this scope and evidence.")
-        run_id = expected[:32]
-        path = home / "challenge-reports" / (run_id + ".json")
-        with locked(home, ".challenge-import.lock"):
-            if path.exists() or path.is_symlink():
-                raise ValueError("This evidence was already imported.")
-            report["run_id"] = run_id
-            write(path, json.dumps(report, ensure_ascii=True).encode(), secret=True)
-        return report
+            if not isinstance(addresses, list) or not 1 <= len(addresses) <= 16:
+                raise ValueError
+            addresses = tuple(str(ipaddress.ip_address(a)) for a in addresses)
+        except (TypeError, ValueError):
+            raise ValueError("List the exact IP addresses the target may be reached at.") from None
+        policy = t.get("policy")
+        if policy not in verify.POLICIES or not verify.POLICIES[policy].groups:
+            raise ValueError("Choose a restricting policy: transition, strict or cnsa2.")
+        cases = t.get("cases")
+        if (not isinstance(cases, list) or not cases or len(cases) != len(set(cases))
+                or not all(isinstance(c, str) and c in CASES for c in cases)):
+            raise ValueError("Unknown or repeated Challenge case.")
+        client = pair(t["client"], "client") if "client" in t else None
+        credentials = t.get("credentials", {})
+        if not isinstance(credentials, dict) or set(credentials) - SUPPLIED:
+            raise ValueError("Supplied credentials are only for the expired, revoked and wrong identity cases.")
+        credentials = {case: pair(value, case) for case, value in credentials.items()}
+        rules = verify.POLICIES[policy]
+        for case in cases:
+            if case in CLIENT and not client:
+                raise ValueError("Client certificate cases need the target's working client credential.")
+            if case in SUPPLIED and case not in credentials:
+                raise ValueError(f"The {case} case needs its credential.")
+            if (case == "classical_only" and not rules.forbid_classical or case == "forbidden_group" and not forbidden_groups(rules)
+                    or case == "forbidden_signature" and not rules.schemes):
+                raise ValueError(f"The {policy} policy permits what {case} offers.")
+        probe = t.get("probe", "tls")
+        if probe not in ("tls", "http"):
+            raise ValueError("Choose probe = \"tls\" or probe = \"http\" for servers that refuse in HTTP.")
+        ca = file(t["ca"]) if "ca" in t else None
+        out[key] = Target(host, port, name(t.get("server_name", host)), addresses, policy, ca, tuple(cases), client, credentials, probe)
+    return out, digest
 
-    return Gate(home / "challenge-audit.jsonl", limit=12).call("challenge_import", work)
+
+def cases(path, target_id):
+    found, digest = targets(path)
+    if target_id not in found:
+        raise ValueError("Unknown Challenge target.")
+    t = found[target_id]
+    return verdict("OK", "Scoped Challenge cases returned.", target_id=target_id, scope_digest=digest, policy=t.policy,
+                   port=t.port, addresses=list(t.addresses),
+                   items=[{"case_id": c, "description": CASES[c], "expected": "REFUSED"} for c in t.cases])
+
+
+def approve(home, scope, target_id, minutes=30, runs=1, now=None):
+    found, digest = targets(scope)
+    if target_id not in found:
+        raise ValueError("Unknown Challenge target.")
+    if type(minutes) is not int or not 1 <= minutes <= 1440 or type(runs) is not int or not 1 <= runs <= 20:
+        raise ValueError("Approve 1 to 1440 minutes and 1 to 20 runs.")
+    record = {"target": target_id, "scope_digest": digest, "expires": (time.time() if now is None else now) + minutes * 60, "runs": runs}
+    write(Path(home) / "challenge-approvals" / f"{target_id}.json", json.dumps(record).encode(), secret=True)
+    return record
+
+
+def consume(home, target_id, digest):
+    path = Path(home) / "challenge-approvals" / f"{target_id}.json"
+    try:
+        record = json.loads(path.read_bytes()) if path.is_file() and not path.is_symlink() else None
+    except (OSError, ValueError):
+        record = None
+    if (not isinstance(record, dict) or record.get("target") != target_id or record.get("scope_digest") != digest
+            or not isinstance(record.get("expires"), (int, float)) or record["expires"] <= time.time()
+            or type(record.get("runs")) is not int or record["runs"] < 1):
+        raise ValueError("No current human approval covers this target and scope.")
+    if record["runs"] == 1:
+        path.unlink()
+    else:
+        write(path, json.dumps(record | {"runs": record["runs"] - 1}).encode(), secret=True)
+
+
+def stranger(control, folder):
+    """A client credential with the operator's subject, from a throwaway issuer the server has never seen."""
+    subject = x509.load_pem_x509_certificate(control.read_bytes()).subject
+    algorithm = algorithm_of(x509.load_pem_x509_certificate(control.read_bytes()).public_key())
+    key = generate(algorithm) if algorithm else ec.generate_private_key(ec.SECP256R1())
+    now = dt.datetime.now(dt.timezone.utc)
+    issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "QVerify untrusted issuer")])
+    cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5))
+            .not_valid_after(now + dt.timedelta(hours=1))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
+            .add_extension(x509.ExtendedKeyUsage([x509.ExtendedKeyUsageOID.CLIENT_AUTH]), False)
+            .sign(key, None if algorithm else hashes.SHA256()))
+    (folder / "stranger.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (folder / "stranger.key").write_bytes(key_pem(key))
+    return folder / "stranger.pem", folder / "stranger.key"
+
+
+def offer(target, case, rules, folder):
+    if case == "classical_only":
+        return verify.CLASSICAL, None, target.client
+    if case == "forbidden_group":
+        return forbidden_groups(rules), None, target.client
+    if case == "forbidden_signature":
+        return rules.groups, CLASSICAL_SIGNATURES, target.client
+    if case == "missing_client_certificate":
+        return rules.groups, None, None
+    if case == "untrusted_client_certificate":
+        return rules.groups, None, stranger(target.client[0], folder)
+    return rules.groups, None, target.credentials[case]
+
+
+def run(home, scope, target_id, approved=True):
+    """Run every scoped case against one target. Each test is audited before it is sent; a failed audit write stops the run."""
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    with locked(home, ".challenge.lock"):
+        found, digest = targets(scope)
+        if target_id not in found:
+            raise ValueError("Unknown Challenge target.")
+        marker = home / "challenge-last" / target_id
+        if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:
+            raise ValueError(f"Wait for the {COOLDOWN} second per-target cooldown.")
+        if not approved:
+            consume(home, target_id, digest)
+        write(marker, b"")
+        t, run_id = found[target_id], uuid.uuid4().hex
+        rules, address = verify.POLICIES[t.policy], t.addresses[0]
+        ip = ipaddress.ip_address(address)
+        route = (socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (address, t.port))
+        endpoint = verify.Endpoint(t.host, t.port, t.server_name, t.ca, addresses=t.addresses)
+        settle = SETTLE if t.client else 0.0
+        audit = home / "challenge-audit.jsonl"
+
+        def send(case, groups, schemes, credential):
+            event = {"run_id": run_id, "target": target_id, "address": address, "port": t.port, "case": case, "scope_digest": digest}
+            append(audit, json.dumps(event | {"event": "send", "time": time.time()}))
+            decision, alert = verify.outcome(endpoint, route, ca, groups, schemes, *(credential or (None, None)), settle=settle,
+                                             http=t.server_name if t.probe == "http" else None)
+            append(audit, json.dumps(event | {"event": "result", "time": time.time(), "decision": decision}))
+            return decision, alert
+
+        with tempfile.TemporaryDirectory(prefix="qverify-challenge-") as temp:
+            folder = Path(temp)
+            ca = t.ca or tls.public_roots(folder / "roots.pem")
+            decision, _ = send("positive_control", rules.groups, None, t.client)
+            checks = [check("positive_control", "PASS" if decision == "ACCEPTED" else "INCONCLUSIVE",
+                            "The policy's own offer must work before a refusal can be attributed.", decision=decision)]
+            for case in t.cases:
+                if decision != "ACCEPTED":
+                    checks.append(check(case, "INCONCLUSIVE", "Not sent: the positive control did not complete."))
+                    continue
+                result, alert = send(case, *offer(t, case, rules, folder))
+                if case in CLIENT - {"missing_client_certificate"} and alert == "certificate required":
+                    checks.append(check(case, "INCONCLUSIVE", "The certificate was not sent: the server's signature list rules out "
+                                        "its key type, so the refusal says nothing about this case.", decision="UNKNOWN"))
+                    continue
+                status = {"REFUSED": "PASS", "ACCEPTED": "FAIL"}.get(result, "INCONCLUSIVE")
+                reason = {"PASS": "The server refused the test with a TLS alert or a refusing HTTP status.",
+                          "FAIL": "The server accepted the test.",
+                          "INCONCLUSIVE": "The connection ended without an attributable TLS alert."}[status]
+                checks.append(check(case, status, reason, decision=result, **({"alert": alert} if alert else {})))
+        report = finish(t.policy, checks, mode="challenge", run_id=run_id, target_id=target_id, address=address, port=t.port,
+                        server_name=t.server_name, scope_digest=digest)
+        write(home / "challenge-reports" / f"{run_id}.json", json.dumps(report, ensure_ascii=True).encode(), secret=True)
+        return report
 
 
 def read_result(home, run_id):
-    if not id_valid(run_id, RUN_ID):
-        raise ValueError("Unknown run ID.")
-    path = Path(home) / "challenge-reports" / (run_id + ".json")
-    try:
-        return read(path)[0]
-    except (OSError, ValueError) as error:
-        raise ValueError("Unknown Challenge report.") from error
+    path = Path(home) / "challenge-reports" / f"{run_id}.json"
+    if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id) or not path.is_file() or path.is_symlink():
+        raise ValueError("Unknown Challenge report.")
+    return json.loads(path.read_text(encoding="utf-8"))

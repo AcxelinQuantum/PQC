@@ -11,7 +11,7 @@ from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.x509 import ocsp
-from cryptography.x509.verification import PolicyBuilder, Store, VerificationError
+from cryptography.x509.verification import Criticality, ExtensionPolicy, PolicyBuilder, Store, VerificationError
 
 from acxelin_core import openssl, tls
 from acxelin_core.mcp_support import untrusted, verdict
@@ -38,7 +38,7 @@ class Policy:
 
 POLICIES = {
     "observe": Policy(),
-    "hybrid": Policy(groups=HYBRID),
+    "transition": Policy(groups=HYBRID),
     "strict": Policy(HYBRID, PQC_KEYS, ("mldsa44", "mldsa65", "mldsa87"), True, issuer_signatures=PQC_SIGNATURES),
     "cnsa2": Policy(("MLKEM1024",), ("ML-DSA-87",), ("mldsa87",), True, "TLS_AES_256_GCM_SHA384", PQC_SIGNATURES[-1:]),
 }
@@ -116,13 +116,12 @@ def issuer_profile(chain, policy):
 
 
 def resolve(target):
+    if target.addresses:  # the operator's pinned address is the authority: no DNS, so a lab or internal name works too
+        ip = ipaddress.ip_address(target.addresses[0])
+        return socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (str(ip), target.port)
     options = socket.getaddrinfo(target.host, target.port, type=socket.SOCK_STREAM)
     for family, kind, proto, _, address in options:
-        ip = ipaddress.ip_address(address[0])
-        if target.addresses:
-            if str(ip) not in target.addresses:
-                continue
-        elif not ip.is_global:
+        if not ipaddress.ip_address(address[0]).is_global:
             continue
         return family, kind, proto, address
     raise ValueError("Endpoint did not resolve to an allowed address.")
@@ -155,8 +154,65 @@ def probe(target, route, ca, groups, schemes=(), cipher=None):
         return None, check("trust", "FAIL", "OpenSSL rejected the peer chain or identity.", verify_code=error.code)
     except openssl.OpenSSLUnavailable:
         return None, check("tls", "UNSUPPORTED", "OpenSSL 3.5 or newer is required.")
-    except (OSError, openssl.TLSError, ValueError):
+    except openssl.TLSError as error:
+        alert = refusal(error)[1]
+        return None, check("tls", "INCONCLUSIVE", "The ordinary handshake did not complete; the cause is unconfirmed.", **(
+            {"alert": alert} if alert else {}))
+    except (OSError, ValueError):
         return None, check("tls", "INCONCLUSIVE", "The ordinary handshake did not complete; the cause is unconfirmed.")
+
+
+ALERTS = ("handshake failure", "insufficient security", "certificate required", "bad certificate", "unsupported certificate",
+          "certificate revoked", "certificate expired", "certificate unknown", "unknown ca", "access denied", "decrypt error",
+          "illegal parameter", "missing extension")
+
+
+def refusal(error):
+    text = str(error)
+    return next((("REFUSED", alert) for alert in ALERTS if "alert " + alert in text), ("UNKNOWN", None))
+
+
+REFUSING = {400, 401, 403, 421, 495, 496}
+
+
+def answer(conn, host, settle):
+    """With `host`, one HEAD request: servers such as nginx check client certificates in HTTP, after the handshake."""
+    if host:
+        conn.sendall(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: acxelin-qverify\r\nConnection: close\r\n\r\n".encode("ascii"))
+    try:
+        data = conn.recv(4096, timeout=settle or 4) if host or settle else None
+    except openssl.TLSError as error:
+        return ("ACCEPTED", None) if "timed out" in str(error) and not host else refusal(error)
+    if data is None:
+        return "ACCEPTED", None
+    if not host:
+        return ("UNKNOWN", None) if data == b"" else ("ACCEPTED", None)
+    status = data.split(b"\r\n", 1)[0].split(b" ")
+    if len(status) < 2 or not status[0].startswith(b"HTTP/") or not status[1].isdigit():
+        return "UNKNOWN", None
+    code = int(status[1])
+    return ("REFUSED", f"http {code}") if code in REFUSING else ("ACCEPTED", None)
+
+
+def outcome(target, route, ca, groups, schemes=None, cert=None, key=None, settle=0.0, http=None):
+    """One ordinary handshake, then `settle` seconds for a TLS 1.3 server's post-handshake verdict on the client certificate.
+    REFUSED needs a named TLS alert, or with `http` a refusing HTTP status; silence, resets and timeouts stay UNKNOWN."""
+    family, kind, proto, address = route
+    context = openssl.Context(False, ":".join(groups), schemes, CIPHERS, cert=cert, key=key, ca=ca)
+    try:
+        with socket.socket(family, kind, proto) as raw:
+            raw.settimeout(4)
+            raw.connect(address)
+            with context.wrap(raw, target.server_name, timeout=4) as conn:
+                return answer(conn, http, settle)
+    except openssl.CertificateRejected:
+        return "UNKNOWN", None
+    except openssl.TLSError as error:
+        return refusal(error)
+    except OSError:
+        return "UNKNOWN", None
+    finally:
+        context.close()
 
 
 def revocation(result, required):
@@ -203,14 +259,20 @@ def endpoint_report(target, policy_id):
                 checks.append(check("group", "INCONCLUSIVE", "The restricted policy offer did not verify."))
         else:
             checks.append(check("group", "NOT_APPLICABLE", "This policy observes the baseline group."))
-        classical, _ = probe(target, route, ca, CLASSICAL)
+        classical, problem = probe(target, route, ca, CLASSICAL)
         if classical:
             checks.append(check("classical_exposure", "FAIL" if policy.forbid_classical else "PASS",
                                 "A trusted connection completed with the finite classical-only offer.", accepted=True,
                                 group=classical["group"]))
         else:
-            checks.append(check("classical_exposure", "INCONCLUSIVE" if policy.forbid_classical else "NOT_APPLICABLE",
-                                "The classical-only offer did not complete. Refusal was not attributable.", accepted=None))
+            alert = problem.get("alert")
+            if alert:
+                checks.append(check("classical_exposure", "PASS" if policy.forbid_classical else "NOT_APPLICABLE",
+                                    "The server refused the classical-only offer with a TLS alert after a working baseline.",
+                                    accepted=False, alert=alert))
+            else:
+                checks.append(check("classical_exposure", "INCONCLUSIVE" if policy.forbid_classical else "NOT_APPLICABLE",
+                                    "The classical-only offer did not complete. Refusal was not attributable.", accepted=None))
         signature = baseline["signature"]
         checks.append(check("signature", "INCONCLUSIVE" if not signature else "FAIL" if
                             policy.schemes and signature.lower() not in policy.schemes else "PASS",
@@ -238,7 +300,10 @@ def credential_report(bundle, policy_id):
             identity, = general_names([bundle.identity])
             chain = builder.build_server_verifier(identity).verify(cert, intermediates)
         else:
-            chain = builder.build_client_verifier().verify(cert, intermediates).chain
+            # RFC 5280 client certificates may name their holder in the subject alone; only the SAN requirement is relaxed
+            ee = ExtensionPolicy.webpki_defaults_ee().may_be_present(x509.SubjectAlternativeName, Criticality.AGNOSTIC, None)
+            chain = builder.extension_policies(ca_policy=ExtensionPolicy.webpki_defaults_ca(), ee_policy=ee).build_client_verifier().verify(
+                cert, intermediates).chain
         checks.append(check("trust", "PASS", "The local chain and requested purpose verified."))
         checks.append(issuer_profile(chain, policy))
     except (UnsupportedAlgorithm, NotImplementedError):
