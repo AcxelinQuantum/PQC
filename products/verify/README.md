@@ -10,6 +10,7 @@ acxelin-qverify --config verify.toml mcp
 ```
 
 It runs independently of the other Acxelin products. Verify mode uses ordinary TLS 1.3 handshakes and local certificate validation.
+Challenge reviews recorded decisions from operator-controlled conformance fixtures.
 See the [manual](docs/manual.md) for the inventory format, policy choices, and verdicts.
 
 Run `sh install.sh` on Linux or macOS, or run `install.ps1` in PowerShell on Windows. These installers can use
