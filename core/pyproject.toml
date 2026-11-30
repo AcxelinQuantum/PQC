@@ -12,6 +12,9 @@ authors = [{name = "Acxelin Quantum"}]
 license = {file = "LICENSE"}
 classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]
 
+[project.optional-dependencies]
+mcp = ["mcp==2.3.0"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
