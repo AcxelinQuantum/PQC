@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.4.1
 
 - Added optional MCP stdio setup, shared tool rate limits and auditing, bounded result pages, and labelled external text.
+- Exposed the peer TLS handshake signature name and certificate rejection code through the OpenSSL binding.
 
 ## 1.4.0
 

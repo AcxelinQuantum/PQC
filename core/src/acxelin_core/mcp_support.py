@@ -116,7 +116,7 @@ def stdio_server(name, tool_specs, invoke):
             content=[TextContent(type="text", text=payload["summary"]),
                      TextContent(type="text", text=json.dumps(payload, ensure_ascii=True))],
             structured_content=payload,
-            is_error=payload["verdict"] != "OK",
+            is_error=payload["verdict"] in {"DENIED", "RATE_LIMITED", "ERROR"},
         )
 
     logging.getLogger("mcp").setLevel(logging.CRITICAL)

@@ -21,6 +21,7 @@ CTRL_MODE, MODE_NO_AUTO_CHAIN, CTRL_CHAIN_CERT = 33, 0x8, 89
 OP_CIPHER_SERVER_PREFERENCE = 1 << 22
 CTRL_SET_GROUPS_LIST, CTRL_SET_SIGALGS_LIST, CTRL_SET_TLSEXT_HOSTNAME = 92, 98, 55
 CTRL_SET_MIN_PROTO_VERSION, CTRL_SET_MAX_PROTO_VERSION = 123, 124
+CTRL_GET_PEER_SIGNATURE_NAME = 141
 VERIFY_NONE, VERIFY_PEER, VERIFY_FAIL_IF_NO_PEER_CERT = 0, 1, 2
 X509_PURPOSE_ANY = 7
 WANT_READ, WANT_WRITE, ERROR_SYSCALL, ZERO_RETURN = 2, 3, 5, 6
@@ -100,6 +101,12 @@ def _self_signed(pem):
 
 class TLSError(Exception):
     pass
+
+
+class CertificateRejected(TLSError):
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
 
 
 class OpenSSLUnavailable(TLSError):
@@ -438,7 +445,7 @@ class Connection:
             result = L_.SSL_get_verify_result(self.ssl)
             if result:
                 hint = " (the certificate names another host: connect by that name, or give it as the server name)" if result in (62, 64) else ""
-                raise TLSError(f"certificate rejected: {L_.X509_verify_cert_error_string(result).decode()}{hint}") from None
+                raise CertificateRejected(result, f"certificate rejected: {L_.X509_verify_cert_error_string(result).decode()}{hint}") from None
             text = str(e)
             text = text if text.startswith("handshake failed") else f"handshake failed: {text}"
             hint = " (is this port speaking TLS?)" if any(x in text for x in ("packet length too long", "wrong version number")) else \
@@ -508,6 +515,13 @@ class Connection:
     def group(self):
         g = lib().SSL_get0_group_name(self.ssl)
         return g.decode() if g else None
+
+    @property
+    def peer_signature(self):
+        name = S()
+        if lib().SSL_ctrl(self.ssl, CTRL_GET_PEER_SIGNATURE_NAME, 0, ctypes.byref(name)) == 1 and name.value:
+            return name.value.decode("ascii")
+        return None
 
     @property
     def staple(self):
