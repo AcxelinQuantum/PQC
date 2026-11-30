@@ -2,11 +2,15 @@
 
 import asyncio
 import base64
+import hashlib
 import json
+import os
 import re
+import threading
 import time
 import tomllib
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote_plus, urlencode, urlsplit
@@ -15,6 +19,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from .mcp_support import stdio_server, verdict
 
 SCOPE = "mcp:read"
+INTROSPECTIONS, ATTEMPTS, CALLS, SKEW = 16, 30, 8, 60
+peer = ContextVar("peer", default="")
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,11 @@ def https_url(value):
     if not parsed or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("Configure exact HTTPS URLs for the resource and authorization server.")
     return parsed
+
+
+def owner_only(status):
+    if os.name != "nt" and status.st_mode & 0o077:
+        raise ValueError("The introspection secret and TLS key must be readable by their owner only.")
 
 
 def load(path):
@@ -76,7 +87,9 @@ def load(path):
             raise ValueError("Configure the local certificate, key and secret files.")
         return (path.parent / value).resolve()
 
+    owner_only(os.stat(local_file("key")))
     with local_file("secret_file").open("r", encoding="utf-8") as stream:
+        owner_only(os.fstat(stream.fileno()))
         secret = stream.read(4097).strip()
     if not secret or len(secret) > 4096:
         raise ValueError("Invalid introspection client secret file.")
@@ -109,7 +122,10 @@ def token_claims(settings, data, token):
         return None
     aud = data.get("aud")
     audiences = aud if isinstance(aud, list) else [aud]
-    if settings.resource not in audiences or type(data.get("exp")) is not int or data["exp"] <= int(time.time()):
+    now = int(time.time())
+    if settings.resource not in audiences or type(data.get("exp")) is not int or data["exp"] <= now:
+        return None
+    if any(key in data and (type(data[key]) is not int or data[key] > now + SKEW) for key in ("nbf", "iat")):
         return None
     subject, client = data.get("sub"), data.get("client_id")
     if not isinstance(subject, str) or subject not in settings.workspaces or not isinstance(client, str) or not 1 <= len(client) <= 256:
@@ -133,6 +149,7 @@ class Boundary:
         from starlette.responses import JSONResponse
 
         if scope["type"] == "http":
+            peer.set((scope.get("client") or ("",))[0])
             headers = Headers(scope=scope)
             hosts, origins = headers.getlist("host"), headers.getlist("origin")
             status = (421 if len(hosts) != 1 or hosts[0].lower() != self.host else
@@ -155,24 +172,57 @@ def build(settings, name, specs, product, lookup=None):
     from starlette.middleware.authentication import AuthenticationMiddleware
     from starlette.routing import Route
 
-    capacity = asyncio.Semaphore(16)
+    capacity, calls = asyncio.Semaphore(INTROSPECTIONS), threading.BoundedSemaphore(CALLS)
+    valid, refused, attempts = {}, {}, {}
+
+    def remember(table, key, value, until):
+        if key not in table and len(table) >= 1024:
+            for old in [old for old, entry in table.items() if entry[1] <= time.time()] or [next(iter(table))]:
+                del table[old]
+        table[key] = (value, until)
+
+    def recall(table, key):
+        entry = table.get(key)
+        return entry[0] if entry and entry[1] > time.time() else None
+
+    def admitted(address):
+        count, until = attempts.get(address, (0, 0))
+        if until <= time.time():
+            count, until = 0, time.time() + 60
+        remember(attempts, address, count + 1, until)
+        return count < ATTEMPTS
 
     class Verifier:
         async def verify_token(self, token):
             if not 1 <= len(token) <= 8192 or any(ord(c) < 33 or ord(c) > 126 for c in token):
                 return None
-            if capacity.locked():
+            key = hashlib.sha256(token.encode("ascii")).digest()
+            if recall(refused, key):
                 return None
+            if capacity.locked() or not admitted(peer.get()):
+                cached = recall(valid, key)
+                return token_claims(settings, cached, token) if cached else None
             async with capacity:
                 data = await asyncio.to_thread(lookup or (lambda value: introspect(settings, value)), token)
-            return token_claims(settings, data, token)
+            claims = token_claims(settings, data, token)
+            valid.pop(key, None)
+            if claims:
+                remember(valid, key, data, min(claims.expires_at, time.time() + 60))
+            elif isinstance(data, dict):
+                remember(refused, key, True, time.time() + 30)
+            return claims
 
     def invoke(name, args):
         token = get_access_token()
         home = settings.workspaces.get(token.subject) if token else None
         if name not in specs or home is None or home.resolve() != home:
             return verdict("DENIED", "The tool or workspace is outside access scope.")
-        return product(home, name, args)
+        if not calls.acquire(blocking=False):
+            return verdict("RATE_LIMITED", "Too many tool calls are running.")
+        try:
+            return product(home, name, args)
+        finally:
+            calls.release()
 
     oauth = {"securitySchemes": [{"type": "oauth2", "scopes": [SCOPE]}]}
     server = stdio_server(name, {tool: spec | {"meta": oauth} for tool, spec in specs.items()}, invoke)

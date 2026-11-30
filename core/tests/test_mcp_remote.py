@@ -1,6 +1,7 @@
 import time
 import datetime as dt
 import json
+import os
 import socket
 import ssl
 import threading
@@ -14,7 +15,7 @@ pytest.importorskip("mcp")
 
 from starlette.testclient import TestClient  # noqa: E402
 
-from acxelin_core.mcp_remote import Settings, build, token_claims  # noqa: E402
+from acxelin_core.mcp_remote import Settings, build, load, token_claims  # noqa: E402
 
 RESOURCE = "https://verify.example/mcp"
 ISSUER = "https://idp.example"
@@ -150,3 +151,140 @@ def test_real_https_requires_oauth_before_dispatch(tmp_path, monkeypatch):
             thread.join(10)
             authority.shutdown()
             authority.server_close()
+
+
+SPECS = {"result": {"description": "Read a result.", "input_schema": {"type": "object"}}}
+
+
+def active(subject="alice", **extra):
+    return {"active": True, "iss": ISSUER, "aud": RESOURCE, "exp": int(time.time()) + 60,
+            "sub": subject, "client_id": "connector", "scope": "mcp:read"} | extra
+
+
+def test_tokens_not_yet_valid_are_refused(tmp_path):
+    settings = Settings(RESOURCE, ISSUER, ISSUER + "/introspect", "resource", "secret", {"alice": tmp_path}, 8040)
+    now = int(time.time())
+    assert token_claims(settings, active(nbf=now + 30, iat=now + 30), "t").subject == "alice"
+    for early in ({"nbf": now + 600}, {"iat": now + 600}, {"nbf": "soon"}, {"iat": 1.5}):
+        assert token_claims(settings, active(**early), "t") is None
+
+
+def peer_app(app):
+    async def wrapped(scope, receive, send):
+        if scope["type"] == "http":
+            peer = dict(scope["headers"]).get(b"x-test-peer")
+            scope = scope | {"client": (peer.decode() if peer else "testclient", 1)}
+        await app(scope, receive, send)
+    return wrapped
+
+
+def poster(http):
+    def call(token, peer="198.51.100.7"):
+        return http.post("/mcp", json=call_body(), headers=HEADERS | {"Authorization": f"Bearer {token}", "X-Test-Peer": peer})
+    return call
+
+
+def test_token_flood_from_one_address_cannot_lock_out_valid_users(tmp_path):
+    settings = Settings(RESOURCE, ISSUER, ISSUER + "/introspect", "resource", "secret", {"alice": tmp_path}, 8040)
+    seen = []
+
+    def lookup(token):
+        seen.append(token)
+        return active() if token == "alice-token" else {"active": False}
+
+    app = build(settings, "Fixtures", SPECS, lambda home, tool, args: {"verdict": "OK", "summary": "OK."}, lookup)
+    with TestClient(peer_app(app), base_url="https://verify.example") as http:
+        call = poster(http)
+        assert call("alice-token").status_code == 200 and seen == ["alice-token"]
+        for n in range(30):
+            assert call(f"random-{n}", "203.0.113.9").status_code == 401
+        assert len(seen) == 31
+        assert call("random-30", "203.0.113.9").status_code == 401 and len(seen) == 31, "the address is over its budget"
+        assert call("alice-token", "203.0.113.9").status_code == 200 and len(seen) == 31, "a cached valid token still works"
+        assert call("random-0", "192.0.2.5").status_code == 401 and len(seen) == 31, "a refused token is remembered"
+        assert call("alice-token").status_code == 200 and len(seen) == 32, "within budget, every request is rechecked"
+
+
+def test_saturated_introspection_serves_only_cached_valid_tokens(tmp_path, monkeypatch):
+    from acxelin_core import mcp_remote
+
+    monkeypatch.setattr(mcp_remote, "INTROSPECTIONS", 1)
+    settings = Settings(RESOURCE, ISSUER, ISSUER + "/introspect", "resource", "secret", {"alice": tmp_path}, 8040)
+    seen, started, release = [], threading.Event(), threading.Event()
+
+    def lookup(token):
+        seen.append(token)
+        if token == "slow":
+            started.set()
+            release.wait(10)
+        return active() if token == "alice-token" else {"active": False}
+
+    app = build(settings, "Fixtures", SPECS, lambda home, tool, args: {"verdict": "OK", "summary": "OK."}, lookup)
+    with TestClient(peer_app(app), base_url="https://verify.example") as http:
+        call = poster(http)
+        assert call("alice-token").status_code == 200
+        slow = threading.Thread(target=call, args=("slow", "203.0.113.9"))
+        slow.start()
+        try:
+            assert started.wait(10)
+            assert call("alice-token").status_code == 200
+            assert call("unknown").status_code == 401
+            assert seen == ["alice-token", "slow"]
+        finally:
+            release.set()
+            slow.join(10)
+
+
+def test_tool_calls_share_one_global_cap(tmp_path, monkeypatch):
+    from acxelin_core import mcp_remote
+
+    monkeypatch.setattr(mcp_remote, "CALLS", 1)
+    paths = {key: tmp_path / key for key in ("alice", "bob")}
+    settings = Settings(RESOURCE, ISSUER, ISSUER + "/introspect", "resource", "secret", paths, 8040)
+    started, release = threading.Event(), threading.Event()
+
+    def invoke(home, tool, args):
+        started.set()
+        release.wait(10)
+        return {"verdict": "OK", "summary": "OK."}
+
+    app = build(settings, "Fixtures", SPECS, invoke, lambda token: active(token))
+    with TestClient(peer_app(app), base_url="https://verify.example") as http:
+        call = poster(http)
+        first = threading.Thread(target=call, args=("alice",))
+        first.start()
+        try:
+            assert started.wait(10)
+            assert call("bob").json()["result"]["structuredContent"]["verdict"] == "RATE_LIMITED"
+        finally:
+            release.set()
+            first.join(10)
+
+
+def remote_config(tmp_path):
+    (tmp_path / "workspaces" / "alice").mkdir(parents=True)
+    for name in ("secret.txt", "key.pem", "cert.pem"):
+        (tmp_path / name).write_text("fixture-secret\n", encoding="utf-8")
+        os.chmod(tmp_path / name, 0o600)
+    config = tmp_path / "remote.toml"
+    config.write_text(f'resource = "{RESOURCE}"\nissuer = "{ISSUER}"\nintrospection = "{ISSUER}/introspect"\n'
+                      'client_id = "resource"\nsecret_file = "secret.txt"\nport = 8040\ncertificate = "cert.pem"\n'
+                      'key = "key.pem"\n[workspaces]\n"alice-subject" = "alice"\n', encoding="utf-8")
+    return config
+
+
+def test_load_reads_the_owner_only_secret(tmp_path):
+    settings = load(remote_config(tmp_path))
+    assert settings.secret == "fixture-secret" and settings.workspaces == {"alice-subject": tmp_path.resolve() / "workspaces" / "alice"}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no group or world mode bits to read")
+def test_load_refuses_a_secret_or_key_others_can_read(tmp_path):
+    config = remote_config(tmp_path)
+    for name in ("secret.txt", "key.pem"):
+        for mode in (0o640, 0o604):
+            os.chmod(tmp_path / name, mode)
+            with pytest.raises(ValueError, match="owner"):
+                load(config)
+        os.chmod(tmp_path / name, 0o600)
+    assert load(config).secret == "fixture-secret"

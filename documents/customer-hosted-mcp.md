@@ -30,7 +30,8 @@ port = 8443
 Paths resolve relative to the TOML file. The workspace in this example is `workspaces/alice` next to that file.
 Use a unique existing directory for each subject. For QReadiness, copy or configure the intended console workspace in
 that directory. For QVerify, it contains the chosen evidence folders. Store the TLS key and introspection secret as
-owner-only files. The connector never receives either file.
+owner-only files; on Linux and macOS the server refuses either file if its group or others can read it. Windows
+permissions are not read: restrict those files' ACLs yourself. The connector never receives either file.
 
 Run one product per process:
 
@@ -43,7 +44,11 @@ The process listens on loopback and uses TLS directly. Configure your ingress or
 `Host` value and verify the origin TLS certificate. Route the resource and `/.well-known/oauth-protected-resource/mcp`
 to the same service. Allow traffic only for approved connectors where your ingress supports it, and set ingress rate
 limits. The server checks the HTTPS scheme and exact Host and Origin, presents protected resource metadata, and checks
-token activity, expiry, issuer, audience, subject, and scope at each request. Workspace tools also apply the local audit
+token activity, expiry, not-before, issuer, audience, subject, and scope at each request. Each client address may
+start 30 introspections a minute and 16 run at once; past either limit only a token that passed introspection in the
+last 60 seconds is accepted, so a revoked token can be honoured for up to a minute while the server is under load.
+Behind an ingress every request shares the ingress's address, so its own rate limits matter. At most 8 tool calls run
+at once across all workspaces. Workspace tools also apply the local audit
 and rate budget. OAuth tokens and console session tokens are separate.
 
 For a custom connector, use the public `resource` URL. Confirm discovery, sign-in, and access to one authorized
