@@ -1,0 +1,446 @@
+"""OpenVPN remote access, QVPN 2.0's default; WireGuard keeps working through 2.x, deprecated.
+
+OpenVPN proves each computer and the gateway with their ML-DSA certificates from the VPN's CA inside TLS 1.3, and takes the
+data-channel keys from that session (tls-ekm), so there is no pre-shared key to rotate. CNSA 2.0 comes first: ML-KEM-1024,
+ML-DSA-87, TLS_AES_256_GCM_SHA384 and AES-256-GCM. A computer enrolled by QVPN 1.x (ML-DSA-65), or an OpenVPN build that offers
+a hybrid ML-KEM group, still connects and is reported as not CNSA 2.0, unless `cnsa2_only`.
+
+The gateway runs OpenVPN with its management interface on loopback and decides every connection there: who may connect, a
+stable address for each person, the networks they reach, and cutting off a revoked certificate within `crl_every` seconds."""
+import ipaddress
+import json
+import logging
+import re
+import socket
+import subprocess
+import threading
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from cryptography import x509
+
+from acxelin_core.config import build, read_toml
+from acxelin_core.files import write
+from acxelin_core.http import hostport
+from acxelin_core.pki import CAError, follow_crl
+from acxelin_core.server import Revocation
+
+from . import access, audit
+from .agreement import common_name
+from .grace import crl_verdict
+
+log = logging.getLogger(__name__)
+GROUPS = "MLKEM1024:SecP384r1MLKEM1024:X25519MLKEM768:SecP256r1MLKEM768"
+CNSA_GROUPS = "MLKEM1024"
+SUITE = "TLS_AES_256_GCM_SHA384"
+DATA = "AES-256-GCM"
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
+INTERFACE = re.compile(r"^(tun[0-9]{1,3}|null)$")
+HANDSHAKE = re.compile(r"(?:^|\s)(?:[a-z]+[46]?(?:-server)?:)?(?:\[(?P<ip6>[0-9a-fA-F:]+)\]|(?P<ip>[0-9.]+)):(?P<port>\d+) "
+                       r"Control Channel: .*peer certificate: \d+ bits (?P<cert>[A-Za-z0-9-]+).*peer temporary key: \d+ bits (?P<kex>[A-Za-z0-9-]+)")
+LIVE = {"users", "routes", "dns", "sites", "access", "full_tunnel"}
+
+
+def posix(path):
+    """OpenVPN reads backslashes in a quoted path as escapes; forward slashes work on every platform."""
+    return Path(path).as_posix() if isinstance(path, str) and path else path
+
+
+def plain(value, what):
+    """A value that goes into an OpenVPN configuration line: no line breaks, quotes or backslashes, which would add a directive."""
+    if not isinstance(value, str) or not value or any(c in value for c in '\r\n"\\\0'):
+        raise ValueError(f"{what} must be plain text on one line, without quotes or backslashes")
+    return value
+
+
+@dataclass
+class GatewayConfig:
+    name: str
+    endpoint: str
+    pool: str
+    cert: str
+    key: str
+    ca: str
+    listen: str = "0.0.0.0:1194"
+    crl: str = ""
+    crl_url: str = ""
+    crl_every: float = 60.0
+    state: str = "openvpn-state.json"
+    interface: str = "tun0"
+    management: str = "127.0.0.1:7505"
+    routes: list = field(default_factory=list)
+    dns: list = field(default_factory=list)
+    users: list = field(default_factory=list)
+    sites: dict = field(default_factory=dict)
+    access: dict = field(default_factory=dict)
+    full_tunnel: bool = False
+    cnsa2_only: bool = False
+    metrics: str = ""
+    manage_interface: bool = True
+    openvpn: str = "openvpn"
+
+    @property
+    def network(self):
+        return ipaddress.ip_network(self.pool)
+
+    @property
+    def address(self):
+        return next(self.network.hosts())
+
+    def validate(self):
+        if not NAME.match(self.name):
+            raise ValueError("name must be the gateway certificate's name: letters, digits, dot, dash, underscore and @")
+        for what in ("cert", "key", "ca", "state", "openvpn") + (("crl",) if self.crl else ()):
+            plain(getattr(self, what), what) if what == "openvpn" else plain(posix(getattr(self, what)), what)
+        net = self.network
+        if net.version != 4 or net.num_addresses < 4:
+            raise ValueError("pool must be an IPv4 network with room for clients, such as 10.8.0.0/24")
+        for r in self.routes + [n for v in self.sites.values() for n in v]:
+            if ipaddress.ip_network(r).prefixlen == 0:
+                raise ValueError("list the networks behind the gateway in routes; for all traffic set full_tunnel = true")
+        for d in self.dns:
+            ipaddress.ip_address(d)
+        for who in list(self.users) + list(self.sites) + list(self.access):
+            if not isinstance(who, str) or not NAME.match(who):
+                raise ValueError(f"{who!r} is not a certificate name: letters, digits, dot, dash, underscore and @")
+        if not INTERFACE.match(self.interface):
+            raise ValueError("interface must be tun0 to tun999")
+        hostport(self.endpoint)
+        hostport(self.listen)
+        host, _ = hostport(self.management)
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            raise ValueError("management must stay on loopback (127.0.0.1:PORT): it decides who gets in")
+        if self.crl_url and not self.crl:
+            raise ValueError("crl_url needs crl = \"PATH\", where the copy is kept")
+        if self.crl_every < 5:
+            raise ValueError("crl_every must be at least 5 seconds")
+        access.validate(self)
+        return self
+
+
+def load_gateway(path):
+    d = read_toml(path).get("openvpn")
+    if d is None:
+        raise ValueError(f"{path}: missing [openvpn]")
+    return build(GatewayConfig, d, "[openvpn]").validate()
+
+
+def server_config(cfg):
+    """The OpenVPN server configuration. Who gets which address and routes is decided per connection, over management."""
+    host, port = hostport(cfg.listen)
+    mhost, mport = hostport(cfg.management)
+    net, gw = cfg.network, cfg.address
+    hosts = list(net.hosts())
+    lines = ["# written by acxelin-qvpn; edit the [openvpn] configuration instead", "mode server", "tls-server",
+             f"dev {cfg.interface}", "proto udp", f"port {port}", "topology subnet", f"ifconfig {gw} {net.netmask}",
+             f"ifconfig-pool {hosts[len(hosts) // 2]} {hosts[-1]} {net.netmask}",
+             "tls-version-min 1.3", f"tls-groups {CNSA_GROUPS if cfg.cnsa2_only else GROUPS}", f"tls-ciphersuites {SUITE}",
+             f"data-ciphers {DATA}", "tls-cert-profile preferred", f'ca "{posix(cfg.ca)}"', f'cert "{posix(cfg.cert)}"', f'key "{posix(cfg.key)}"',
+             "dh none", "remote-cert-tls client", f"management {mhost} {mport}", "management-client-auth",
+             "auth-user-pass-optional", "keepalive 10 60", "persist-key", "verb 3"]
+    if host not in ("0.0.0.0", "::"):
+        lines.append(f"local {host}")
+    if cfg.crl:
+        lines.append(f'crl-verify "{posix(cfg.crl)}"')
+    lines += [f"route {n.network_address} {n.netmask}" for n in (ipaddress.ip_network(s) for v in cfg.sites.values() for s in v)]
+    return "\n".join(lines) + "\n"
+
+
+def environment(cfg, folder):
+    """With cnsa2_only, OpenSSL itself admits only ML-DSA-87 signatures and ML-KEM-1024 (OpenVPN has no option for signatures)."""
+    if not cfg.cnsa2_only:
+        return {}
+    conf = Path(folder) / "openssl-cnsa2.cnf"
+    write(conf, b"openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = cnsa2\n[cnsa2]\n"
+                b"SignatureAlgorithms = mldsa87\nGroups = MLKEM1024\nCiphersuites = TLS_AES_256_GCM_SHA384\n")
+    return {"OPENSSL_CONF": str(conf)}
+
+
+def client_profile(gateway_name, endpoint, folder):
+    """A profile OpenVPN, OpenVPN GUI (Windows) or Tunnelblick (macOS) can import, with this computer's certificate inline."""
+    if not NAME.match(gateway_name or ""):
+        raise ValueError("the gateway name must be its certificate's name")
+    host, port = hostport(plain(endpoint, "endpoint"))
+    folder = Path(folder)
+    block = lambda tag, path: f"<{tag}>\n{Path(path).read_text(encoding='utf-8').strip()}\n</{tag}>"
+    return "\n".join(["client", "dev tun", "proto udp", f"remote {host} {port}", "nobind", "persist-key", "resolv-retry infinite",
+                      "remote-cert-tls server", f"verify-x509-name {gateway_name} name", "tls-version-min 1.3",
+                      f"tls-groups {GROUPS}", f"tls-ciphersuites {SUITE}", f"data-ciphers {DATA}", "tls-cert-profile preferred",
+                      "verb 3", block("ca", folder / "ca.crt"), block("cert", folder / "chain.pem"), block("key", folder / "key.pem")]) + "\n"
+
+
+def mask(net):
+    n = ipaddress.ip_network(net)
+    return f"{n.network_address} {n.netmask}"
+
+
+class Gateway:
+    def __init__(self, cfg, send=None, firewall=None):
+        self.cfg = cfg
+        self.send = send
+        self.firewall = firewall if firewall is not None else (access.Nft() if cfg.access and cfg.manage_interface else None)
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.clients, self.pending, self.handshakes = {}, None, {}
+        self.counts = Counter()
+        self.leases = json.loads(Path(cfg.state).read_text()) if Path(cfg.state).exists() else {}
+        self.process = self.mgmt = self.crl_follow = self.revocation = None
+        self.started = time.time()
+
+    def event(self, action, cn, **detail):
+        try:
+            audit.record(Path(self.cfg.state).parent, action, name=cn, **detail)
+        except OSError as e:
+            log.debug("access history not written: %s", e)
+
+    def lease(self, cn):
+        if cn not in self.leases:
+            taken = set(self.leases.values()) | {str(self.cfg.address)}
+            free = next((str(h) for h in self.cfg.network.hosts() if str(h) not in taken), None)
+            if not free:
+                online = {c["name"] for c in self.clients.values()}
+                gone = next((name for name in self.leases if name not in online), None)
+                if gone is None:
+                    raise CAError("the address pool is full")
+                free = self.leases.pop(gone)
+            self.leases[cn] = free
+            write(Path(self.cfg.state), json.dumps(self.leases, indent=1).encode())
+        return self.leases[cn]
+
+    def log_line(self, line):
+        """OpenVPN's own log: which certificate and key exchange each handshake used, keyed by the peer's address."""
+        m = HANDSHAKE.search(line)
+        if m:
+            source, seen = f"{m['ip'] or m['ip6']}:{m['port']}", (m["cert"], m["kex"])
+            with self.lock:
+                self.handshakes[source] = seen
+                while len(self.handshakes) > 4096:
+                    self.handshakes.pop(next(iter(self.handshakes)))
+                for c in self.clients.values():  # the log line can arrive after the connection was decided
+                    if c["source"] == source:
+                        c.update(certificate_algorithm=seen[0], key_exchange=seen[1], cnsa2=seen == ("ML-DSA-87", "ML-KEM-1024"))
+
+    def handle(self, line):
+        """One line from the management interface."""
+        if line.startswith((">CLIENT:CONNECT,", ">CLIENT:REAUTH,")):
+            kind, cid, kid = line[8:].split(",")[:3]
+            self.pending = (kind, cid, kid, {})
+        elif line.startswith(">CLIENT:DISCONNECT,"):
+            self.pending = ("DISCONNECT", line.split(",")[1], None, {})
+        elif line.startswith(">CLIENT:ESTABLISHED,"):
+            self.pending = ("ESTABLISHED", line.split(",")[1], None, {})
+        elif line == ">CLIENT:ENV,END" and self.pending:
+            pending, self.pending = self.pending, None
+            self.decide(*pending)
+        elif line.startswith(">CLIENT:ENV,") and self.pending:
+            key, _, value = line[12:].partition("=")
+            self.pending[3][key] = value
+
+    def deny(self, cid, kid, cn, source, why):
+        self.counts["refused"] += 1
+        log.warning("refused %s from %s: %s", cn or "unknown", source, why)
+        self.event("refused", cn or "unknown", source=source, reason=why)
+        self.send(f'client-deny {cid} {kid} "{why}"')
+
+    def decide(self, kind, cid, kid, env):
+        if kind == "DISCONNECT":
+            with self.lock:
+                gone = self.clients.pop(cid, None)
+            if gone:
+                self.event("disconnected", gone["name"])
+            return
+        if kind == "ESTABLISHED":
+            return
+        cn, source = env.get("common_name", ""), f"{env.get('untrusted_ip', '')}:{env.get('untrusted_port', '')}"
+        try:
+            serial = int(env.get("tls_serial_0", ""))
+        except ValueError:
+            serial = None
+        if not NAME.match(cn) or (self.cfg.users and cn not in self.cfg.users):
+            return self.deny(cid, kid, cn, source, "not allowed")
+        if self.revocation:
+            verdict, why = crl_verdict(self.revocation, serial, None)
+            if verdict != "ok":
+                self.counts["revoked_refused" if verdict == "revoked" else "refused"] += 1
+                return self.deny(cid, kid, cn, source, "revoked" if verdict == "revoked" else "revocation list unusable")
+        cert, kex = self.handshakes.get(source, (None, None))
+        cnsa2 = cert == "ML-DSA-87" and kex == "ML-KEM-1024"
+        with self.lock:
+            try:
+                ip = self.lease(cn)
+            except CAError as e:
+                return self.deny(cid, kid, cn, source, str(e))
+            if cn in self.cfg.access:
+                try:
+                    self.enforce(self.cfg)
+                except access.AccessError as e:
+                    log.error("%s: %s", cn, e)
+                    return self.deny(cid, kid, cn, source, "access rules could not be applied")
+            for other, c in list(self.clients.items()):
+                if c["name"] == cn and other != cid:
+                    self.clients.pop(other)
+                    self.send(f"client-kill {other}")
+                    self.counts["replaced_devices"] += 1
+            self.clients[cid] = {"name": cn, "serial": serial, "address": ip, "since": time.time(), "source": source,
+                                 "certificate_algorithm": cert, "key_exchange": kex, "cnsa2": cnsa2}
+        lines = [f"ifconfig-push {ip} {self.cfg.network.netmask}"]
+        if self.cfg.full_tunnel:
+            lines.append('push "redirect-gateway def1"')
+        else:
+            nets = self.cfg.access[cn] if cn in self.cfg.access else self.cfg.routes
+            lines += [f'push "route {mask(n)}"' for n in nets]
+        lines += [f'push "dhcp-option DNS {d}"' for d in self.cfg.dns]
+        lines += [f"iroute {mask(n)}" for n in self.cfg.sites.get(cn, [])]
+        if kind == "REAUTH":
+            self.send(f"client-auth-nt {cid} {kid}")
+            return
+        self.send(f"client-auth {cid} {kid}\n" + "\n".join(lines) + "\nEND")
+        self.counts["connections"] += 1
+        if not cnsa2:
+            self.counts["not_cnsa2"] += 1
+            log.warning("%s: connected at %s with %s and %s: quantum-safe but not CNSA 2.0", cn, ip, cert or "an unreported certificate",
+                        kex or "an unreported key exchange")
+        self.event("connected", cn, address=ip, source=source, cnsa2=cnsa2)
+
+    def restricted(self, cfg):
+        return {cn: (self.leases[cn], list(nets)) for cn, nets in cfg.access.items() if cn in self.leases}
+
+    def enforce(self, cfg):
+        if self.firewall is not None:
+            self.firewall.apply(access.ruleset(cfg.interface if cfg.interface != "null" else "tun0", self.restricted(cfg)))
+
+    def expire(self, revocation):
+        """Cut off connected computers whose certificate the CRL now lists."""
+        for cid, c in list(self.clients.items()):
+            verdict, why = crl_verdict(revocation, c["serial"], None)
+            if verdict == "revoked":
+                with self.lock:
+                    if self.clients.pop(cid, None) is None:
+                        continue
+                self.send(f"client-kill {cid}")
+                self.counts["revoked"] += 1
+                self.event("revoked, removed", c["name"], reason=why)
+                log.warning("%s: %s; cut off", c["name"], why)
+
+    def start_revocation(self):
+        if self.cfg.crl_url:
+            self.crl_follow = follow_crl(self.cfg.crl_url, self.cfg.crl, self.cfg.ca, self.cfg.crl_every)
+        self.revocation = Revocation(self.cfg.crl, self.cfg.ca) if self.cfg.crl else None
+
+    def start(self):
+        c = self.cfg
+        held = common_name(x509.load_pem_x509_certificates(Path(c.cert).read_bytes())[0])
+        if held != c.name:
+            raise ValueError(f"the gateway's name is {c.name!r} but its certificate is for {held!r}: computers check the gateway by "
+                             "that name, so set name to it (or issue a certificate for the name)")
+        access.require(c)
+        folder = Path(c.state).resolve().parent
+        folder.mkdir(parents=True, exist_ok=True)
+        conf = folder / "openvpn-server.conf"
+        write(conf, server_config(c).encode(), secret=True)
+        if self.firewall is not None:
+            self.enforce(c)
+        self.start_revocation()
+        import os
+        self.process = subprocess.Popen([c.openvpn, "--config", str(conf)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                        env=os.environ | environment(c, folder))
+        threading.Thread(target=self.read_log, daemon=True, name="openvpn-log").start()
+        host, port = hostport(c.management)
+        deadline = time.time() + 15
+        while self.mgmt is None:
+            try:
+                self.mgmt = socket.create_connection((host, port), timeout=2)
+            except OSError:
+                if self.process.poll() is not None or time.time() > deadline:
+                    raise RuntimeError(f"OpenVPN did not start ({c.openvpn}); its log is above") from None
+                time.sleep(0.2)
+        self.mgmt.settimeout(None)
+        self.send = lambda text: self.mgmt.sendall((text + "\n").encode())
+        threading.Thread(target=self.read_management, daemon=True, name="openvpn-management").start()
+
+        def watch():
+            while not self.stop.wait(min(15, c.crl_every)):
+                if self.revocation:
+                    try:
+                        self.expire(self.revocation)
+                    except OSError as e:
+                        log.error("revocation check failed: %s", e)
+        threading.Thread(target=watch, daemon=True, name="revocation").start()
+        return self
+
+    def read_log(self):
+        for line in self.process.stdout:
+            self.log_line(line)
+            log.info("openvpn: %s", line.rstrip())
+
+    def read_management(self):
+        buf = b""
+        while not self.stop.is_set():
+            try:
+                data = self.mgmt.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            buf += data
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                try:
+                    self.handle(line.decode("utf-8", "replace").rstrip("\r"))
+                except Exception:  # noqa: BLE001  one malformed event must not stop the gateway deciding the next
+                    log.exception("management event failed")
+
+    def shutdown(self):
+        self.stop.set()
+        if self.crl_follow:
+            self.crl_follow.set()
+        if self.mgmt:
+            try:
+                self.mgmt.close()
+            except OSError:
+                pass
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+
+    def reconfigure(self, new):
+        """Apply users, routes, dns, sites, access or full_tunnel while running; people get them at their next connection."""
+        if any(getattr(self.cfg, k) != v for k, v in vars(new).items() if k not in LIVE):
+            return False
+        if new.access != self.cfg.access:
+            try:
+                self.enforce(new)
+            except access.AccessError as e:
+                log.error("the new access rules could not be applied (%s); keeping the old configuration", e)
+                return False
+        self.cfg = new
+        for cid, c in list(self.clients.items()):
+            if new.users and c["name"] not in new.users:
+                with self.lock:
+                    self.clients.pop(cid, None)
+                self.send(f"client-kill {cid}")
+                self.counts["removed"] += 1
+        return True
+
+    def status(self):
+        now = time.time()
+        out = {c["name"]: {"name": c["name"], "address": c["address"], "connected_s": int(now - c["since"]),
+                           "certificate": format(c["serial"], "x") if c["serial"] is not None else None,
+                           "certificate_algorithm": c["certificate_algorithm"], "key_exchange": c["key_exchange"], "cnsa2": c["cnsa2"]}
+               for c in self.clients.values()}
+        return out | {"_events": dict(self.counts), "_gateway": {"started": int(self.started), "transport": "openvpn",
+                                                                 "cnsa2_only": self.cfg.cnsa2_only,
+                                                                 "history": audit.recent(Path(self.cfg.state).parent, 50)}}
+
+    def metrics(self):
+        clients = list(self.clients.values())
+        lines = ["# TYPE acxelin_vpn_openvpn_clients gauge", "# TYPE acxelin_vpn_openvpn_events_total counter",
+                 f'acxelin_vpn_openvpn_clients{{cnsa2="true"}} {sum(c["cnsa2"] for c in clients)}',
+                 f'acxelin_vpn_openvpn_clients{{cnsa2="false"}} {sum(not c["cnsa2"] for c in clients)}']
+        lines += [f'acxelin_vpn_openvpn_events_total{{event="{k}"}} {v}' for k, v in self.counts.items()]
+        return "\n".join(lines) + "\n"

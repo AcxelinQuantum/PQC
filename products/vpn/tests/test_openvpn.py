@@ -1,0 +1,228 @@
+"""OpenVPN remote access (QVPN 2.0's default): CNSA 2.0 first, 1.x computers still admitted, everything decided by the gateway."""
+import os
+import platform
+import shutil
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from acxelin_core.pki import CA
+from acxelin_vpn import openvpn
+
+
+def computer(ca, name, folder, **kw):
+    out, rec = ca.issue(name, "client", out=folder, **kw)
+    shutil.copy(ca.anchor, out / "ca.crt")
+    return out, rec
+
+
+@pytest.fixture
+def pki(tmp_path):
+    ca = CA.init(tmp_path / "ca", "VPN Root")
+    gw, _ = ca.issue("vpn.acme", "server", ["vpn.acme"], out=tmp_path / "gw")
+    return ca, gw
+
+
+def config(tmp_path, pki, **extra):
+    ca, gw = pki
+    values = {"name": "vpn.acme", "endpoint": "vpn.acme:1194", "pool": "10.8.0.0/24", "cert": str(gw / "chain.pem"),
+              "key": str(gw / "key.pem"), "ca": str(ca.root / "ca.crt"), "state": str(tmp_path / "state" / "leases.json"),
+              "manage_interface": False} | extra
+    return openvpn.GatewayConfig(**values).validate()
+
+
+def options(text):
+    return {line.split(" ", 1)[0]: line.split(" ", 1)[1] if " " in line else "" for line in text.splitlines() if line and not line.startswith("#")}
+
+
+def test_the_server_puts_cnsa_first_and_never_offers_classical_key_exchange(tmp_path, pki):
+    o = options(openvpn.server_config(config(tmp_path, pki)))
+    assert o["tls-groups"].split(":")[0] == "MLKEM1024" and "X25519MLKEM768" in o["tls-groups"]
+    assert not any(g in o["tls-groups"].split(":") for g in ("X25519", "secp256r1", "secp384r1", "X448"))
+    assert (o["tls-version-min"], o["tls-ciphersuites"], o["data-ciphers"]) == ("1.3", "TLS_AES_256_GCM_SHA384", "AES-256-GCM")
+    assert "management-client-auth" in o and o["management"].startswith("127.0.0.1 ")
+    strict = config(tmp_path, pki, cnsa2_only=True)
+    assert options(openvpn.server_config(strict))["tls-groups"] == "MLKEM1024"
+    env = openvpn.environment(strict, tmp_path)
+    assert "SignatureAlgorithms = mldsa87" in Path(env["OPENSSL_CONF"]).read_text() and "OPENSSL_CONF" not in openvpn.environment(config(tmp_path, pki), tmp_path)
+
+
+@pytest.mark.parametrize("field,value", [("cert", "a\nscript-security 3"), ("name", 'vpn"acme'), ("management", "0.0.0.0:7505"),
+                                         ("routes", ["0.0.0.0/0"]), ("interface", "eth0; up evil"), ("users", ["bob\npush x"])])
+def test_configuration_that_would_inject_or_expose_is_refused(tmp_path, pki, field, value):
+    with pytest.raises(ValueError):
+        config(tmp_path, pki, **{field: value})
+
+
+def test_the_client_profile_is_cnsa_first_pins_the_gateway_and_carries_no_injection(tmp_path, pki):
+    ca, _ = pki
+    me, _ = computer(ca, "alice", tmp_path / "alice")
+    text = openvpn.client_profile("vpn.acme", "vpn.acme:1194", me)
+    o = options(text)
+    assert o["verify-x509-name"] == "vpn.acme name" and o["remote-cert-tls"] == "server" and o["remote"] == "vpn.acme 1194"
+    assert o["tls-groups"].split(":")[0] == "MLKEM1024" and o["data-ciphers"] == "AES-256-GCM"
+    assert "<key>" in text and "<ca>" in text
+    for bad in (("vpn.acme\nscript-security 2", "vpn.acme:1194"), ("vpn.acme", "vpn.acme:1194\nup /bin/sh")):
+        with pytest.raises(ValueError):
+            openvpn.client_profile(*bad, me)
+
+
+class Rules(list):
+    def apply(self, text):
+        self.append(text)
+
+
+class Wire:
+    """The management interface, as OpenVPN speaks it, without OpenVPN."""
+
+    def __init__(self, gateway):
+        self.sent, self.gateway = [], gateway
+        gateway.send = self.sent.append
+
+    def connect(self, cid, cn, serial, kind="CONNECT", ip="203.0.113.5", port=50000):
+        self.gateway.handle(f">CLIENT:{kind},{cid},1")
+        for line in (f"common_name={cn}", f"tls_serial_0={serial}", f"untrusted_ip={ip}", f"untrusted_port={port}"):
+            self.gateway.handle(f">CLIENT:ENV,{line}")
+        self.gateway.handle(">CLIENT:ENV,END")
+        return self.sent[-1]
+
+
+def test_only_listed_people_get_in_each_keeps_their_address_and_reaches_only_their_networks(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki, users=["alice", "bob"], routes=["10.20.0.0/16"], dns=["10.20.0.53"],
+                                access={"bob": ["10.20.5.0/24"]}), firewall=Rules())
+    wire = Wire(gw)
+    alice = wire.connect(0, "alice", 11)
+    assert alice.startswith("client-auth 0 1\n") and 'push "route 10.20.0.0 255.255.0.0"' in alice and 'push "dhcp-option DNS 10.20.0.53"' in alice
+    address = alice.split("ifconfig-push ", 1)[1].split()[0]
+    bob = wire.connect(1, "bob", 12)
+    assert 'push "route 10.20.5.0 255.255.255.0"' in bob and "10.20.0.0 255.255.0.0" not in bob
+    assert gw.firewall and "10.20.5.0/24" in gw.firewall[-1]
+    assert wire.connect(2, "mallory", 13).startswith('client-deny 2 1 "not allowed"')
+    wire.gateway.handle(">CLIENT:DISCONNECT,0")
+    wire.gateway.handle(">CLIENT:ENV,END")
+    assert wire.connect(3, "alice", 11).split("ifconfig-push ", 1)[1].split()[0] == address
+
+
+def test_full_tunnel_sends_everything_through_the_gateway(tmp_path, pki):
+    wire = Wire(openvpn.Gateway(config(tmp_path, pki, full_tunnel=True)))
+    assert 'push "redirect-gateway def1"' in wire.connect(0, "alice", 1)
+
+
+def test_a_revoked_certificate_is_refused_and_a_connected_one_is_cut_off(tmp_path, pki):
+    ca, _ = pki
+    _, rec = ca.issue("alice", "client", out=tmp_path / "alice")
+    ca.crl()
+    crl = ca.root / "crl.pem"
+    gw = openvpn.Gateway(config(tmp_path, pki, crl=str(crl)))
+    gw.start_revocation()
+    wire = Wire(gw)
+    serial = int(rec.serial, 16)
+    assert wire.connect(0, "alice", serial).startswith("client-auth 0 1")
+    ca.revoke(rec.serial)
+    ca.crl()
+    gw.expire(gw.revocation)
+    assert wire.sent[-1] == "client-kill 0" and not gw.clients
+    assert wire.connect(1, "alice", serial).startswith('client-deny 1 1 "revoked"')
+
+
+def test_connections_outside_cnsa_are_admitted_but_reported(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki))
+    wire = Wire(gw)
+    gw.log_line("203.0.113.5:50000 Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, peer certificate: 15616 bits "
+                "ML-DSA-65, signature: id-ml-dsa-65, peer temporary key: 1216 bits X25519MLKEM768")
+    gw.log_line("2026-11-30 16:52:47 udp4:203.0.113.6:50001 Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, peer certificate: 20736 bits "
+                "ML-DSA-87, signature: id-ml-dsa-87, peer temporary key: 1024 bits ML-KEM-1024")
+    wire.connect(0, "old-laptop", 1, ip="203.0.113.5", port=50000)
+    wire.connect(1, "new-laptop", 2, ip="203.0.113.6", port=50001)
+    wire.connect(2, "late-log", 3, ip="203.0.113.7", port=50002)
+    gw.log_line("udp4:203.0.113.7:50002 Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, peer certificate: 20736 bits "
+                "ML-DSA-87, signature: id-ml-dsa-87, peer temporary key: 1024 bits ML-KEM-1024")
+    status = gw.status()
+    assert status["late-log"]["cnsa2"] is True
+    assert status["old-laptop"]["cnsa2"] is False and status["old-laptop"]["certificate_algorithm"] == "ML-DSA-65"
+    assert status["new-laptop"]["cnsa2"] is True and status["new-laptop"]["key_exchange"] == "ML-KEM-1024"
+    assert 'acxelin_vpn_openvpn_clients{cnsa2="false"} 1' in gw.metrics()
+
+
+OPENVPN = os.environ.get("ACXELIN_OPENVPN") or shutil.which("openvpn")
+real = pytest.mark.skipif(not OPENVPN or platform.system() != "Linux", reason="needs OpenVPN 2.7 with OpenSSL 3.5 on Linux (ACXELIN_OPENVPN)")
+
+
+def free_port(kind=socket.SOCK_DGRAM):
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def client(profile, log):
+    return subprocess.Popen([OPENVPN, "--config", str(profile), "--dev", "null", "--verb", "4"], stdout=open(log, "w"), stderr=subprocess.STDOUT)
+
+
+def wait_for(predicate, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        if predicate():
+            return True
+        time.sleep(0.25)
+    return False
+
+
+@real
+@pytest.mark.parametrize("cnsa2_only", [False, True])
+def test_a_real_gateway_admits_its_people_and_refuses_strangers(tmp_path, pki, cnsa2_only):
+    ca, _ = pki
+    new, _ = computer(ca, "alice", tmp_path / "alice")
+    old, _ = computer(ca, "bob", tmp_path / "bob", algorithm="ML-DSA-65")
+    stranger_ca = CA.init(tmp_path / "other", "Other Root")
+    stranger, _ = computer(stranger_ca, "alice", tmp_path / "mallory")
+    shutil.copy(ca.anchor, stranger / "ca.crt")  # it trusts the real gateway; the gateway must not trust it
+    port = free_port()
+    cfg = config(tmp_path, pki, listen=f"127.0.0.1:{port}", endpoint=f"127.0.0.1:{port}", interface="null", openvpn=OPENVPN,
+                 management=f"127.0.0.1:{free_port(socket.SOCK_STREAM)}", cnsa2_only=cnsa2_only)
+    gw = openvpn.Gateway(cfg).start()
+    procs = []
+    try:
+        for who, folder in (("alice", new), ("bob", old), ("mallory", stranger)):
+            profile = tmp_path / f"{who}.ovpn"
+            profile.write_text(openvpn.client_profile("vpn.acme", cfg.endpoint, folder), encoding="utf-8")
+            procs.append(client(profile, tmp_path / f"{who}.log"))
+        assert wait_for(lambda: "alice" in gw.status()), (tmp_path / "alice.log").read_text()[-2000:]
+        assert gw.status()["alice"]["cnsa2"] is True and gw.status()["alice"]["key_exchange"] == "ML-KEM-1024"
+        if cnsa2_only:
+            assert not wait_for(lambda: "bob" in gw.status(), 6)
+        else:
+            assert wait_for(lambda: "bob" in gw.status()) and gw.status()["bob"]["cnsa2"] is False
+        assert "mallory" not in gw.status() and "alice" == gw.status()["alice"]["name"]
+    finally:
+        for p in procs:
+            p.terminate()
+            p.wait()
+        gw.shutdown()
+
+
+@real
+def test_a_real_gateway_cuts_off_a_revoked_computer(tmp_path, pki):
+    ca, _ = pki
+    me, rec = computer(ca, "alice", tmp_path / "alice")
+    ca.crl()
+    crl = ca.root / "crl.pem"
+    port = free_port()
+    cfg = config(tmp_path, pki, listen=f"127.0.0.1:{port}", endpoint=f"127.0.0.1:{port}", interface="null", openvpn=OPENVPN,
+                 management=f"127.0.0.1:{free_port(socket.SOCK_STREAM)}", crl=str(crl), crl_every=5)
+    gw = openvpn.Gateway(cfg).start()
+    profile = tmp_path / "alice.ovpn"
+    profile.write_text(openvpn.client_profile("vpn.acme", cfg.endpoint, me), encoding="utf-8")
+    p = client(profile, tmp_path / "alice.log")
+    try:
+        assert wait_for(lambda: "alice" in gw.status())
+        ca.revoke(rec.serial)
+        ca.crl()
+        assert wait_for(lambda: "alice" not in gw.status(), 20)
+        assert gw.status()["_events"].get("revoked", 0) >= 1
+    finally:
+        p.terminate()
+        p.wait()
+        gw.shutdown()
