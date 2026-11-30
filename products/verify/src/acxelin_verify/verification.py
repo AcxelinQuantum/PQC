@@ -1,0 +1,261 @@
+"""Read-only TLS and credential observations."""
+
+import datetime as dt
+import ipaddress
+import socket
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.x509 import ocsp
+from cryptography.x509.verification import PolicyBuilder, Store, VerificationError
+
+from acxelin_core import openssl, tls
+from acxelin_core.mcp_support import untrusted, verdict
+from acxelin_core.pki import CAError, algorithm_of, general_names
+from acxelin_core.pki.ocsp import check as check_ocsp
+
+HYBRID = ("X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024")
+CLASSICAL = ("X25519", "secp256r1", "secp384r1", "X448", "secp521r1")
+GROUPS = HYBRID + ("MLKEM1024",) + CLASSICAL
+PQC_KEYS = ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87")
+PQC_SIGNATURES = ("2.16.840.1.101.3.4.3.17", "2.16.840.1.101.3.4.3.18", "2.16.840.1.101.3.4.3.19")
+CIPHERS = "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256"
+
+
+@dataclass(frozen=True)
+class Policy:
+    groups: tuple = ()
+    keys: tuple = ()
+    schemes: tuple = ()
+    forbid_classical: bool = False
+    cipher: str | None = None
+    issuer_signatures: tuple = ()
+
+
+POLICIES = {
+    "observe": Policy(),
+    "hybrid": Policy(groups=HYBRID),
+    "strict": Policy(HYBRID, PQC_KEYS, ("mldsa44", "mldsa65", "mldsa87"), True, issuer_signatures=PQC_SIGNATURES),
+    "cnsa2": Policy(("MLKEM1024",), ("ML-DSA-87",), ("mldsa87",), True, "TLS_AES_256_GCM_SHA384", PQC_SIGNATURES[-1:]),
+}
+POLICY_REVISION = 1
+
+
+@dataclass(frozen=True)
+class Credential:
+    cert: Path
+    ca: Path
+    purpose: str
+    identity: str | None = None
+    key: Path | None = None
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    host: str
+    port: int
+    server_name: str
+    ca: Path | None = None
+    require_revocation: bool = False
+    client: Credential | None = None
+    addresses: tuple = ()
+
+
+def check(name, status, reason, **details):
+    return {"check": name, "verdict": status, "reason": reason, **details}
+
+
+def finish(policy, checks, **details):
+    needed = {c["verdict"] for c in checks if c["verdict"] != "NOT_APPLICABLE"}
+    result = ("FAIL" if "FAIL" in needed else "INCONCLUSIVE" if needed - {"PASS"} else
+              "PASS" if needed else "NOT_APPLICABLE")
+    message = {"FAIL": "An observed result violates the policy.", "PASS": "All applicable checks passed.",
+               "INCONCLUSIVE": "Evidence for one or more checks is incomplete.",
+               "NOT_APPLICABLE": "The policy has no applicable check."}[result]
+    return verdict(result, message, version=1, policy=policy, policy_revision=POLICY_REVISION,
+                   time=dt.datetime.now(dt.timezone.utc).isoformat(), checks=checks, **details)
+
+
+def key_name(cert):
+    try:
+        return algorithm_of(cert.public_key()) or cert.public_key_algorithm_oid.dotted_string
+    except (ValueError, UnsupportedAlgorithm):
+        return cert.public_key_algorithm_oid.dotted_string
+
+
+def certificates(chain):
+    return [{"subject": untrusted(c.subject.rfc4514_string(), "certificate"),
+             "issuer": untrusted(c.issuer.rfc4514_string(), "certificate"),
+             "key": key_name(c), "issuer_signature_oid": c.signature_algorithm_oid.dotted_string,
+             "expires": c.not_valid_after_utc.isoformat()} for c in chain[:12]]
+
+
+def cert_profile(chain, policy):
+    if not chain:
+        return check("certificate_profile", "INCONCLUSIVE", "No verified certificate profile was available.")
+    known = {"1.2.840.10045.2.1", "1.2.840.113549.1.1.1", "1.2.840.113549.1.1.10", "1.3.101.112", "1.3.101.113", *PQC_KEYS}
+    key = key_name(chain[0])
+    if key not in known:
+        return check("certificate_profile", "UNSUPPORTED", "The leaf certificate algorithm or composite profile is unsupported.", key=key)
+    ok = not policy.keys or key in policy.keys
+    return check("certificate_profile", "PASS" if ok else "FAIL", "Compared the leaf public key to the policy.", key=key)
+
+
+def issuer_profile(chain, policy):
+    if not policy.issuer_signatures:
+        return check("issuer_signatures", "NOT_APPLICABLE", "This policy does not restrict certificate issuer signatures.")
+    signatures = [cert.signature_algorithm_oid.dotted_string for cert in chain[:-1]]
+    if not signatures:
+        return check("issuer_signatures", "INCONCLUSIVE", "No issuer signature below the trust anchor was available.")
+    ok = all(signature in policy.issuer_signatures for signature in signatures)
+    return check("issuer_signatures", "PASS" if ok else "FAIL", "Compared verified issuer signatures below the trust anchor to the policy.")
+
+
+def resolve(target):
+    options = socket.getaddrinfo(target.host, target.port, type=socket.SOCK_STREAM)
+    for family, kind, proto, _, address in options:
+        ip = ipaddress.ip_address(address[0])
+        if target.addresses:
+            if str(ip) not in target.addresses:
+                continue
+        elif not ip.is_global:
+            continue
+        return family, kind, proto, address
+    raise ValueError("Endpoint did not resolve to an allowed address.")
+
+
+def attempt(target, route, ca, groups, schemes=(), cipher=None):
+    family, kind, proto, address = route
+    client = target.client
+    context = openssl.Context(False, ":".join(groups), ":".join(schemes) or None, cipher or CIPHERS,
+                              cert=client.cert if client else None, key=client.key if client else None, ca=ca)
+    try:
+        context.request_staple = target.require_revocation
+        with socket.socket(family, kind, proto) as raw:
+            raw.settimeout(4)
+            raw.connect(address)
+            with context.wrap(raw, target.server_name, timeout=4) as conn:
+                chain = conn.peer_chain()
+                if not chain:
+                    raise openssl.TLSError("No verified peer chain")
+                return {"version": conn.version, "cipher": conn.cipher, "group": conn.group, "signature": conn.peer_signature,
+                        "chain": chain, "staple": conn.staple if target.require_revocation else None}
+    finally:
+        context.close()
+
+
+def probe(target, route, ca, groups, schemes=(), cipher=None):
+    try:
+        return attempt(target, route, ca, groups, schemes, cipher), None
+    except openssl.CertificateRejected as error:
+        return None, check("trust", "FAIL", "OpenSSL rejected the peer chain or identity.", verify_code=error.code)
+    except openssl.OpenSSLUnavailable:
+        return None, check("tls", "UNSUPPORTED", "OpenSSL 3.5 or newer is required.")
+    except (OSError, openssl.TLSError, ValueError):
+        return None, check("tls", "INCONCLUSIVE", "The ordinary handshake did not complete; the cause is unconfirmed.")
+
+
+def revocation(result, required):
+    if not required:
+        return check("revocation", "NOT_APPLICABLE", "The policy does not require a fresh staple.")
+    chain, staple = result["chain"], result["staple"]
+    if staple and len(chain) > 1:
+        try:
+            status = check_ocsp(staple, chain[0], chain[1])
+            if status in (ocsp.OCSPCertStatus.GOOD, ocsp.OCSPCertStatus.REVOKED):
+                return check("revocation", "PASS" if status == ocsp.OCSPCertStatus.GOOD else "FAIL",
+                             "An issuer-signed fresh leaf staple reported " + status.name.lower() + ".")
+        except (CAError, UnsupportedAlgorithm, ValueError):
+            pass
+    return check("revocation", "INCONCLUSIVE", "A fresh, verifiable issuer-signed leaf staple was unavailable.")
+
+
+def endpoint_report(target, policy_id):
+    policy = POLICIES[policy_id]
+    try:
+        route = resolve(target)
+    except (ValueError, OSError):
+        return finish(policy_id, [check("tls", "INCONCLUSIVE", "The configured endpoint did not resolve to an allowed address.")])
+    meta = {"address": route[3][0], "server_name": target.server_name, "port": target.port}
+    with tempfile.TemporaryDirectory(prefix="qverify-trust-") as temp:
+        try:
+            ca = target.ca or tls.public_roots(Path(temp) / "roots.pem")
+        except (OSError, openssl.TLSError, ValueError):
+            return finish(policy_id, [check("trust", "INCONCLUSIVE", "Configured trust anchors are unavailable.")], **meta)
+        preferred = policy.groups + tuple(g for g in GROUPS if g not in policy.groups)
+        baseline, problem = probe(target, route, ca, preferred)
+        if not baseline:
+            return finish(policy_id, [problem], **meta)
+        checks = [check("tls", "PASS", "An ordinary TLS 1.3 handshake completed."),
+                  check("trust", "PASS", "OpenSSL verified the server chain and identity.")]
+        if policy.groups:
+            selected, _ = probe(target, route, ca, policy.groups, policy.schemes, policy.cipher)
+            good = selected and selected["group"] and selected["group"].lower() in {g.lower() for g in policy.groups}
+            if good:
+                checks.append(check("group", "PASS", "The required group offer succeeded.", group=selected["group"]))
+            elif baseline["group"] and baseline["group"].lower() not in {g.lower() for g in policy.groups}:
+                checks.append(check("group", "FAIL", "The baseline negotiated outside the policy; the required offer did not verify."))
+            else:
+                checks.append(check("group", "INCONCLUSIVE", "The restricted policy offer did not verify."))
+        else:
+            checks.append(check("group", "NOT_APPLICABLE", "This policy observes the baseline group."))
+        classical, _ = probe(target, route, ca, CLASSICAL)
+        if classical:
+            checks.append(check("classical_exposure", "FAIL" if policy.forbid_classical else "PASS",
+                                "A trusted connection completed with the finite classical-only offer.", accepted=True,
+                                group=classical["group"]))
+        else:
+            checks.append(check("classical_exposure", "INCONCLUSIVE" if policy.forbid_classical else "NOT_APPLICABLE",
+                                "The classical-only offer did not complete. Refusal was not attributable.", accepted=None))
+        signature = baseline["signature"]
+        checks.append(check("signature", "INCONCLUSIVE" if not signature else "FAIL" if
+                            policy.schemes and signature.lower() not in policy.schemes else "PASS",
+                            "Compared the verified handshake signature against the policy.", scheme=signature))
+        if policy.cipher:
+            checks.append(check("cipher", "PASS" if baseline["cipher"] == policy.cipher else "FAIL",
+                                "Compared the baseline TLS cipher against the policy."))
+        checks.extend([cert_profile(baseline["chain"], policy), issuer_profile(baseline["chain"], policy),
+                       revocation(baseline, target.require_revocation)])
+        evidence = {k: baseline[k] for k in ("version", "cipher", "group", "signature")}
+        return finish(policy_id, checks, tls=evidence, chain=certificates(baseline["chain"]), **meta)
+
+
+def credential_report(bundle, policy_id):
+    policy = POLICIES[policy_id]
+    try:
+        cert, *intermediates = x509.load_pem_x509_certificates(bundle.cert.read_bytes())
+        anchors = x509.load_pem_x509_certificates(bundle.ca.read_bytes())
+    except (OSError, ValueError, UnsupportedAlgorithm):
+        return finish(policy_id, [check("trust", "INCONCLUSIVE", "The configured certificate or trust bundle could not be read.")])
+    checks = [cert_profile([cert], policy)]
+    try:
+        builder = PolicyBuilder().store(Store(anchors)).max_chain_depth(8)
+        if bundle.purpose == "server":
+            identity, = general_names([bundle.identity])
+            chain = builder.build_server_verifier(identity).verify(cert, intermediates)
+        else:
+            chain = builder.build_client_verifier().verify(cert, intermediates).chain
+        checks.append(check("trust", "PASS", "The local chain and requested purpose verified."))
+        checks.append(issuer_profile(chain, policy))
+    except (UnsupportedAlgorithm, NotImplementedError):
+        checks.append(check("trust", "UNSUPPORTED", "The local verifier does not support the certificate profile."))
+        chain = [cert]
+    except (VerificationError, CAError, ValueError):
+        state = "UNSUPPORTED" if checks[0]["verdict"] == "UNSUPPORTED" else "FAIL"
+        checks.append(check("trust", state, "The local verifier could not validate the chain, purpose or identity."))
+        chain = [cert]
+    if bundle.key:
+        try:
+            key = serialization.load_pem_private_key(bundle.key.read_bytes(), password=None)
+            match = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo) == cert.public_key().public_bytes(
+                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+            checks.append(check("key_match", "PASS" if match else "FAIL", "Compared certificate and private key public material."))
+        except (OSError, TypeError, ValueError, UnsupportedAlgorithm):
+            checks.append(check("key_match", "INCONCLUSIVE", "The configured key is unavailable or requires an unsupported unlock method."))
+    else:
+        checks.append(check("key_match", "NOT_APPLICABLE", "No private key was configured."))
+    return finish(policy_id, checks, chain=certificates(chain))

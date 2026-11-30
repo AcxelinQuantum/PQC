@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acxelin-qverify"
+version = "0.1.0"
+description = "Verify TLS endpoint and credential policy for post-quantum migrations"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["acxelin-core>=1.4.1,<2", "cryptography>=49"]
+authors = [{name = "Acxelin Quantum"}]
+license = {file = "LICENSE"}
+classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]
+
+[project.optional-dependencies]
+mcp = ["acxelin-core[mcp]>=1.4.1,<2"]
+test = ["pytest>=9"]
+
+[project.scripts]
+acxelin-qverify = "acxelin_verify.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+acxelin_verify = ["console.html"]
