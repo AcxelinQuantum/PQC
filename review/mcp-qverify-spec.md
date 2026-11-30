@@ -8,6 +8,10 @@ QVerify helps security and infrastructure teams verify that their TLS endpoints 
 
 QVerify lives in `products/verify/` as `acxelin-qverify` (Python module `acxelin_verify`), with the `acxelin-qverify` command and `qverify-vX.Y.Z` release tags. It depends on core and shares no runtime imports with QReadiness, QGuard, or QVPN. QGuard can serve as an external integration target. QVerify owns its CLI, console, policy, reports, and MCP tools. Its console uses core's existing loopback access contract, including the explicit container exception, single-use launch tickets in URL fragments, sessionStorage tokens, Host and Origin checks, and lockout after ten wrong attempts in a minute. Credentials stay out of URLs and logs.
 
+Ship QVerify as an independently installable product. Stage 2 includes the Python package and wheel, CLI help and exit behavior, operator configuration, a console for selecting endpoints and policies and reviewing evidence, and a versioned JSON report with a human-readable view. Add its own README, manual, CHANGELOG, and proprietary licence notice. Exercise install, startup, configuration, and a Verify run through the CLI and console on Windows before claiming product readiness. Prepare QVerify's release packaging and verification documentation for the owner's later release decision.
+
+Each product remains usable directly from its CLI or console. QReadiness and QVerify each register their own MCP tools over the same services the direct interfaces use. MCP is an optional interface to those services and adds no runtime dependency between the products.
+
 ## Verify mode
 
 Verify evaluates an operator-selected policy against a single configured endpoint or local credential bundle. Endpoint checks use ordinary TLS 1.3 handshakes, with a fresh session for each offer and no application request. The server may log connections, so use a bounded connection budget and an operator-approved inventory even in production. If mTLS is required, use a dedicated credential selected by alias and bound to the intended endpoint. Report the observed address, time, server name, and policy revision.
@@ -107,3 +111,26 @@ Challenge MCP exposes evidence retrieval only. The suite has no model-callable a
 | 4. Customer-hosted MCP | Test the actual HTTPS boundary with missing, expired, wrong-audience, and wrong-scope credentials or console tokens. Test origin and host restrictions, user isolation, rate limits, and revocation behavior. Use an operator-owned temporary tunnel to demonstrate scoped read tools through custom connectors in Claude and ChatGPT. Record outcomes and any client gaps. Document directory listing prerequisites without submitting. |
 
 Each stage uses the `mcp-qverify` branch and a draft PR for owner review. Run Ruff and all suites, with each product in its own process. Record passed, failed and skipped counts, skip reasons, and any unexecuted acceptance proof. Update the affected product README, manual and CHANGELOG when behavior ships in the stage. Pause after every stage for approval. Custom TLS client work and Acxelin-hosted subscriptions remain outside this delivery.
+
+## Stage 0 evidence
+
+Reviewed core's TLS context and the QReadiness console source and checked the proposed SDK release and licences against upstream sources. This stage adds only the spec. Product documentation updates and real MCP client, endpoint, and connector demonstrations are acceptance work for later stages.
+
+### Ruff
+
+`python -m ruff check .` passed with Ruff 0.14.0 in the workspace virtual environment.
+
+### Test suites
+
+Executed each suite in a separate pytest process on Windows.
+
+| Suite | Passed | Failed | Skipped | Notes |
+| --- | ---: | ---: | ---: | --- |
+| core | 200 | 0 | 24 | Full retry with UTF-8 mode and a workspace temp path. Skips covered Windows symlink permissions, POSIX mode checks, unconfigured SoftHSM, missing OpenSSL 3.5 CLI for external signer fixtures, and unconfigured live AWS KMS and HSM. |
+| QGuard | 299 | 0 | 36 | Skips covered missing Playwright Chromium, certbot, nginx, Mosquitto, PostgreSQL and Redis, unconfigured SoftHSM, installer and interoperability opt-ins, and Linux socket behavior. |
+| QReadiness | 763 | 4 | 49 | Three tests lacked Windows symlink privileges. Git for Windows Bash exited with status 3221225794 in the Action argument test. Skips covered missing Playwright Chromium, POSIX signals, installer opt-in, and an unavailable TLS 1.2 fixture cipher. |
+| QVPN | 291 | 2 | 36 | Startup registration received access denied and the tray icon test timed out. Skips covered missing Playwright Chromium and Go 1.24+, Windows/POSIX differences, absent nft/root/Linux networking tools, and installer or live WireGuard opt-ins. |
+| tools | 49 | 1 | 17 | Archived QReadiness failed to print under cp1252. All 12 upgrade and rollback tests passed on an isolated retry with `PYTHONUTF8=1`. Skips covered installer opt-in, POSIX installers on Windows, and missing `systemd-analyze`. |
+| website | 2 | 0 | 14 | Playwright Chromium executable missing. |
+
+The initial core run reported 173 passes, one failure, and 18 skips before Windows exception `0xc0000008` interrupted the socket accept thread. The launch ticket test also failed against the percent-encoded default sandbox temp path in a targeted check. The full retry reported no failures. These runs establish a baseline for the existing repository only.
