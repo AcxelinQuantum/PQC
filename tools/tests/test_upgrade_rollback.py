@@ -76,8 +76,8 @@ def test_an_old_crl_is_still_enforced_by_this_release(old_core, tmp_path):
 
 
 def code(paths, source, *args, cwd=None):
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(p) for p in paths))
-    r = subprocess.run([sys.executable, "-c", source, *map(str, args)], capture_output=True, text=True, env=env, cwd=cwd)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(p) for p in paths), PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, "-c", source, *map(str, args)], capture_output=True, encoding="utf-8", env=env, cwd=cwd)
     return r.returncode, r.stdout, r.stderr
 
 
