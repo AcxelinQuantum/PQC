@@ -60,6 +60,9 @@ def package(product, out):
             shutil.copytree(src / name, out / name, dirs_exist_ok=True)
         elif (src / name).exists():
             shutil.copy2(src / name, out / name)
+    if product in {"readiness", "verify"}:
+        (out / "docs").mkdir(exist_ok=True)
+        shutil.copy2(ROOT / "documents/customer-hosted-mcp.md", out / "docs/customer-hosted-mcp.md")
     return out
 
 

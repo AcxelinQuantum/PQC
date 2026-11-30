@@ -43,6 +43,9 @@ The service runs over local stdio under your account, using the console's worksp
 browser sessions. Tool calls share a rate budget for that workspace. Audit events are appended to
 `mcp-audit.jsonl` in the workspace. The audit records tool names and outcomes without copying inputs or results.
 
+For remote read access to saved evidence, see the [customer-hosted guide](../../../documents/customer-hosted-mcp.md)
+in this checkout or `docs/customer-hosted-mcp.md` in the release folder.
+
 ## 2. Before you start
 
 - **Python 3.11 to 3.14**, on Linux, macOS or Windows. Nothing else is needed for scanning code, configuration, keys, binaries and dependency files.

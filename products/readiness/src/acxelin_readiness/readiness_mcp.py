@@ -181,9 +181,19 @@ class Tools:
         return self.page(chunks, ("cbom", project_id, snapshot_id, sha), size, cursor, sha256=sha, version=bom["specVersion"])
 
 
-def run(home, inventory):
+def tool_specs(names):
     from mcp.types import ToolAnnotations
 
+    specs = {}
+    for name in names:
+        required, fields, description = FIELDS[name]
+        specs[name] = {"description": description, "input_schema": schema(required, fields),
+                       "annotations": ToolAnnotations(read_only_hint=name not in {"scan", "grade"}, destructive_hint=False,
+                                                      idempotent_hint=name not in {"scan", "grade"}, open_world_hint=name == "grade")}
+    return specs
+
+
+def run(home, inventory):
     allowed = {}
     for entry in inventory:
         alias, sep, target = entry.partition("=")
@@ -193,9 +203,13 @@ def run(home, inventory):
             raise ValueError("Endpoint port must be between 1 and 65535.")
         endpoints.endpoint(target)
         allowed[alias] = target
-    specs = {}
-    for name, (required, fields, description) in FIELDS.items():
-        specs[name] = {"description": description, "input_schema": schema(required, fields),
-                       "annotations": ToolAnnotations(read_only_hint=name not in {"scan", "grade"}, destructive_hint=False,
-                                                      idempotent_hint=name not in {"scan", "grade"}, open_world_hint=name == "grade")}
-    run_stdio(stdio_server("QReadiness", specs, Tools(home, allowed).call))
+    run_stdio(stdio_server("QReadiness", tool_specs(FIELDS), Tools(home, allowed).call))
+
+
+def remote(config):
+    from acxelin_core import mcp_remote
+
+    settings = mcp_remote.load(config)
+    readers = {home: Tools(home) for home in settings.workspaces.values()}
+    specs = tool_specs(name for name in FIELDS if name not in {"scan", "grade"})
+    mcp_remote.serve(settings, "QReadiness", specs, lambda home, tool, args: readers[home].call(tool, args))

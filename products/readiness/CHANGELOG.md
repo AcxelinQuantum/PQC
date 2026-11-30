@@ -4,6 +4,7 @@
 
 - Added optional local MCP access to registered repositories, saved findings, compliance, changes and CBOM,
   plus grading of operator configured TLS endpoints. MCP shares the console workspace and count logic.
+- Added customer-hosted HTTPS MCP access to saved evidence with OAuth and per-subject workspaces.
 
 ## 1.5.0
 

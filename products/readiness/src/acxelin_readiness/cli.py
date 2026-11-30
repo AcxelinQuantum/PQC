@@ -159,6 +159,8 @@ def main(argv=None):
     mcp = sub.add_parser("mcp", help="serve the local QReadiness workspace over MCP stdio")
     mcp.add_argument("--home", metavar="DIR", help="use the same workspace directory as the console")
     mcp.add_argument("--endpoint", action="append", default=[], metavar="ID=TLS_HOST[:PORT]", help="allow grade for one TLS endpoint")
+    mcp_https = sub.add_parser("mcp-https", help="serve saved QReadiness evidence through local HTTPS and external OAuth")
+    mcp_https.add_argument("--remote-config", type=Path, required=True)
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -179,10 +181,12 @@ def main(argv=None):
         return doctor()
     if a.cmd == "console":
         return console(a)
-    if a.cmd == "mcp":
+    if a.cmd in {"mcp", "mcp-https"}:
         from . import readiness_mcp
 
         try:
+            if a.cmd == "mcp-https":
+                return readiness_mcp.remote(a.remote_config)
             return readiness_mcp.run(Path(a.home).expanduser() if a.home else Path.home() / ".acxelin-readiness", a.endpoint)
         except ModuleNotFoundError as error:
             if error.name == "mcp":
@@ -190,6 +194,8 @@ def main(argv=None):
             raise
         except ValueError as error:
             sys.exit(str(error))
+        except OSError:
+            sys.exit("QReadiness could not load the MCP configuration or open the interface.")
 
     link = a.path and (a.path.startswith(("https://github.com/", "http://github.com/")) or a.path.startswith("github.com/") and not Path(a.path).exists())
     cfg = settings(a.config, None if link or a.path is None and (a.tls or a.ssh or a.pcap or a.aws) else Path(a.path or "."))  # a downloaded repository's settings are not trusted

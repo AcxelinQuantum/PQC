@@ -87,3 +87,9 @@ manual and user installers. The installers keep the inventory and reports when u
 For a container, build from the repository root with `docker build -f products/verify/deploy/Dockerfile -t acxelin-qverify .`.
 The image runs as UID 10001 and keeps its inventory and reports in `/data`. For the console, use `console --container`
 and publish the port on `127.0.0.1`.
+
+## Customer-hosted HTTPS
+
+The optional `mcp-https` command serves saved reports using the customer's OAuth system. See the
+[customer-hosted guide](../../../documents/customer-hosted-mcp.md) in this checkout or
+`docs/customer-hosted-mcp.md` in the release folder.

@@ -34,6 +34,16 @@ def mcp(service):
     return 0
 
 
+def remote(config):
+    from acxelin_core import mcp_remote
+
+    settings = mcp_remote.load(config)
+    readers = {home: Service({}, {}, home).gated() for home in settings.workspaces.values()}
+    specs = tool_specs(("verify_result", "challenge_cases", "challenge_result"))
+    mcp_remote.serve(settings, "QVerify", specs, lambda home, tool, args: readers[home](tool, args))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="acxelin-qverify", description="Verify TLS endpoints and credentials against a policy.")
     parser.add_argument("--home", type=Path, default=Path.home() / ".acxelin-qverify")
@@ -47,6 +57,8 @@ def main(argv=None):
             action.add_argument("--policy", default="observe")
         action.add_argument("--json", action="store_true")
     commands.add_parser("mcp")
+    remote_parser = commands.add_parser("mcp-https")
+    remote_parser.add_argument("--remote-config", type=Path, required=True)
     commands.add_parser("doctor")
     for command in ("challenge-preview", "challenge-import"):
         action = commands.add_parser(command)
@@ -68,6 +80,8 @@ def main(argv=None):
         print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
         return int(bool(problem))
     try:
+        if args.command == "mcp-https":
+            return remote(args.remote_config)
         if args.command in {"challenge-preview", "challenge-import", "challenge-result"}:
             scope = args.scope or args.home / "challenge-scope.json"
             if args.command == "challenge-preview":
@@ -96,7 +110,7 @@ def main(argv=None):
             body["policy_id"] = args.policy
         report = service.gated()(tool, body)
     except ModuleNotFoundError as error:
-        if args.command != "mcp" or error.name != "mcp":
+        if args.command not in {"mcp", "mcp-https"} or error.name != "mcp":
             raise
         print("Install acxelin-qverify[mcp] to use MCP.", file=sys.stderr)
         return 1

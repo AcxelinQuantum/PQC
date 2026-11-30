@@ -4,6 +4,7 @@
 
 - Added optional MCP stdio setup, shared tool rate limits and auditing, bounded result pages, and labelled external text.
 - Exposed the peer TLS handshake signature name and certificate rejection code through the OpenSSL binding.
+- Added an HTTPS MCP resource server that checks externally issued OAuth tokens and isolates workspace access by subject.
 
 ## 1.4.0
 
