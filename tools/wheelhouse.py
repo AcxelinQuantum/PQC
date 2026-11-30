@@ -38,13 +38,15 @@ def build(product, out, extras=""):
             target = ("--only-binary=:all:", "--platform", plat, "--python-version", py, "--implementation", "cp")
             if pins:
                 pip("download", "--quiet", "--no-deps", *target, "--dest", str(out), *pins)
+            if product == "verify" and plat == "win_amd64" and "mcp" in extras:
+                pip("download", "--quiet", "--no-deps", *target, "--dest", str(out), "pywin32==312")
             with tempfile.TemporaryDirectory() as t:  # the whole product must resolve from the folder alone, for each one
                 pip("install", "--quiet", "--dry-run", "--ignore-installed", "--no-index", "--find-links", str(out), *target,
                     "--target", t, f"{name(product)}{extras}")
     return out
 
 
-EXTRAS = {"vpn": "[vpn]", "readiness": "[crawler,aws]"}
+EXTRAS = {"vpn": "[vpn]", "readiness": "[crawler,aws]", "verify": "[mcp]"}
 CUSTOMER = ["install.sh", "install.ps1", "README.md", "LICENSE", "CHANGELOG.md", "docs", "config", "deploy/systemd"]
 
 
