@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added optional local MCP access to registered repositories, saved findings, compliance, changes and CBOM,
+  plus grading of operator configured TLS endpoints. MCP shares the console workspace and count logic.
+
 ## 1.5.0
 
 - Fixed: an open finding with long source paths or example code no longer pushes the findings table past its area on a laptop screen. Paths break after a slash and example code wraps, so **Assign an owner** stays in view.

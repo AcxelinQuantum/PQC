@@ -29,6 +29,7 @@ For a virtual environment of your own: `pip install ./core ./products/readiness`
 | Include live endpoints | `acxelin-qreadiness scan PATH --tls api.example.com:443 --ssh bastion.example.com` |
 | Grade endpoints A to F | `acxelin-qreadiness grade hosts.txt --html grades.html` (live probes are paced: `--rate N`, `--workers N`, `--aggressive`; exits 3 when a host cannot be reached) |
 | Track findings, owners and endpoint history in a browser | `acxelin-qreadiness console` |
+| Use the same local workspace from an MCP client | `acxelin-qreadiness mcp` with the optional MCP extra |
 | Evidence for an audit | `acxelin-qreadiness report --certs certs/ --targets hosts.txt --cbom readiness-out` |
 | Check against standards | `acxelin-qreadiness scan PATH --policy nist-ir-8547 --policy cnsa-2.0 --fail-on-policy` |
 | Fail CI only on new cryptography | `acxelin-qreadiness scan . --baseline cbom.json --fail-on high` |
@@ -36,6 +37,8 @@ For a virtual environment of your own: `pip install ./core ./products/readiness`
 | See what this machine can scan | `acxelin-qreadiness doctor` |
 
 Outputs land in `readiness-out/`: `cbom.json`, `readiness.sarif`, `findings.json` (every detection and its verdict), `relationships.json` (call relationships) and `report.html`. The report has a button that downloads the migration plan as `migration.csv`. The terminal and the console count the same scan the same way; `scan --verbose` also shows how the scan decided.
+
+See [Local MCP](docs/manual.md#local-mcp) for installation, client setup, and workspace limits.
 
 To mark a line that uses cryptography for something other than security (a cache key, a checksum), add `acxelin:ignore` with the reason in a comment on that line or the line above.
 
