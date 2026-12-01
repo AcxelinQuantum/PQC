@@ -25,7 +25,7 @@ def parses(argv):
 
 
 def test_the_units_the_plan_names_are_all_there():
-    assert {u.name for u in UNITS} == {"acxelin-vpn-ipsec.service", "acxelin-vpn-wireguard.service", "strongswan-pqc.service",
+    assert {u.name for u in UNITS} == {"acxelin-vpn-ipsec.service", "acxelin-vpn-openvpn.service", "strongswan-pqc.service",
                                        "acxelin-vpn-enroll.service", "acxelin-vpn-ca-maintain.service", "acxelin-vpn-ca-maintain.timer"}
 
 
@@ -75,6 +75,6 @@ def test_doctor_reports_the_machine_as_json_for_the_package_check(capsys):
 
 def test_the_gateway_unit_makes_the_state_folder_the_example_settings_write_to():
     import tomllib
-    state = Path(tomllib.loads((ROOT / "config/gateway.toml").read_text())["wireguard"]["state"])
-    folder = unit(ROOT / "deploy/systemd/acxelin-vpn-wireguard.service")["Service"]["StateDirectory"]
+    state = Path(tomllib.loads((ROOT / "config/gateway.toml").read_text())["openvpn"]["state"])
+    folder = unit(ROOT / "deploy/systemd/acxelin-vpn-openvpn.service")["Service"]["StateDirectory"]
     assert state.parent == Path("/var/lib") / folder

@@ -97,16 +97,6 @@ def test_a_packaged_app_is_started_as_it_is_and_only_its_own_program_and_openssl
     assert seen == ([] if os.name == "nt" else [[sys.executable]]) + [[sys.executable, "/opt/acxelin-vpn/openssl"]]
 
 
-@posix
-def test_installing_the_boot_service_refuses_user_writable_code_and_writes_and_runs_nothing(user_writable, tmp_path):
-    unit = tmp_path / "etc" / "acxelin-vpn.service"
-    calls = []
-    with mock.patch.object(platforms, "service", return_value=(unit, "[Unit]\n", [["systemctl", "enable"]], [])):
-        with pytest.raises(ValueError, match="ordinary user.*install"):
-            platforms.install([sys.executable, "-m", "acxelin_vpn", "connect", "gw:7443"], runner=calls.append)
-    assert calls == [] and not unit.exists()
-
-
 def test_the_interpreter_the_service_will_run_is_checked_even_when_it_is_not_this_one():
     flag = lambda paths, **k: next((f"{p} is writable" for p in paths if "unsafe" in str(p)), None)
     with mock.patch.object(platforms, "protected_location", flag), mock.patch.object(sys, "frozen", False, create=True), \
@@ -167,24 +157,8 @@ def test_the_windows_boot_script_lives_in_program_files_not_in_program_data(monk
     assert str(path).startswith(r"C:\Program Files") and "ProgramData" not in str(path)
 
 
-def test_the_interpreter_of_the_boot_service_is_isolated_and_a_packaged_app_is_left_alone():
+def test_the_elevated_interpreter_is_isolated_and_a_packaged_app_is_left_alone():
     with mock.patch.object(sys, "frozen", False, create=True):
-        assert platforms.isolated(["/usr/bin/python3", "-m", "acxelin_vpn", "connect"]) == ["/usr/bin/python3", "-I", "-m", "acxelin_vpn", "connect"]
+        assert platforms.isolated(["/usr/bin/python3", "-m", "acxelin_vpn", "app"]) == ["/usr/bin/python3", "-I", "-m", "acxelin_vpn", "app"]
     with mock.patch.object(sys, "frozen", True, create=True):
-        assert platforms.isolated(["/opt/acxelin-vpn/acxelin-vpn", "connect"]) == ["/opt/acxelin-vpn/acxelin-vpn", "connect"]
-
-
-def test_the_install_command_hands_the_boot_service_an_isolated_interpreter(tmp_path):
-    import contextlib
-    import io
-
-    from acxelin_vpn import cli
-    device = tmp_path / "device"
-    device.mkdir()
-    (device / "key.pem").write_text("not encrypted\n")
-    out = io.StringIO()
-    with mock.patch("acxelin_vpn.platforms.install", return_value=tmp_path / "unit") as install, mock.patch("acxelin_vpn.wireguard.Client"), \
-            mock.patch.object(sys, "frozen", False, create=True), contextlib.redirect_stdout(out), pytest.raises(SystemExit):
-        cli.main(["install", "gw.example:7443", "--cert-dir", str(device)])
-    argv = install.call_args.args[0]
-    assert argv[:3] == [sys.executable, "-I", "-m"]
+        assert platforms.isolated(["/opt/acxelin-vpn/acxelin-vpn", "app"]) == ["/opt/acxelin-vpn/acxelin-vpn", "app"]

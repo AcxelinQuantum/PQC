@@ -1,5 +1,5 @@
-"""The Acxelin QVPN window in a real browser, against a real CA, enrollment service and WireGuard gateway on this machine (with
-a stand-in for `wg`): one-time addresses, opening an invitation, enrolling, connecting and disconnecting, axe in light and dark
+"""The Acxelin QVPN window in a real browser, against a real CA and enrollment service on this machine (with a stand-in for
+the OpenVPN client): one-time addresses, opening an invitation, enrolling, connecting and disconnecting, axe in light and dark
 at desktop and phone width, and the guided tour. Moved from the suite's Playwright specs with their assertions."""
 import re
 import threading
@@ -9,29 +9,31 @@ import pytest
 from acxelin_core import tls
 from acxelin_core.pki import CA, est
 
-from acxelin_vpn import app, join
-from acxelin_vpn.wireguard import Gateway, GatewayConfig
+from acxelin_vpn import app, join, openvpn
 
 sync = pytest.importorskip("playwright.sync_api")
 expect = sync.expect
 AXE = Path(__file__).resolve().parents[4] / "tools/browser/node_modules/axe-core/axe.min.js"
 
 
-class FakeWG:
-    def __init__(self):
-        self.peers_ = {}
+class FakeOpenVPN:
+    """What the OpenVPN client reports once its tunnel is up, without OpenVPN."""
 
-    def set_private_key(self, key, listen_port=None):
+    def __init__(self, gateway_name, endpoint, folder, apply=True, key_passphrase=None):
+        self.stop, self.endpoint, self.gateway_name = threading.Event(), endpoint, gateway_name
+        self.state, self.error = "protected", None
+
+    def run(self):
         pass
 
-    def set_peer(self, public, psk, allowed_ips, endpoint=None, keepalive=None):
-        self.peers_[public] = allowed_ips
+    def close(self):
+        self.state = "disconnected"
 
-    def remove_peer(self, public):
-        self.peers_.pop(public)
-
-    def peers(self):
-        return {k: {"latest_handshake": 0, "rx_bytes": 0, "tx_bytes": 0} for k in self.peers_}
+    def status(self):
+        return {"state": self.state, "gateway": self.endpoint, "device": "bob", "error": self.error, "full_tunnel": False,
+                "routes": ["192.168.10.0/24"], "address": "10.99.0.2/24", "connected_since": 1,
+                "key_agreement": {"transport": "openvpn", "tls_group": "ML-KEM-1024", "gateway_certificate": "ML-DSA-87",
+                                  "gateway": self.gateway_name, "post_quantum": True, "cnsa2": True}}
 
 
 @pytest.fixture(scope="module")
@@ -55,25 +57,21 @@ def window(tmp_path):
 
 
 @pytest.fixture
-def invitation(tmp_path):
+def invitation(tmp_path, monkeypatch):
     try:
         tls.lib()
     except tls.OpenSSLUnavailable as e:
-        pytest.skip(f"the gateway behind the window needs OpenSSL 3.5: {e}")
+        pytest.skip(f"the enrollment service behind the window needs OpenSSL 3.5: {e}")
+    monkeypatch.setattr(openvpn, "Client", FakeOpenVPN)
     d = tmp_path / "gw"
     ca = CA.init(d / "pki", "VPN Root")
     ca.issue("localhost", "server", out=d / "gw")
     ca.crl()
-    cfg = GatewayConfig(name="localhost", endpoint="203.0.113.1:51820", keyring_listen="127.0.0.1:0", pool="10.99.0.0/24",
-                        cert=str(d / "gw/chain.pem"), key=str(d / "gw/key.pem"), ca=str(d / "pki/ca.crt"), crl=str(d / "pki/crl.pem"),
-                        private_key=str(d / "gw.key"), state=str(d / "state.json"), routes=["192.168.10.0/24"], manage_interface=False).validate()
-    gw = Gateway(cfg, FakeWG()).start()
     srv = est.serve(d / "pki", "127.0.0.1:0", d / "gw/chain.pem", d / "gw/key.pem")
     srv.start()
     path = tmp_path / "laptop.acxinvite"
-    path.write_bytes(join.make(ca, "bob", f"https://localhost:{srv.port}", f"127.0.0.1:{gw.server.port}", server_name="localhost", hours=1)[0])
+    path.write_bytes(join.make(ca, "bob", f"https://localhost:{srv.port}", "vpn.acme.example:1194", hours=1)[0])
     yield path
-    gw.shutdown()
     srv.stop(1)
 
 
@@ -170,29 +168,23 @@ def test_open_an_invitation_enroll_connect_disconnect(browser, window, invitatio
             expect(page.locator("#error")).to_contain_text("does not unlock")
             page.fill("#pass", "device pass")
             page.click("#connect")
-        expect(page.locator("#word")).to_have_text("Keys agreed, not protected", timeout=30000)
-        expect(page).to_have_title(re.compile("Keys agreed, not protected"))
+        expect(page.locator("#word")).to_have_text("Protected", timeout=30000)
+        expect(page).to_have_title(re.compile("Protected"))
         page.reload()
-        expect(page.locator("#word")).to_have_text("Keys agreed, not protected")
+        expect(page.locator("#word")).to_have_text("Protected")
         expect(page.locator("#facts")).to_contain_text("10.99.0.")
+        expect(page.locator("#pq")).to_contain_text("CNSA 2.0")
         page.click("#more summary")
-        expect(page.locator("#details")).to_contain_text("Post-quantum")
-        expect(page.locator("#details")).to_contain_text("Key renewed")
-        expect(page.locator("#warn")).to_be_hidden()
+        expect(page.locator("#details")).to_contain_text("OpenVPN, TLS 1.3")
+        expect(page.locator("#details")).to_contain_text("ML-KEM-1024")
         if scheme == "light":
-            w.client.agreed_at -= 3600
-            page.reload()
-            expect(page.locator("#warn")).to_contain_text("has not been renewed for 60 min")
-            assert axe(page) == []
-            w.client.agreed_at += 3600
-            page.reload()
-            expect(page.locator("#warn")).to_be_hidden()
+            w.client.state = "not_protected"
             w.client.error = "this computer's certificate has been revoked: ask your administrator for a new invitation"
             page.reload()
             expect(page.locator("#line")).to_contain_text("access was revoked")
             expect(page.locator("#line")).not_to_contain_text("Trying again")
             assert axe(page) == []
-            w.client.error = None
+            w.client.state, w.client.error = "protected", None
         assert axe(page) == []
         page.click("#disconnect")
         expect(page.locator("#word")).to_have_text("Disconnected")

@@ -1,4 +1,4 @@
-"""OpenVPN remote access, QVPN 2.0's default; WireGuard keeps working through 2.x, deprecated.
+"""OpenVPN remote access, the only remote access QVPN 2.0 has (site-to-site stays IPsec).
 
 OpenVPN proves each computer and the gateway with their ML-DSA certificates from the VPN's CA inside TLS 1.3, and takes the
 data-channel keys from that session (tls-ekm), so there is no pre-shared key to rotate. CNSA 2.0 comes first: ML-KEM-1024,
@@ -550,7 +550,7 @@ REFUSED = {"revoked": "this computer's certificate has been revoked: ask your ad
 
 class Client:
     """This computer's OpenVPN tunnel for the VPN window and tray: runs OpenVPN, follows its log, restarts it when it stops, and
-    reports the same states as the WireGuard client (connecting, protected, not_protected, disconnected). A refusal from the
+    reports connecting, protected, not_protected or disconnected. A refusal from the
     gateway (revoked, not allowed) stops it until the person acts."""
 
     def __init__(self, gateway_name, endpoint, folder, apply=True, key_passphrase=None, on_status=None, status_file=None, kill_switch=None):
@@ -560,17 +560,15 @@ class Client:
         self.apply, self.passphrase, self.on_status, self.status_file = apply, key_passphrase, on_status, status_file
         if apply and kill_switch is None:
             from . import platforms
-            if platforms.system() == "Windows":  # OpenVPN on Windows has no kill switch of its own, unlike WireGuard for Windows
-                kill_switch = platforms.WindowsKillSwitch(platforms.folder())
-            else:
-                _, kill_switch = platforms.this_machine("qvpn")
+            kill_switch = platforms.kill_switch()
         self.kill_switch = kill_switch
         self.stop, self.process, self.lock = threading.Event(), None, threading.Lock()
         self.management = self.password = None
-        self.blocking = False
+        self.blocking, self.pinned, self.ks_changed = False, None, None
         self.state, self.error, self.refused, self.since = "connecting", None, False, None
         self.address = self.device = None
         self.routes, self.full_tunnel, self.details, self.reported = [], False, {}, None
+        self.renewed_at = 0.0
 
     def command(self, profile, askpass=None, management=None):
         command = [find_openvpn() or "openvpn", "--config", str(profile), "--auth-nocache"]
@@ -625,12 +623,7 @@ class Client:
                                 "post_quantum": "MLKEM" in kex.upper().replace("-", ""),
                                 "cnsa2": (cert, kex) == ("ML-DSA-87", "ML-KEM-1024")}
             elif m := PUSHED.search(line):
-                options = [o.strip().split(" ") for o in m["options"].split(",")]
-                for o in options:
-                    if o[0] == "ifconfig" and len(o) == 3:
-                        self.address = str(ipaddress.ip_interface(f"{o[1]}/{o[2]}"))
-                self.routes = [str(ipaddress.ip_network(f"{o[1]}/{o[2]}")) for o in options if o[0] == "route" and len(o) >= 3]
-                self.full_tunnel = any(o[0] == "redirect-gateway" for o in options)
+                self.pushed([o.strip().split(" ") for o in m["options"].split(",")])
             elif m := DEVICE.search(line):
                 self.device = m["dev"]
             elif "Initialization Sequence Completed" in line:
@@ -646,13 +639,51 @@ class Client:
         if self.state == "protected" and self.kill_switch:
             device = self.adapter() if self.full_tunnel else None
             if self.full_tunnel and device:
-                pinned = tuple(sorted({a[4][0] for a in socket.getaddrinfo(self.host, self.port)}))
-                self.kill_switch.on(device, (pinned, self.port), (pinned, self.port))
-                self.blocking = True
+                if self.pinned is None:  # resolved once, before the kill switch can block name lookups
+                    self.pinned = tuple(sorted({a[4][0] for a in socket.getaddrinfo(self.host, self.port)}))
+                self.kill_switch.on(device, (self.pinned, self.port))
+                self.switched(True)
             elif not self.full_tunnel and self.blocking:  # the gateway moved this computer to a split tunnel
                 self.kill_switch.off()
-                self.blocking = False
+                self.switched(False)
         self.report()
+
+    def switched(self, on):
+        """Record a kill-switch change (not every log line) in this computer's audit log, next to the kill switch's state."""
+        if self.blocking != on:
+            try:
+                self.ks_changed = audit.record(self.kill_switch.folder, f"kill switch {'on' if on else 'off'}", device=self.name)
+            except (OSError, AttributeError, TypeError) as e:
+                log.debug("kill switch change not recorded: %s", e)
+        self.blocking = on
+
+    def pushed(self, options):
+        """What the gateway pushed, as this computer reports it: an address or route that is not one is ignored, never trusted."""
+        def net(make, o):
+            try:
+                return str(make(f"{o[1]}/{o[2]}"))
+            except ValueError:
+                return None
+        for o in options:
+            if o[0] == "ifconfig" and len(o) == 3:
+                self.address = net(ipaddress.ip_interface, o) or self.address
+        self.routes = [r for r in (net(ipaddress.ip_network, o) for o in options if o[0] == "route" and len(o) >= 3) if r]
+        self.full_tunnel = any(o[0] == "redirect-gateway" for o in options)
+
+    def renew(self):
+        """Renew this computer's certificate within 30 days of its end, checked at most twice a day, so a laptop keeps working past a year."""
+        url = self.folder / "enroll.url"
+        if not url.exists() or time.time() - self.renewed_at < 43200:
+            return
+        self.renewed_at = time.time()
+        from acxelin_core import tls
+        from acxelin_core.http import explain
+        from acxelin_core.pki import est
+        try:
+            if est.renew(url.read_text().strip(), self.folder, within_days=30, passphrase=self.passphrase):
+                log.info("this computer's certificate was renewed")
+        except (CAError, tls.TLSError, OSError, ValueError) as e:
+            log.warning("certificate renewal failed (%s); trying again later", explain(e))
 
     def run(self):
         import os
@@ -660,7 +691,6 @@ class Client:
         backoff = 2
         with tempfile.TemporaryDirectory(prefix="qvpn-") as temp:
             profile, askpass = Path(temp) / "qvpn.ovpn", None
-            write(profile, client_profile(self.gateway_name, self.endpoint, self.folder).encode(), secret=True)
             if self.passphrase:
                 askpass = Path(temp) / "askpass"
                 write(askpass, self.passphrase if isinstance(self.passphrase, bytes) else self.passphrase.encode(), secret=True)
@@ -668,6 +698,8 @@ class Client:
             secret = Path(temp) / "management.pw"
             write(secret, (self.password + "\n").encode(), secret=True)
             while not self.stop.is_set() and not self.refused:
+                self.renew()
+                write(profile, client_profile(self.gateway_name, self.endpoint, self.folder).encode(), secret=True)
                 with socket.socket() as probe:
                     probe.bind(("127.0.0.1", 0))
                     self.management = probe.getsockname()[1]
@@ -703,7 +735,7 @@ class Client:
                     self.process.kill()
         if self.kill_switch and self.blocking:
             self.kill_switch.off()
-            self.blocking = False
+            self.switched(False)
         with self.lock:
             self.state, self.since = "disconnected", None
         self.report()
@@ -718,6 +750,8 @@ class Client:
                 s["connected_since"] = self.since
             if self.details:
                 s["key_agreement"] = dict(self.details)
+            if self.ks_changed:
+                s["kill_switch_changed"] = {k: self.ks_changed[k] for k in ("time", "action")}
             return s
 
     def report(self):

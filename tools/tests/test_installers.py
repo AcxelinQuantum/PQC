@@ -77,7 +77,7 @@ def test_the_vpn_release_folder_installs_offline_and_carries_its_units(tmp_path)
     from wheelhouse import package
     house = package("vpn", tmp_path / f"acxelin-qvpn-{version('vpn')}-wheelhouse")
     shipped = {p.relative_to(house).as_posix() for p in house.rglob("*") if p.is_file()}
-    units = {f"deploy/systemd/{u}" for u in ("acxelin-vpn-ipsec.service", "acxelin-vpn-wireguard.service", "strongswan-pqc.service",
+    units = {f"deploy/systemd/{u}" for u in ("acxelin-vpn-ipsec.service", "acxelin-vpn-openvpn.service", "strongswan-pqc.service",
                                               "acxelin-vpn-enroll.service", "acxelin-vpn-ca-maintain.service", "acxelin-vpn-ca-maintain.timer")}
     assert {"install.sh", "install.ps1", "README.md", "LICENSE", "CHANGELOG.md", "docs/manual.md", "config/site-hq.toml",
             "config/gateway.toml"} | units <= shipped

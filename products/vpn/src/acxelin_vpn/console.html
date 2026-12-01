@@ -163,8 +163,6 @@ async function peopleView() {
     left.push(h("section", {}, h("h2", {}, "Where is your VPN gateway?"),
       h("p", {class: "lede"}, "Invitations tell people's computers where to connect. You set this once."), gatewayForm()));
   } else {
-    if (!openvpn) left.push(h("section", {style: "margin-bottom:24px;padding:12px 16px;border-left:3px solid var(--exposed);background:var(--pane)"}, h("h2", {}, "Move to OpenVPN"),
-      h("p", {class: "lede"}, "Invitations still point to a WireGuard gateway (" + s.gateway + "). WireGuard keeps working, but it is being retired and can't meet CNSA 2.0. Set up an OpenVPN gateway with `acxelin-qvpn setup`, then give its name here; people you invite after that connect with OpenVPN."), gatewayForm()));
     left.push(h("form", {onsubmit: invite}, h("h2", {}, "Invite someone"),
       h("p", {class: "lede"}, "You download a file and send it to them. They open it in the Acxelin QVPN app and connect."),
       ...field("who", "Their name", who, "Shown here when they connect, and on their certificate."),

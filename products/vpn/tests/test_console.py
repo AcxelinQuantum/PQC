@@ -4,7 +4,6 @@ end) and Health. It runs on acxelin-core's console mechanism, so the API is only
 import http.client
 import json
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -139,43 +138,40 @@ def test_inviting_a_person_downloads_an_invitation_that_joins_and_is_audited(app
     unlocked(app)
     code, e = app("people/invite", {"name": "alice"})
     assert code == 400 and "enrollment service" in e["error"]
-    assert app("people/settings", {"enroll": "https://ca.example:9443", "gateway": "vpn.example:7443", "server_name": "vpn.example"})[0] == 200
+    assert app("people/settings", {"gateway_name": "vpn.example", "port": 7443, "enroll": "https://ca.example:9443"})[0] == 200
     code, data, headers = app("people/invite", {"name": "alice", "hours": 12}, raw=True)
     assert code == 200 and 'filename="alice.acxinvite"' in headers["Content-Disposition"]
     inv = join.parse(data)
-    assert (inv["name"], inv["gateway"], inv["enroll"], inv["server_name"]) == ("alice", "vpn.example:7443", "https://ca.example:9443", "vpn.example") and inv["token"]
+    assert (inv["name"], inv["gateway"], inv["enroll"], inv["gateway_name"]) == ("alice", "vpn.example:7443", "https://ca.example:9443", "vpn.example") and inv["token"]
     assert not list(home.rglob("*.acxinvite")), "the invitation holds a one-time token: it goes to the browser, never to disk"
     acts = app("people")[1]["activity"]
     assert acts[0]["action"] == "invite" and acts[0]["name"] == "alice" and inv["token"] not in json.dumps(acts)
     for bad in ({"name": ""}, {"name": "a/b"}, {"name": "alice", "hours": 0}, {"name": "alice", "hours": "x"}):
         assert app("people/invite", bad)[0] == 400, bad
-    assert app("people/settings", {"enroll": "http://ca.example", "gateway": "vpn.example:7443"})[0] == 400
+    assert app("people/settings", {"gateway_name": "vpn.example", "enroll": "http://ca.example"})[0] == 400
 
 
 @pytest.mark.skipif(bool(REASON), reason=REASON or "")
 def test_who_is_connected_since_when_and_revoking_someone_ends_their_session(app, home, tmp_path):
-    from test_wireguard import FakeWG
-    from acxelin_vpn.wireguard import Client, Gateway, GatewayConfig
+    from acxelin_vpn.openvpn import Gateway, GatewayConfig
     unlocked(app)
     ca = CA(home / "ca", PASS.encode())
     ca.issue("localhost", "server", out=tmp_path / "gw")
-    for who in ("alice", "bob"):
-        ca.issue(who, "client", out=tmp_path / who)
-        (tmp_path / who / "ca.crt").write_bytes((home / "ca" / "ca.crt").read_bytes())
+    serials = {who: int(ca.issue(who, "client", out=tmp_path / who)[1].serial, 16) for who in ("alice", "bob")}
     ca.crl()
-    cfg = GatewayConfig(name="localhost", endpoint="203.0.113.1:51820", keyring_listen="127.0.0.1:0", pool="10.99.0.0/24",
-                        cert=str(tmp_path / "gw" / "chain.pem"), key=str(tmp_path / "gw" / "key.pem"), ca=str(home / "ca" / "ca.crt"),
-                        crl=str(home / "ca" / "crl.pem"), private_key=str(tmp_path / "gw.key"), state=str(tmp_path / "state.json"),
-                        manage_interface=False).validate()
-    class LiveWG(FakeWG):  # a WireGuard whose peers completed a handshake just now
-        def peers(self):
-            return {k: {"latest_handshake": time.time(), "rx_bytes": 1, "tx_bytes": 1} for k in self.peers_}
-    gw = Gateway(cfg, LiveWG()).start()
+    cfg = GatewayConfig(name="localhost", endpoint="203.0.113.1:1194", pool="10.99.0.0/24", cert=str(tmp_path / "gw" / "chain.pem"),
+                        key=str(tmp_path / "gw" / "key.pem"), ca=str(home / "ca" / "ca.crt"), crl=str(home / "ca" / "crl.pem"),
+                        state=str(tmp_path / "state.json"), manage_interface=False).validate()
+    sent = []
+    gw = Gateway(cfg, send=sent.append)
+    gw.start_revocation()
     try:
         status = Status(gw.status)
         assert app("services/add", {"kind": "gateway", "name": "remote access", "url": status.url})[0] == 200
-        for who in ("alice", "bob"):
-            Client(f"127.0.0.1:{gw.server.port}", tmp_path / who, server_name="localhost", apply=False).agree()
+        for cid, who in enumerate(("alice", "bob")):  # as OpenVPN's management interface reports each connection
+            for line in (f">CLIENT:CONNECT,{cid},1", f">CLIENT:ENV,common_name={who}", f">CLIENT:ENV,tls_serial_0={serials[who]}",
+                         ">CLIENT:ENV,untrusted_ip=203.0.113.9", f">CLIENT:ENV,untrusted_port={50000 + cid}", ">CLIENT:ENV,END"):
+                gw.handle(line)
         people = {p["name"]: p for p in app("people")[1]["people"]}
         assert people["alice"]["connected"] and people["alice"]["since"] and people["alice"]["address"] == "10.99.0.2"
         assert people["alice"]["certificate"] == "valid" and people["bob"]["connected"]
@@ -189,8 +185,7 @@ def test_who_is_connected_since_when_and_revoking_someone_ends_their_session(app
         assert {"action": "revoke", "name": "alice", "certificates": 1} in acts, "the administrator's revoke"
         assert any(a["action"] == "revoked, removed" and a["name"] == "alice" and a["gateway"] == "remote access" for a in acts), "the gateway cutting her off"
         assert any(a["action"] == "connected" and a["name"] == "bob" for a in acts)
-        bob = next(p for p in d["people"] if p["name"] == "bob")
-        assert (bob["bytes_in"], bob["bytes_out"]) == (1, 1) and bob["key_age_s"] is not None and bob["handshake_age_s"] is not None
+        assert sent[-1] == "client-kill 0", "the gateway cut alice's connection"
         assert d["gateways"][0]["name"] == "remote access" and d["gateways"][0]["up_s"] is not None and not d["gateways"][0]["error"]
         assert app("people/revoke", {"name": "alice"})[0] == 400, "nobody valid by that name is left to revoke"
     finally:
@@ -204,13 +199,13 @@ def test_health_lists_each_check_with_what_to_do(app):
 
 
 def test_health_on_the_administrators_machine_gives_only_advice_that_applies(app, home, monkeypatch):
-    """V5: no WireGuard, desktop-app or pip advice on the machine the console runs on, and every problem says what to do."""
+    """V5: no OpenVPN, desktop-app or pip advice on the machine the console runs on, and every problem says what to do."""
     from acxelin_vpn import checks
     monkeypatch.setattr(checks.shutil, "which", lambda name: None)
     monkeypatch.setattr(checks, "_have", lambda module: False)
     rows = app("health")[1]["checks"]
     text = json.dumps(rows)
-    assert "pip install" not in text and "WireGuard" not in text and "desktop app" not in text and "IPsec" not in text, text
+    assert "pip install" not in text and "OpenVPN" not in text and "desktop app" not in text and "IPsec" not in text, text
     assert app("services/add", {"kind": "site", "name": "gone", "url": "http://127.0.0.1:1"})[0] == 200
     (home / "ca" / "crl.pem").unlink(missing_ok=True)
     rows = app("health")[1]["checks"]
@@ -223,7 +218,7 @@ def test_people_lists_pending_invitations_and_cancels_one(app, home):
     """V10: an invitation shows as pending until it is used, and the administrator can cancel it."""
     from acxelin_core.pki.est import create_token
     unlocked(app)
-    assert app("people/settings", {"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444"})[0] == 200
+    assert app("people/settings", {"gateway_name": "vpn.example", "enroll": "https://ca.example:9443"})[0] == 200
     code, data, _ = app("people/invite", {"name": "carol", "hours": 2}, raw=True)
     assert code == 200
     ca = CA(home / "ca", PASS.encode())
@@ -252,7 +247,7 @@ def test_an_enrollment_with_a_cancelled_invitation_is_refused(app, home, tmp_pat
     srv = est.serve(home / "ca", "127.0.0.1:0", tmp_path / "enroll" / "chain.pem", tmp_path / "enroll" / "key.pem", PASS.encode())
     srv.start()
     try:
-        assert app("people/settings", {"enroll": f"https://localhost:{srv.port}", "gateway": "vpn.example:7444"})[0] == 200
+        assert app("people/settings", {"gateway_name": "vpn.example", "enroll": f"https://localhost:{srv.port}"})[0] == 200
         data = app("people/invite", {"name": "carol"}, raw=True)[1]
         (tmp_path / "carol.acxinvite").write_bytes(data)
         assert app("people/cancel", {"id": app("people")[1]["pending"][0]["id"]})[0] == 200
@@ -325,13 +320,13 @@ def test_the_console_listens_on_loopback_and_the_page_carries_no_cookie(home):
 
 def test_the_gateways_name_is_all_an_administrator_types_and_invitations_use_openvpn(app):
     """The People tab asks one thing: the name people's computers reach the gateway by. Enrollment, port, certificate name and
-    OpenVPN follow from it, so a console invitation never points at the deprecated WireGuard gateway."""
+    OpenVPN follow from it."""
     unlocked(app)
     for bad in ({"gateway_name": "vpn example"}, {"gateway_name": "https://vpn.example"}, {"gateway_name": "vpn.example", "port": 0}):
         assert app("people/settings", bad)[0] == 400, bad
     assert app("people/settings", {"gateway_name": "vpn.example"})[0] == 200
     assert app("status")[1]["settings"] | {} == {"transport": "openvpn", "gateway_name": "vpn.example", "gateway": "vpn.example:1194",
-                                                 "enroll": "https://vpn.example:9443", "server_name": None}
+                                                 "enroll": "https://vpn.example:9443"}
     inv = join.parse(app("people/invite", {"name": "alice"}, raw=True)[1])
     assert (inv["transport"], inv["gateway"], inv["gateway_name"], inv["enroll"]) == ("openvpn", "vpn.example:1194", "vpn.example", "https://vpn.example:9443")
 
@@ -349,8 +344,14 @@ def test_a_gateway_made_by_setup_needs_nothing_typed(tmp_path):
     assert [g["name"] for g in a.people({})[1]["gateways"]] == ["vpn.acme.example"]
 
 
-def test_a_1x_wireguard_setup_keeps_inviting_over_wireguard_and_says_so(app):
+def test_1x_settings_pointing_at_a_wireguard_gateway_invite_nobody_until_the_openvpn_gateway_is_named(app, home):
+    """Settings saved by 1.x (enrollment and gateway only, a WireGuard gateway): QVPN 2.0 cannot connect there, so the console
+    asks for the OpenVPN gateway's name instead of writing an invitation nobody can use."""
     unlocked(app)
-    assert app("people/settings", {"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444"})[0] == 200
-    assert app("status")[1]["settings"]["transport"] == "wireguard"
-    assert "transport" not in join.parse(app("people/invite", {"name": "carol"}, raw=True)[1])
+    (home / "settings.json").write_text(json.dumps({"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444", "server_name": None}))
+    assert app("status")[1]["settings"] == {}
+    code, e = app("people/invite", {"name": "carol"})
+    assert code == 400 and "set the OpenVPN gateway's name" in e["error"]
+    assert app("people/settings", {"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444"})[0] == 400, "the 1.x form is refused"
+    assert app("people/settings", {"gateway_name": "vpn.example"})[0] == 200
+    assert join.parse(app("people/invite", {"name": "carol"}, raw=True)[1])["transport"] == "openvpn"

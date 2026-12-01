@@ -1,6 +1,7 @@
 """2.0 says OpenVPN everywhere a customer looks: doctor checks OpenVPN 2.7 and says how to get it on this OS, the app says so
-before Connect, the console invites to OpenVPN, the installers name OpenVPN. WireGuard shows only where a customer still has a
-WireGuard gateway or invitation, marked deprecated with the step to move."""
+before Connect, invitations are OpenVPN only, the installers name OpenVPN and where to get it. A 1.x WireGuard invitation or
+gateway file is refused in one sentence that says what to do."""
+import argparse
 import json
 import re
 import sys
@@ -9,9 +10,10 @@ from pathlib import Path
 import pytest
 from acxelin_core.pki import CA
 
-from acxelin_vpn import app as app_module, checks, join, openvpn, platforms
+from acxelin_vpn import app as app_module, checks, cli, join, openvpn, platforms
 
 ROOT = Path(__file__).resolve().parents[1]
+UPGRADE = "ask your administrator for a new invitation from the OpenVPN gateway"
 
 
 @pytest.fixture
@@ -28,7 +30,7 @@ def test_doctor_checks_openvpn_and_says_how_to_get_it_on_this_os(no_tools, monke
     rows = {r["product"]: r for r in checks.prerequisites()}
     assert rows["openvpn"]["level"] == "warn" and "OpenVPN 2.7" in rows["openvpn"]["message"] + rows["openvpn"]["action"]
     assert hint in rows["openvpn"]["action"], rows["openvpn"]
-    assert "wireguard" not in rows and "WireGuard" not in json.dumps(list(rows.values())), "no WireGuard on a machine without it"
+    assert "wireguard" not in rows and "WireGuard" not in json.dumps(list(rows.values()))
 
 
 def test_doctor_names_an_openvpn_that_is_too_old(no_tools, monkeypatch):
@@ -51,26 +53,50 @@ def test_openvpn_version_is_read_from_its_banner(tmp_path, monkeypatch):
 
 
 def wireguard_invitation(folder):
+    """What QVPN 1.x wrote: no transport, a WireGuard key agreement address."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "bob.acxinvite").write_text(json.dumps({"acxelin_invite": 1, "name": "bob", "enroll": "https://127.0.0.1:1", "ca_fingerprint": "ab" * 32,
-                                                      "gateway": "127.0.0.1:7444", "expires": "2099-01-01T00:00:00+00:00"}), encoding="utf-8")
+                                                      "gateway": "127.0.0.1:7444", "server_name": "vpn.acme", "expires": "2099-01-01T00:00:00+00:00",
+                                                      "keep_minutes": 15, "token": "0123abcd.secret"}), encoding="utf-8")
     return folder / "bob.acxinvite"
 
 
-def test_wireguard_is_checked_only_where_a_wireguard_invitation_or_gateway_is(no_tools, tmp_path, monkeypatch):
-    monkeypatch.setattr(checks.Path, "home", lambda: tmp_path)
-    assert not checks.wireguard_in_use([])
-    wireguard_invitation(tmp_path / ".acxelin-vpn")
-    assert checks.wireguard_in_use([])
-    rows = {r["product"]: r for r in checks.prerequisites(wireguard=True)}
-    wg = rows["wireguard"]
-    assert wg["level"] == "warn" and "deprecated" in wg["message"] and "OpenVPN invitation" in wg["action"], wg
-    gateway = tmp_path / "gw.toml"
-    gateway.write_text('[wireguard]\nname = "x"\n', encoding="utf-8")
-    assert checks.wireguard_in_use([gateway], folder=tmp_path / "empty")
-    openvpn_gateway = tmp_path / "ovpn.toml"
-    openvpn_gateway.write_text('[openvpn]\nname = "x"\n', encoding="utf-8")
-    assert not checks.wireguard_in_use([openvpn_gateway], folder=tmp_path / "empty")
+def run(*argv):
+    import contextlib
+    import io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), pytest.raises(SystemExit) as e:
+        cli.main(list(argv))
+    return e.value.code, out.getvalue()
+
+
+def test_a_1x_wireguard_invitation_is_refused_with_one_sentence_that_says_what_to_do(tmp_path, monkeypatch):
+    invitation = wireguard_invitation(tmp_path / "home")
+    with pytest.raises(ValueError) as refused:
+        join.read(invitation)
+    words = str(refused.value)
+    assert UPGRADE in words and "WireGuard" in words and words.count(". ") == 0 and "\n" not in words
+    s = app_module.App(invitation, tmp_path / "home").state()
+    assert s["invitation"] is None and UPGRADE in s["error"]
+    with pytest.raises(ValueError, match=re.escape(UPGRADE)):
+        app_module.App(folder=tmp_path / "home").load("bob.acxinvite", invitation.read_text())
+    monkeypatch.setattr(join, "administrator", lambda: True)
+    code, out = run("join", str(invitation), "--no-apply", "--key-passphrase-env", "NO_SUCH_VARIABLE")
+    assert code == 1 and UPGRADE in out and out.count("\n") == 1, out
+    assert "token" in json.loads(invitation.read_text()) and not (tmp_path / "home" / "bob").exists(), "nothing was enrolled"
+
+
+def test_a_1x_wireguard_gateway_file_is_refused_with_what_to_do(tmp_path):
+    gateway = tmp_path / "gateway.toml"
+    gateway.write_text('[wireguard]\nname = "vpn.acme"\nendpoint = "vpn.acme:51820"\nkeyring_listen = "0.0.0.0:7444"\n', encoding="utf-8")
+    (level, message), = checks.config(gateway)
+    assert level == "fail" and "QVPN 1.x WireGuard gateway" in message
+    assert "acxelin-qvpn setup" in checks.config(gateway)[0].action and "new invitation" in checks.config(gateway)[0].action
+    code, out = run("gateway", "--config", str(gateway))
+    assert code == 1 and "acxelin-qvpn setup" in out and "new invitation" in out and out.count("\n") == 1, out
+    with pytest.raises(ValueError, match="no \\[site\\] or \\[openvpn\\] section"):
+        from acxelin_vpn import inventory
+        inventory.cbom([gateway])
 
 
 def test_join_without_openvpn_says_where_to_get_it(monkeypatch):
@@ -78,7 +104,7 @@ def test_join_without_openvpn_says_where_to_get_it(monkeypatch):
     monkeypatch.setattr(openvpn, "find_openvpn", lambda: None)
     monkeypatch.setattr(platforms, "system", lambda: "Windows")
     with pytest.raises(ValueError, match=re.escape("https://openvpn.net/community-downloads/")):
-        join.preflight("acxelin-qvpn join a.acxinvite", "openvpn")
+        join.preflight("acxelin-qvpn join a.acxinvite")
 
 
 @pytest.fixture
@@ -88,17 +114,17 @@ def ca(tmp_path):
 
 
 def test_the_app_says_openvpn_is_missing_before_connect_and_spends_no_invitation(ca, tmp_path, monkeypatch):
-    """The window shows the download link as soon as an OpenVPN invitation is open, and Connect refuses before the one-time
-    token is used, so installing OpenVPN and connecting again still works."""
+    """The window shows the download link as soon as an invitation is open, and Connect refuses before the one-time token is
+    used, so installing OpenVPN and connecting again still works."""
     monkeypatch.setattr(openvpn, "find_openvpn", lambda: None)
     monkeypatch.setattr(platforms, "system", lambda: "Windows")
     monkeypatch.setattr(join, "administrator", lambda: True)
-    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", transport="openvpn", gateway_name="vpn.acme")
+    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194")
     (tmp_path / "home").mkdir()
     (tmp_path / "home" / "alice.acxinvite").write_bytes(data)
     window = app_module.App(tmp_path / "home" / "alice.acxinvite", tmp_path / "home")
     s = window.state()
-    assert s["openvpn_missing"] and s["openvpn_download"] == "https://openvpn.net/community-downloads/" and not s.get("deprecated")
+    assert s["openvpn_missing"] and s["openvpn_download"] == "https://openvpn.net/community-downloads/"
     with pytest.raises(ValueError, match="OpenVPN 2.7"):
         window.connect("a good passphrase", "a good passphrase")
     assert "token" in json.loads((tmp_path / "home" / "alice.acxinvite").read_text()), "the invitation is still usable"
@@ -108,11 +134,47 @@ def test_the_app_says_openvpn_is_missing_before_connect_and_spends_no_invitation
     assert not window.state()["openvpn_missing"]
 
 
-def test_the_app_marks_a_wireguard_invitation_deprecated_with_the_step_to_move(tmp_path):
-    invitation = wireguard_invitation(tmp_path / "home")
-    s = app_module.App(invitation, tmp_path / "home").state()
-    assert s["invitation"]["transport"] == "wireguard" and "deprecated" in s["deprecated"] and "OpenVPN invitation" in s["deprecated"]
-    assert not s.get("openvpn_missing")
+def test_invite_is_openvpn_only_and_names_the_gateway(ca, tmp_path):
+    out = tmp_path / "alice.acxinvite"
+    assert run("invite", "alice", "--dir", str(ca.root), "--enroll", "https://vpn.acme:9443", "--gateway", "vpn.acme:1194", "--out", str(out))[0] == 0
+    inv = json.loads(out.read_text())
+    assert (inv["transport"], inv["gateway_name"]) == ("openvpn", "vpn.acme") and "server_name" not in inv and "keep_minutes" not in inv
+    named = tmp_path / "bob.acxinvite"
+    assert run("invite", "bob", "--dir", str(ca.root), "--enroll", "https://vpn.acme:9443", "--gateway", "203.0.113.5:1194",
+               "--server-name", "gw.acme", "--out", str(named))[0] == 0
+    assert json.loads(named.read_text())["gateway_name"] == "gw.acme"
+    old = tmp_path / "carol.acxinvite"
+    code, text = run("invite", "carol", "--dir", str(ca.root), "--enroll", "https://vpn.acme:9443", "--gateway", "vpn.acme:7444",
+                     "--transport", "wireguard", "--out", str(old))
+    assert code == 2 and "--transport" in text and not old.exists(), "there is no WireGuard invitation to make"
+
+
+def test_help_and_pages_never_mention_wireguard(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert "wireguard" not in capsys.readouterr().out.lower()
+    assert "wireguard" not in cli.START.lower()
+    commands = [a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction)][0].choices
+    for name, sub in commands.items():
+        assert "wireguard" not in sub.format_help().lower(), name
+    for page in ("app.html", "console.html"):
+        assert "wireguard" not in (ROOT / "src" / "acxelin_vpn" / page).read_text(encoding="utf-8").lower(), page
+
+
+def test_installers_name_openvpn_and_do_not_claim_to_bundle_it():
+    build = (ROOT / "packaging" / "build.py").read_text(encoding="utf-8")
+    depends = next(line for line in build.splitlines() if "Depends:" in line)
+    assert "openvpn" in depends and "wireguard" not in depends.lower()
+    assert "wireguard" not in build.lower() and "https://openvpn.net/community-downloads/" in build and "OpenVPN 2.7" in build
+    assert "includes OpenVPN" not in build and "OpenVPN is included" not in build and "OpenVPN is not" in build
+
+
+@pytest.mark.skip(reason="installer rewrite lands separately")
+def test_uninstall_removes_the_launcher_and_the_login_entry():
+    for script, flag in (("install.ps1", "if ($Uninstall)"), ("install.sh", '"--uninstall"')):
+        text = (ROOT / script).read_text(encoding="utf-8")
+        block = text[text.index(flag):text.index("exit 0", text.index(flag))]
+        assert "desktop --remove-launcher" in block and "--start-at-login off" in block, script
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows Run key")

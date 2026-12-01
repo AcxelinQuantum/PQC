@@ -16,8 +16,8 @@ overclaiming.
   product (`qreadiness/`, `qguard/`, `qvpn/`) with its film (720p, `video/web.py`); every route ends at the contact form.
   No install or manual content; that ships in each release folder. Screenshots are real product output
   (`tools/capture_screens.py`), checked against the source.
-- `products/vpn/` (acxelin-qvpn): QVPN: site-to-site IPsec (strongSwan), OpenVPN remote access (WireGuard kept, deprecated, through
-  2.x), the desktop app and its installers, the VPN's CA subset, console and CBOM export, the gateway image and systemd units.
+- `products/vpn/` (acxelin-qvpn): QVPN: site-to-site IPsec (strongSwan), OpenVPN remote access only, the desktop app and its
+  installers, the VPN's CA subset, console and CBOM export, the gateway image and systemd units.
 - `products/verify/` (acxelin-qverify): QVerify: TLS endpoint and credential checks against post-quantum policies,
   Challenge (approved negative tests against scoped hosts), the CLI, local and customer-hosted MCP; no console.
 - `connectors/`: the Claude plugin (`.claude-plugin/marketplace.json` at the root points to it) and Codex setup for the
@@ -37,7 +37,8 @@ overclaiming.
    delete a test to pass.
 5. CNSA 2.0 first: ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512 by default (2.0 lines). Wire and cryptographic formats
    change only in a major release, and that release keeps the previous line working: older peers, files, pins and tokens
-   are still accepted, reported as not CNSA 2.0, and refused only with `cnsa2_only`. Each change goes in the product's
+   are still accepted, reported as not CNSA 2.0, and refused only with `cnsa2_only`; a protocol retired in a major release
+   (WireGuard, in QVPN 2.0) is refused in one sentence that says how to move. Each change goes in the product's
    CHANGELOG with upgrade steps. Readiness reads Wolf Pack's old names (`wolfpack:ignore`, `.wolfpack.toml`, `wolfpack:*`
    CBOM properties) with a warning; new names win. Wolf Pack is otherwise gone: no product, page, command or path uses its name.
 6. Readiness's labelled corpus is a CI quality gate: precision and recall must not drop; `truth.json` changes only in

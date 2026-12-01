@@ -75,12 +75,6 @@ def exchange(go_server, label, context, length):
     return ours.hex(), theirs
 
 
-def test_the_wireguard_key_is_what_go_derives(go_server):
-    context = agreement.wireguard_context("gw.example", "alice", "0123456789ab", "CLIENTPUB=", "GATEWAYPUB=")
-    ours, theirs = exchange(go_server, agreement.WIREGUARD, context.decode(), 32)
-    assert ours == theirs and len(ours) == 64
-
-
 def test_the_ipsec_keys_are_what_go_derives(go_server):
     context = agreement.ipsec_context("site-b", "site-a", "ba9876543210")
     ours, theirs = exchange(go_server, agreement.IPSEC, context.decode(), 64)
@@ -88,11 +82,11 @@ def test_the_ipsec_keys_are_what_go_derives(go_server):
 
 
 def test_a_different_context_gives_a_different_key(go_server):
-    a, _ = exchange(go_server, agreement.WIREGUARD, "one", 32)
-    b, _ = exchange(go_server, agreement.WIREGUARD, "two", 32)
+    a, _ = exchange(go_server, agreement.IPSEC, "one", 64)
+    b, _ = exchange(go_server, agreement.IPSEC, "two", 64)
     assert a != b, "the check above would pass for a constant if the context were ignored"
 
 
 def test_the_labels_are_the_pinned_ones():
-    assert (agreement.WIREGUARD, agreement.IPSEC) == ("EXPORTER-pqcsuite-wireguard-v1", "EXPORTER-pqcsuite-ipsec-v1"), "rule 5: these do not change"
+    assert agreement.IPSEC == "EXPORTER-pqcsuite-ipsec-v1", "rule 5: this does not change"
     assert sys.version_info >= (3, 11)

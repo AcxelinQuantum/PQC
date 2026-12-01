@@ -7,7 +7,7 @@ hybrid ML-KEM and are reported as not CNSA 2.0 until they are upgraded; `cnsa2_o
 
 - **Sites:** strongSwan between Linux gateways, P-384 then ML-KEM-1024 in IKE (`cnsa2-rfc9370`) plus a post-quantum PPK.
 - **People:** an OpenVPN gateway (TLS 1.3, ML-KEM-1024, ML-DSA-87, AES-256-GCM) and an invitation file per person; OpenVPN
-  GUI on Windows, Tunnelblick on macOS, OpenVPN on Linux. WireGuard remote access still works through 2.x, deprecated.
+  GUI on Windows, Tunnelblick on macOS, OpenVPN on Linux. OpenVPN 2.7 is installed separately on each computer.
 - **Administrators:** the certificate authority, a local console, health checks and a CBOM of what the VPN uses.
 
 ## Install
@@ -41,21 +41,18 @@ The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, 
 - CNSA 2.0 here is the algorithms. Use in National Security Systems also needs validated products (NIAP or CSfC, FIPS 140-3),
   which QVPN is not.
 - The desktop app runs the computer's own OpenVPN, which must be 2.7 or newer with OpenSSL 3.5 or newer. Tested on Linux and on
-  Windows 11 with OpenVPN 2.7.9 (OpenSSL 3.6.5), including a real tunnel; not yet on macOS. On Windows there is no kill switch
-  for a full tunnel.
-- WireGuard (deprecated) cannot meet CNSA 2.0: its handshake is Curve25519 and its data is ChaCha20 and BLAKE2s; the
-  post-quantum part is the pre-shared key mixed into it.
+  Windows 11 with OpenVPN 2.7.9 (OpenSSL 3.6.5), including a real tunnel; not yet on macOS.
 - IKE authenticates with a PSK and a PPK derived from ML-DSA mutual TLS, not with ML-DSA certificates: strongSwan 6.1 cannot load them.
 - Phones are not supported. The desktop installers are not code-signed yet.
 - **macOS: the tray cannot start the VPN service from the Applications folder**, because any administrator account can replace an
   app there. Start it with `sudo acxelin-qvpn app` in Terminal (manual, section 12).
 - A revoked site or person keeps access until their gateway has the new CRL: up to 15 seconds, plus `crl_every` when it is fetched.
-  The revoked person's app learns it at its next key renewal, within 2 minutes, and until then can still say Protected.
+  The revoked person's app learns it when OpenVPN reconnects, moments after the gateway cuts it off.
 - Tested in Linux network namespaces and on GitHub's Windows and macOS runners, not on your network.
 
 | In this folder | |
 |---|---|
-| `config/` | a headquarters site, a branch site, an OpenVPN gateway and a WireGuard gateway, every setting explained |
+| `config/` | a headquarters site, a branch site and an OpenVPN gateway, every setting explained |
 | `deploy/` | the gateway image's Dockerfile and the systemd units |
 | `packaging/` | how the desktop installers are built |
 

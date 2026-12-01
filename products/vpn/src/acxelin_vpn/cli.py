@@ -1,4 +1,4 @@
-"""The `acxelin-qvpn` command: site-to-site IPsec, the WireGuard gateway, and people's computers (join, the app, the desktop tray)."""
+"""The `acxelin-qvpn` command: site-to-site IPsec, the OpenVPN gateway, and people's computers (join, the app, the desktop tray)."""
 import argparse
 import json
 import logging
@@ -16,14 +16,14 @@ from acxelin_core.pki import CA, CAError, encrypted
 
 from . import NAME, __version__, audit, ca_commands, checks, evidence_commands
 from .charon import CharonError
-from .platforms import WGError
+from .platforms import ToolError
 
 
 def cmd_vpn(a):
     from . import load_config
     from .charon import Charon
-    if a.cmd in ("gateway", "connect", "disconnect", "install", "uninstall"):
-        return cmd_wireguard(a)
+    if a.cmd in ("gateway", "disconnect", "uninstall"):
+        return {"gateway": openvpn_gateway, "disconnect": cmd_disconnect, "uninstall": cmd_uninstall}[a.cmd](a)
     if a.cmd == "up":
         from .controller import Controller
         site = load_config(a.config)
@@ -56,7 +56,7 @@ def cmd_vpn(a):
         if a.cmd != "status" or a.config or a.vici:
             raise
         print("Not connected. No VPN client is running on this machine and no strongSwan site is reachable here.\n"
-              "Laptop: acxelin-qvpn join YOUR.acxinvite (administrator terminal). Gateway: start strongSwan, or give --config or --vici.")
+              "Laptop: acxelin-qvpn app, or acxelin-qvpn join YOUR.acxinvite. Gateway: start strongSwan, or give --config or --vici.")
         return 1
     if a.cmd == "check":
         kems = ch.ml_kem()
@@ -83,13 +83,13 @@ def laptop_status(path, a):
     return 0 if s["state"] == "protected" else 1
 
 
-def running_window(interface):
-    """The state of a VPN window running for this account (`acxelin-qvpn app`, or the tray's service), or None."""
+def running_window(interface, method="GET", path="/api/state"):
+    """Ask the VPN window running for this account (`acxelin-qvpn app`, or the tray's service): its state, or None when none runs."""
     from . import app
     for name in (f"{interface}.app.json", f"{interface}.desktop.json"):
         try:
             session = json.loads((Path.home() / ".acxelin-vpn" / name).read_text(encoding="utf-8"))
-            return app.request(int(session["port"]), str(session["token"]), "GET", "/api/state", timeout=3)["status"]
+            return app.request(int(session["port"]), str(session["token"]), method, path, timeout=3 if method == "GET" else 30)["status"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return None
@@ -123,7 +123,7 @@ def cmd_invite(a):
     if out.exists():
         raise ValueError(f"{out} already exists; choose another --out")
     ca_commands.require_ca(a)
-    data, expires = join.make(CA(a.dir), a.name, a.enroll, a.gateway, a.server_name, a.hours, a.keep_minutes, a.transport, a.gateway_name)
+    data, expires = join.make(CA(a.dir), a.name, a.enroll, a.gateway, a.server_name, a.hours)
     write(out, data, secret=True)
     audit.record(a.dir, "invite", name=a.name, expires=expires, token=join.token_id(data))
     print(f"wrote {out}: it lets {a.name} enroll once before {expires} and then connect to {a.gateway}.\n"
@@ -137,9 +137,8 @@ def cmd_join(a):
     from . import join
     inv = join.read(a.invitation)
     device = join.device_for(a.invitation, a.device)
-    kind = join.transport(inv)
-    if not a.no_apply and (kind == "wireguard" or platform.system() == "Linux"):
-        join.preflight(f"acxelin-qvpn join {a.invitation}", kind)
+    if not a.no_apply and platform.system() == "Linux":  # elsewhere OpenVPN GUI or Tunnelblick holds the tunnel
+        join.preflight(f"acxelin-qvpn join {a.invitation}")
     enroll = join.must_enroll(inv, device)
     passphrase = env_passphrase(a.key_passphrase_env)
     if enroll:
@@ -155,9 +154,7 @@ def cmd_join(a):
         print(f"Enrolled: certificate valid until {cert.not_valid_after_utc.date()}, key encrypted in {device}. The invitation's one-time token is used up.", flush=True)
     elif passphrase is None and encrypted(device / "key.pem"):
         passphrase = ask("Device key passphrase: ", "supply --key-passphrase-env with a protected environment variable")
-    if kind == "openvpn":
-        return openvpn_connect(device, inv["gateway_name"], inv["gateway"], passphrase, a.no_apply)
-    return connect(a, inv["gateway"], device, passphrase, inv.get("server_name"), join.keep_minutes(inv))
+    return openvpn_connect(device, inv["gateway_name"], inv["gateway"], passphrase, a.no_apply)
 
 
 def openvpn_connect(device, gateway_name, endpoint, passphrase, no_apply=False):
@@ -184,7 +181,12 @@ def openvpn_connect(device, gateway_name, endpoint, passphrase, no_apply=False):
 
 
 def openvpn_gateway(a):
+    from acxelin_core.config import read_toml
     from . import openvpn
+    doc = read_toml(a.config)
+    if "wireguard" in doc and "openvpn" not in doc:
+        raise ValueError(f"{a.config} is a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer runs: run `acxelin-qvpn setup` for an "
+                         "OpenVPN gateway and send everyone a new invitation (the CHANGELOG's upgrade steps)")
     gw = openvpn.Gateway(openvpn.load_gateway(a.config)).start()
     c = gw.cfg
     print(f"OpenVPN gateway {c.name} on {c.listen} (UDP), {'CNSA 2.0 only' if c.cnsa2_only else 'CNSA 2.0 first, 1.x computers admitted'}")
@@ -274,71 +276,18 @@ def cmd_desktop(a):
     return desktop.main(a.invitation, a.interface, not a.no_apply, a.background)
 
 
-def cmd_wireguard(a):
-    from . import wireguard as wg
-    if a.cmd == "gateway":
-        from acxelin_core.config import read_toml
-        if "openvpn" in read_toml(a.config):
-            return openvpn_gateway(a)
-        logging.getLogger("acxelin_vpn").warning("WireGuard remote access is deprecated and cannot meet CNSA 2.0 (Curve25519, ChaCha20); "
-                                                 "it keeps working through 2.x. Move to [openvpn]: see the manual's migration steps")
-        gw = wg.Gateway(wg.load_gateway(a.config)).start()
-        print(f"WireGuard gateway {gw.cfg.name} on {gw.cfg.interface}, key agreement on {gw.cfg.keyring_listen}, public key {gw.public}")
-        if gw.cfg.metrics:
-            serve_http(gw.cfg.metrics, {"/metrics": (METRICS, gw.metrics), "/status": (JSON, lambda: json.dumps(gw.status(), default=str))})
-            exposed(gw.cfg.metrics)
-        again = threading.Event()
-        watch = ConfigWatch(a.config, wg.load_gateway, lambda new: gw.reconfigure(new) or (again.set(), gw.shutdown()))
-        run_until_signal(gw.stop.wait, gw.shutdown, watch.poke)
-        if again.is_set():
-            restart("acxelin_vpn")
-        return 0
+def cmd_disconnect(a):
     from . import platforms
-    if a.cmd == "disconnect":
-        from acxelin_core.files import write
-        tunnel, kill_switch = platforms.this_machine(a.interface)
-        write(tunnel.folder / f"{a.interface}.disconnect", b"")  # a running join, app or service stops instead of reconnecting
-        tunnel.down()
-        kill_switch.off()
-        print(f"{a.interface} is down and nothing is blocked any more")
-        return 0
-    if a.cmd == "uninstall":
-        print(f"removed {platforms.uninstall()}; the VPN no longer starts with this machine (acxelin-qvpn disconnect takes it down now)")
-        return 0
-    if a.cmd == "install":
-        if encrypted(Path(a.cert_dir) / 'key.pem'):
-            raise ValueError('Built-in startup installation cannot unlock encrypted device keys; use interactive vpn connect or an administrator-managed service with --key-passphrase-env. Keep the key encrypted.')
-        argv = platforms.isolated([sys.executable, "-m", "acxelin_vpn", "connect", a.keyring, "--cert-dir", str(Path(a.cert_dir).resolve()), "--interface", a.interface])
-        argv += [*(["--ca", str(Path(a.ca).resolve())] if a.ca else []), *(["--server-name", a.server_name] if a.server_name else [])]
-        wg.Client(a.keyring, a.cert_dir, a.interface, a.server_name, apply=False, ca=a.ca).agree()
-        print(f"the gateway accepted this certificate; wrote {platforms.install(argv)}: the VPN now starts with this machine and restarts if it stops")
-        return 0
-    passphrase = env_passphrase(a.key_passphrase_env)
-    if passphrase is None and encrypted(Path(a.cert_dir) / 'key.pem'):
-        passphrase = ask('Device key passphrase: ', 'supply --key-passphrase-env with a protected environment variable')
-    return connect(a, a.keyring, a.cert_dir, passphrase)
-
-
-def connect(a, keyring, cert_dir, passphrase, server_name=None, keep=None):
-    from . import wireguard as wg
-    keep = getattr(a, "keep_minutes", None) if getattr(a, "keep_minutes", None) is not None else keep
-    c = wg.Client(keyring, cert_dir, a.interface, server_name or getattr(a, "server_name", None), not a.no_apply, getattr(a, "config_out", None),
-                  passphrase, ca=getattr(a, "ca", None), on_status=lambda s: print(describe_vpn(s), flush=True),
-                  keep_minutes=wg.KEEP_MINUTES if keep is None else keep)
-    if a.once:
-        r = c.once()
-        print(f"key agreement confirmed for {r['address']} through {r['endpoint']}; routes {', '.join(r['routes'])}; "
-              f"{'no tunnel activated (--no-apply)' if a.no_apply else 'tunnel configured; verify a WireGuard handshake'}; "
-              f"the PSK expires in about {r['rotate_s'] * 3}s; --once does not keep keys fresh")
-        return 0
-    print(f"Connecting to {keyring} as {c.name}. Keep this window open; Ctrl+C disconnects.", flush=True)
-    run_until_signal(c.run, c.stop.set)
-    c.close()
+    asked = running_window(a.interface, "POST", "/api/disconnect") is not None
+    platforms.kill_switch().off()
+    print(("The VPN window disconnected this computer; " if asked else "No VPN window was running; ") + "nothing is blocked any more")
     return 0
 
 
-def ago(seconds):
-    return f"{seconds} s ago" if seconds < 120 else f"{seconds // 60} min ago" if seconds < 7200 else f"{seconds // 3600} h ago"
+def cmd_uninstall(a):
+    from . import platforms
+    print(f"removed {platforms.uninstall()}: the QVPN 1.x client no longer starts with this machine")
+    return 0
 
 
 def describe_vpn(s, details=False):
@@ -348,17 +297,11 @@ def describe_vpn(s, details=False):
         scope = "All traffic (full tunnel, kill switch on)" if s["full_tunnel"] else f"Traffic to {', '.join(s['routes'])} (split tunnel)"
         lines = [f"Protected. {scope} goes through {s['gateway']} as {s['address']}."]
     elif state == "connecting":
-        lines = [f"Connecting. Keys agreed with {s['gateway']}; waiting for the tunnel's first handshake."]
-    elif state == "agreed":
-        lines = [f"Keys agreed with {s['gateway']} for {s['address']}; no tunnel configured (--no-apply), so this machine is not protected."]
-    elif state == "degraded":
-        left = round(s.get("degraded_left_s", 0) / 60)
-        lines = [f"Degraded. Key renewal is failing ({s.get('error')}), but the tunnel still works, so it stays on the last key for at most "
-                 f"{left} more minute{'s' if left != 1 else ''}, then stops. Retrying automatically."]
+        lines = [f"Connecting to {s['gateway']} with OpenVPN."]
     elif state == "disconnected":
         lines = ["Disconnected. The tunnel is down and nothing is blocked."]
     elif state == "stopped":
-        lines = [f"Not running. The VPN client last reported at {s['last_seen']}; start it again with `acxelin-qvpn join` or `acxelin-qvpn connect`."]
+        lines = [f"Not running. The VPN client last reported at {s['last_seen']}; start it again with `acxelin-qvpn app` or `acxelin-qvpn join`."]
     elif s.get("revoked"):
         lines = ["Not protected. This computer's certificate has been revoked, so the gateway refuses it and it stops asking; "
                  "ask your administrator for a new invitation."
@@ -366,23 +309,13 @@ def describe_vpn(s, details=False):
     else:
         lines = [f"Not protected. {s.get('error') or 'Not connected yet'}. Retrying automatically"
                  + ("; internet traffic stays blocked meanwhile (full tunnel)." if s.get("full_tunnel") else ".")]
-    if state in ("degraded", "not_protected"):
-        if s.get("renewal_failures", 0) > 1:
-            lines.append(f"  {s['renewal_failures']} renewals in a row have failed; the next try is in {s.get('retry_in_s', 0)} s"
-                         + (f"; the last good key was agreed {ago(s['last_key_s'])}" if s.get("last_key_s") is not None else ""))
-    if s.get("overdue"):
-        lines.append(f"  Warning: the key has not been renewed for {s['last_key_s'] // 60} min (it should be every "
-                     f"{s['key_agreement']['psk_rotation_s'] // 60} min). The last key still protects this computer; if this lasts, "
-                     "tell your administrator.")
     k = s.get("key_agreement")
     if k and (details or state == "protected"):
         kind = "Post-quantum" if k["post_quantum"] else "Classical (NOT post-quantum)"
-        lines.append(f"  {kind} key agreement: TLS group {k['tls_group']}, gateway certificate {k['gateway_certificate']}; "
-                     f"the WireGuard pre-shared key is renewed every {k['psk_rotation_s']} s")
+        lines.append(f"  {kind} key agreement over OpenVPN: TLS group {k['tls_group']}, gateway certificate {k['gateway_certificate']}"
+                     f" ({'CNSA 2.0' if k.get('cnsa2') else 'not CNSA 2.0'})")
     if details and k:
-        age = s.get("handshake_age_s")
-        lines.append(f"  key last renewed {s['last_key_s']} s ago; last handshake {'never' if age is None else f'{age} s ago'}; next key in {s['next_key_s']} s; "
-                     f"device {s['device']}; routes {', '.join(s['routes'])}")
+        lines.append(f"  device {s['device']}; routes {', '.join(s['routes']) or 'none'}")
         if s.get("kill_switch_changed"):
             c = s["kill_switch_changed"]
             lines.append(f"  {c['action']} since {c['time']} (this computer's audit log)")
@@ -400,13 +333,13 @@ def cmd_kme(a):
 
 
 def cmd_access(a):
-    from . import access, wireguard as wg
-    cfg = wg.load_gateway(a.config)
+    from . import access, openvpn
+    cfg = openvpn.load_gateway(a.config)
     state = Path(cfg.state)
     leases = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
     if a.action == "show":
         if not cfg.access:
-            print("nobody is restricted: every user gets all the routes. To limit someone, add them to [wireguard.access] (see the manual)")
+            print("nobody is restricted: every user gets all the routes. To limit someone, add them to [openvpn.access] (see the manual)")
             return 0
         for name, nets in sorted(cfg.access.items()):
             print(f"{name}: {', '.join(nets)} (tunnel address {leases.get(name, 'not leased yet')})")
@@ -454,13 +387,13 @@ HELP = {
     "serial": "from `ca list`; the first 8 or more hex characters are enough",
     "common_name": "the name it certifies",
     "vici": "strongSwan's control socket (default: unix:///var/run/charon.vici)",
-    "interface": "the WireGuard interface (default: wg0)",
+    "interface": "this computer's VPN session, when it runs more than one (default: qvpn)",
     "server_name": "the name in the gateway's certificate, if not its host",
     "ca": "the CA certificate to trust",
     "key": "the private key",
 }
 
-START = """Acxelin QVPN: post-quantum site-to-site IPsec, and WireGuard remote access for people, with a desktop app.
+START = """Acxelin QVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people, with a desktop app.
 
 Start here:
   acxelin-qvpn doctor                  check that this machine can run a gateway or join one
@@ -471,7 +404,7 @@ Start here:
 
 
 def parser():
-    ap = argparse.ArgumentParser(prog=NAME, description="Acxelin QVPN: post-quantum site-to-site IPsec (strongSwan) and WireGuard remote access, with a desktop app.")
+    ap = argparse.ArgumentParser(prog=NAME, description="Acxelin QVPN: post-quantum site-to-site IPsec (strongSwan) and OpenVPN remote access, with a desktop app.")
     ap.add_argument("--version", action="version", version=f"{NAME} {__version__}")
     ap.add_argument("--log-json", action="store_true", help="structured JSON logs")
     ap.add_argument("-v", "--verbose", action="store_true", help="log debugging detail")
@@ -493,8 +426,8 @@ def parser():
         p.add_argument("--vici")
         p.add_argument("--json", action="store_true")
         if name == "status":
-            p.add_argument("--interface", default="wg0", help="the computer's tunnel to report on (default: wg0)")
-            p.add_argument("--details", action="store_true", help="also show algorithms, handshake and key timing")
+            p.add_argument("--interface", default="qvpn")
+            p.add_argument("--details", action="store_true", help="also show the algorithms, the device and its routes")
     p = v.add_parser("setup", help="administrator: a remote-access gateway in one step (CA, certificate, checked gateway.toml, next commands)")
     p.add_argument("name", help="the name laptops reach the gateway by, such as vpn.acme.example")
     p.add_argument("--address", help="its public IP address, if laptops should use it rather than the name")
@@ -508,62 +441,40 @@ def parser():
     p = v.add_parser("invite", parents=[common], help="administrator: one file that lets a person enroll and connect with `join`")
     p.add_argument("name", help="the person's or device's certificate name (also add it to the gateway's users list, if it has one)")
     p.add_argument("--enroll", required=True, metavar="URL", help="the enrollment service, https://host:9443 (see `ca serve`)")
-    p.add_argument("--gateway", required=True, metavar="HOST:PORT", help="the gateway: OpenVPN's address (UDP 1194), or WireGuard's key agreement address")
-    p.add_argument("--transport", choices=("openvpn", "wireguard"), default="wireguard",
-                   help="openvpn (CNSA 2.0 first; what `setup` makes) or wireguard (deprecated, not CNSA 2.0; the default through 2.x)")
-    p.add_argument("--gateway-name", help="with --transport openvpn: the gateway certificate's name, which the computer checks")
-    p.add_argument("--server-name", help="the gateway's certificate name, if it differs from HOST")
+    p.add_argument("--gateway", required=True, metavar="HOST:PORT", help="the OpenVPN gateway's address, such as vpn.acme.example:1194")
+    p.add_argument("--server-name", help="the name in the gateway's certificate, which the computer checks, if it is not HOST")
     p.add_argument("--hours", type=positive(float), default=24, help="how long the invitation can be used (default: 24)")
     p.add_argument("--out", help="the invitation file (default: NAME.acxinvite)")
-    p.add_argument("--keep-minutes", type=int, metavar="N", help="how long the laptop may stay on its last key, shown as degraded, while key renewal fails "
-                   "but the tunnel still works (0 to 1440; default 15; 0 drops the tunnel at once as before)")
     p = v.add_parser("join", help="enroll this computer from an invitation file and connect it, in one step")
     p.add_argument("invitation", help="the .acxinvite file from your administrator")
     p.add_argument("--device", help="folder for this computer's certificate and key (default: next to the invitation, named after it)")
-    p.add_argument("--interface", default="wg0")
     p.add_argument("--key-passphrase-env", help="read the device key passphrase from this environment variable instead of asking")
-    p.add_argument("--no-apply", action="store_true", help="enroll and agree keys, but do not configure a tunnel (a check, not a connection)")
-    p.add_argument("--once", action="store_true", help="agree once and exit")
+    p.add_argument("--no-apply", action="store_true", help="enroll and write the OpenVPN profile, but do not connect")
     p = v.add_parser("app", help="a window in the browser to join, connect, disconnect and see whether this computer is protected")
     p.add_argument("invitation", nargs="?", help="the .acxinvite file (default: the newest in ~/.acxelin-vpn; the window can also open one)")
-    p.add_argument("--interface", default="wg0")
+    p.add_argument("--interface", default="qvpn")
     p.add_argument("--no-browser", action="store_true", help="print the address instead of opening it")
     p.add_argument("--folder", help="where invitations and this computer's keys are kept (default: ~/.acxelin-vpn)")
     p.add_argument("--session", help=argparse.SUPPRESS)
-    p.add_argument("--no-apply", action="store_true", help="enroll and agree keys, but do not configure a tunnel (a check, not a connection)")
+    p.add_argument("--no-apply", action="store_true", help="run OpenVPN without a tunnel device (a check, not a connection)")
     p = v.add_parser("desktop", help="the desktop app: a tray icon that shows whether this computer is protected, and the VPN window")
     p.add_argument("invitation", nargs="?", help="the .acxinvite file (the window can also open one)")
-    p.add_argument("--interface", default="wg0")
-    p.add_argument("--no-apply", action="store_true", help="enroll and agree keys, but do not configure a tunnel (a check, not a connection)")
+    p.add_argument("--interface", default="qvpn")
+    p.add_argument("--no-apply", action="store_true", help="run OpenVPN without a tunnel device (a check, not a connection)")
     p.add_argument("--launcher", action="store_true", help="add Acxelin QVPN to the Start menu, Applications or the application list")
     p.add_argument("--remove-launcher", action="store_true", help="remove what --launcher added")
     p.add_argument("--start-at-login", choices=("on", "off"), help="show the tray icon when you log in (it connects only when you ask)")
     p.add_argument("--background", action="store_true", help="start in the tray without opening the window")
-    p = v.add_parser("gateway", help="remote-access gateway: OpenVPN, CNSA 2.0 first ([openvpn]), or WireGuard, deprecated ([wireguard])")
-    p.add_argument("--config", required=True, help="TOML with an [openvpn] or [wireguard] section (see config/gateway.toml)")
+    p = v.add_parser("gateway", help="the remote-access gateway: OpenVPN, CNSA 2.0 first")
+    p.add_argument("--config", required=True, help="TOML with an [openvpn] section (see config/gateway.toml)")
     p = v.add_parser("openvpn-profile", help="write an OpenVPN profile for this computer, for OpenVPN GUI, Tunnelblick or openvpn")
     p.add_argument("--cert-dir", required=True, help="folder with cert.pem, chain.pem, key.pem and ca.crt (as enrolment writes them)")
     p.add_argument("--gateway-name", required=True, help="the gateway certificate's name, which OpenVPN checks")
     p.add_argument("--endpoint", required=True, metavar="HOST:PORT", help="the gateway's OpenVPN address, such as vpn.acme.example:1194")
     p.add_argument("--out", default="qvpn.ovpn", help="where to write it (default: qvpn.ovpn); it holds the key, so keep it private")
-    for name, text in (("connect", "connect this computer (Linux, Windows or macOS) to a WireGuard gateway and keep its PSK fresh"),
-                       ("install", "check gateway access and install a service that connects at machine startup")):
-        p = v.add_parser(name, help=text)
-        p.add_argument("keyring", help="the gateway's key agreement address, host:port")
-        p.add_argument("--cert-dir", required=True, help="folder with cert.pem, chain.pem, key.pem and ca.crt (as enrollment writes them)")
-        p.add_argument("--ca", help="trust this CA file instead of CERT_DIR/ca.crt")
-        p.add_argument("--interface", default="wg0")
-        p.add_argument("--server-name")
-        if name == "connect":
-            p.add_argument("--no-apply", action="store_true", help="do not configure the tunnel (use with --config-out)")
-            p.add_argument("--config-out", help="also write a wg-quick configuration here after every key agreement")
-            p.add_argument("--key-passphrase-env")
-            p.add_argument("--once", action="store_true", help="agree once and exit")
-            p.add_argument("--keep-minutes", type=int, choices=range(0, 1441), metavar="N",
-                           help="stay on the last key, shown as degraded, for at most N minutes while renewal fails but the tunnel works (default 15; 0: drop at once)")
-    p = v.add_parser("disconnect", help="take the tunnel down and lift the kill switch")
-    p.add_argument("--interface", default="wg0")
-    v.add_parser("uninstall", help="stop starting the VPN with this machine")
+    p = v.add_parser("disconnect", help="disconnect the VPN window or tray and lift the kill switch")
+    p.add_argument("--interface", default="qvpn")
+    v.add_parser("uninstall", help="remove the boot service a QVPN 1.x client installed")
     p = v.add_parser("inventory", help="the VPN's cryptography as a CycloneDX 1.6 CBOM, for Acxelin QReadiness or any CBOM tool")
     p.add_argument("--config", action="append", required=True, metavar="FILE", help="a site or gateway configuration (repeatable)")
     p.add_argument("--cbom", default="cbom.json", metavar="FILE", help="where to write it (default: cbom.json)")
@@ -608,7 +519,7 @@ def main(argv=None):
     except BrokenPipeError:  # output piped into head, or a pager closed early
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(1)
-    except (CAError, CharonError, WGError, tls.TLSError, ValueError, OSError, ImportError) as e:
+    except (CAError, CharonError, ToolError, tls.TLSError, ValueError, OSError, ImportError) as e:
         print(f"error: {explain(e)}", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:

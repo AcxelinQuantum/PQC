@@ -19,7 +19,6 @@ from . import PROFILES, NAME, __version__, load_config
 from .charon import CLASSICAL
 from .controller import LABEL as IPSEC_LABEL
 from .policies import CNSA2, POLICY, policy_for
-from .wireguard import LABEL as WG_LABEL, load_gateway
 
 # name: (primitive, parameter set, mode, curve, NIST quantum security level, functions)
 ALGORITHMS = {
@@ -40,7 +39,6 @@ ALGORITHMS = {
     "HMAC-SHA512": ("mac", "512", None, None, None, ["tag"]),
     "SHA-256": ("hash", "256", None, None, None, ["digest"]),
     "SHA-384": ("hash", "384", None, None, None, ["digest"]),
-    "BLAKE2s": ("hash", "256", None, None, None, ["digest"]),
 }
 # strongSwan proposal keywords, as the profiles spell them
 PROPOSAL = {"aes256gcm16": "AES-256-GCM", "prfsha384": "HMAC-SHA384", "prfsha512": "HMAC-SHA512", "x25519": "X25519",
@@ -134,14 +132,14 @@ class Inventory:
                              missing=None if exists else Path(path).as_posix())
 
     def key_agreement(self, policy=POLICY):
-        """The post-quantum mutual TLS both sites and gateways agree keys over."""
+        """The post-quantum mutual TLS IPsec sites agree keys over."""
         groups = [self.algorithm({"MLKEM1024": "ML-KEM-1024"}.get(g, g)) for g in policy.groups.split(":")]
         signatures = [self.algorithm(SIGALGS[s]) for s in policy.sigalgs.split(":")]
         suites = [{"name": s, "algorithms": [self.algorithm(a) for a in SUITES[s]]} for s in policy.ciphersuites.split(":")]
         strict = policy is CNSA2
         return self.protocol("TLS-1.3-cnsa2" if strict else "TLS-1.3", "TLS 1.3 (CNSA 2.0)" if strict else "TLS 1.3",
                              {"type": "tls", "version": "1.3", "cipherSuites": suites, "cryptoRefArray": groups + signatures},
-                             use="key agreement for IPsec and WireGuard: ML-DSA mutual TLS, then keys from the TLS exporter")
+                             use="key agreement between IPsec sites: ML-DSA mutual TLS, then keys from the TLS exporter")
 
     def site(self, path):
         site = load_config(path)
@@ -186,22 +184,6 @@ class Inventory:
         self.protocol("IPsec-ESP", "IPsec ESP", {"type": "ipsec", "cryptoRefArray": sorted(self.algorithm(PROPOSAL[t]) for t in everything
                                                                                               if not t.startswith("prf"))})
 
-    def gateway(self, path):
-        g = load_gateway(path)
-        tls = self.key_agreement()
-        self.certificates(g.cert)
-        self.certificates(g.ca)
-        self.private_key(g.name, g.key, g.cert)
-        wg = [self.algorithm(a) for a in ("X25519", "ChaCha20-Poly1305", "BLAKE2s")]
-        psk = self.material(f"wireguard-psk/{g.name}", f"WireGuard PSK per person at {g.name}", "secret-key", size=256,
-                            derived=f"TLS exporter {WG_LABEL}", rotation=f"every {g.rotate_minutes:g} minutes",
-                            stored="no: held in the WireGuard interface only")
-        private = self.material(f"wireguard-key/{g.name}", f"WireGuard private key of {g.name}", "private-key", "X25519", 256, where=g.private_key,
-                                missing=None if Path(g.private_key).exists() else Path(g.private_key).as_posix())
-        self.protocol(f"wireguard/{g.name}", "WireGuard", {"type": "other", "cryptoRefArray": wg + [psk, private, tls]},
-                      endpoint=g.endpoint, pool=g.pool, full_tunnel="yes" if g.full_tunnel else "no", config=Path(path).as_posix())
-
-
     def openvpn(self, path):
         from . import openvpn
         g = openvpn.load_gateway(path)
@@ -228,10 +210,8 @@ def cbom(configs, name="Acxelin QVPN"):
             inv.site(path)
         elif "openvpn" in doc:
             inv.openvpn(path)
-        elif "wireguard" in doc:
-            inv.gateway(path)
         else:
-            raise ValueError(f"{path}: no [site], [openvpn] or [wireguard] section, so it is not an Acxelin QVPN configuration")
+            raise ValueError(f"{path}: no [site] or [openvpn] section, so it is not an Acxelin QVPN 2.0 configuration")
     components = [inv.components[k] for k in sorted(inv.components)]
     body = json.dumps(components, sort_keys=True)
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.6",

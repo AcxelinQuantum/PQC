@@ -1,6 +1,6 @@
 # Acxelin QVPN manual
 
-Acxelin QVPN connects your sites over IPsec and your people over WireGuard. Each tunnel's keys are agreed over post-quantum mutual TLS (hybrid ML-KEM key exchange, ML-DSA certificates from your own certificate authority) and rotated. Traffic recorded today cannot be decrypted later by a quantum computer that breaks the classical half alone.
+Acxelin QVPN connects your sites over IPsec and your people over OpenVPN. Sites agree their keys over post-quantum mutual TLS (hybrid ML-KEM key exchange, ML-DSA certificates from your own certificate authority) and rotate them; people's computers connect with OpenVPN 2.7 over TLS 1.3 with ML-KEM-1024 and ML-DSA-87 certificates from the same authority. Traffic recorded today cannot be decrypted later by a quantum computer that breaks the classical part alone.
 
 This manual covers installing it, two sites and a laptop in fifteen minutes, the everyday work, the console and the desktop app, running it in production, and what to do when something goes wrong. Acxelin QVPN installs and runs on its own; it needs no other Acxelin product.
 
@@ -9,7 +9,7 @@ This manual covers installing it, two sites and a laptop in fifteen minutes, the
 | Part | What it does |
 |---|---|
 | **Site-to-site IPsec** | strongSwan between Linux gateways. The IKE key exchange is hybrid (X25519 + ML-KEM-768, or P-384 + ML-KEM-1024), and a post-quantum pre-shared key (PPK, RFC 8784) agreed over ML-DSA mutual TLS is mixed in. |
-| **Remote access** | A WireGuard gateway for people's computers. Each computer's pre-shared key is agreed over ML-DSA mutual TLS and replaced every two minutes. Revoking a person cuts their tunnel. |
+| **Remote access** | An OpenVPN 2.7 gateway for people's computers: ML-KEM-1024 key exchange, ML-DSA-87 certificates and AES-256-GCM (CNSA 2.0) first, computers enrolled by 1.x still admitted and reported as not CNSA 2.0. Revoking a person cuts their connection. |
 | **The desktop app** | A tray icon on Windows, macOS and Linux that says whether this computer is protected, and a window to join from an invitation file, connect and disconnect. |
 | **The certificate authority** | Issues and revokes the ML-DSA certificates gateways, sites and people use, keeps the revocation list fresh, and runs the enrollment service invitations use. |
 | **The console** | A local web page for the administrator: each site's tunnels, invitations, who is connected, revocation, and health checks. |
@@ -18,10 +18,10 @@ A key agreement that cannot meet the VPN's policy (TLS 1.3, hybrid ML-KEM, ML-DS
 
 ## 2. Before you start
 
-- **Gateways:** Linux, with strongSwan 6.0.2 or newer built against OpenSSL 3.5, iproute2, and WireGuard's tools for remote access. The gateway Docker image has all of them.
-- **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with WireGuard installed. The desktop installers carry everything else, OpenSSL 3.5 included.
+- **Gateways:** Linux, with strongSwan 6.0.2 or newer built against OpenSSL 3.5 and iproute2 for sites, and OpenVPN 2.7 or newer built against OpenSSL 3.5 for remote access.
+- **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer installed. The desktop installers carry everything else, OpenSSL 3.5 included; they do not include OpenVPN.
 - **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, `choco install openssl`.
-- **A network plan:** the gateways' public addresses, the subnets behind each site, the address pool for remote access, and firewall openings for UDP 500 and 4500 (IPsec), UDP 51820 (WireGuard), TCP 7443 and 7444 (key agreement for the sites and for people) and TCP 9443 (enrollment).
+- **A network plan:** the gateways' public addresses, the subnets behind each site, the address pool for remote access, and firewall openings for UDP 500 and 4500 (IPsec), UDP 1194 (OpenVPN), TCP 7443 (the sites' key agreement) and TCP 9443 (enrollment).
 
 ## 3. Install
 
@@ -92,7 +92,7 @@ If OpenSSL 3.5 is in a folder of its own, run `ACXELIN_OPENSSL=/path/to/openssl-
 
 ### A gateway
 
-**With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and WireGuard's tools. IPsec and WireGuard live in the host's kernel, so the container shares the host's network. Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
+**With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and Debian's OpenVPN package. IPsec and the OpenVPN tunnel live in the host's kernel, so the container shares the host's network (`--device /dev/net/tun` too, for OpenVPN). Debian 13's OpenVPN is older than 2.7: for remote access, check `acxelin-qvpn doctor` and use a 2.7 build where it says so. Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
 
 ```
 git clone --branch qvpn-v1.4.0 https://github.com/AcxelinQuantum/PQC.git
@@ -117,9 +117,9 @@ Section 8 says which unit runs what.
 
 | System | File | How to install |
 |---|---|---|
-| Windows 10/11 (x64) | `Acxelin-QVPN-1.4.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. Install [WireGuard for Windows](https://www.wireguard.com/install/) too; the installer reminds you if it is missing. |
-| macOS (Apple silicon) | `Acxelin-QVPN-1.4.0.dmg` | Open it and drag the app to Applications. Install WireGuard's tools with `brew install wireguard-tools`. |
-| Ubuntu, Debian (x64) | `acxelin-vpn_1.4.0_amd64.deb` | `sudo apt install ./acxelin-vpn_1.4.0_amd64.deb`, which also installs WireGuard's tools. |
+| Windows 10/11 (x64) | `Acxelin-QVPN-1.4.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. Install [OpenVPN 2.7](https://openvpn.net/community-downloads/) too; the installer reminds you if it is missing. |
+| macOS (Apple silicon) | `Acxelin-QVPN-1.4.0.dmg` | Open it and drag the app to Applications. Install OpenVPN 2.7 with `brew install openvpn`, or Tunnelblick. |
+| Ubuntu, Debian (x64) | `acxelin-vpn_1.4.0_amd64.deb` | `sudo apt install ./acxelin-vpn_1.4.0_amd64.deb`, which also installs the distribution's `openvpn` package; `acxelin-qvpn doctor` says if it is older than 2.7. |
 
 The installers are not code-signed yet, so the first launch shows a warning. Check the installer first, the same way as in Step 1 above, with its own file name. On Windows, SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. On macOS, open **System Settings > Privacy & Security** and choose **Open Anyway**.
 
@@ -137,8 +137,9 @@ that follow: start the enrollment service, start the gateway, and invite the fir
 laptops' traffic through the gateway; `--address` gives its public IP when laptops should not use the name. Running it again
 changes nothing unless you add `--force`, and never replaces the certificate authority.
 
-The gateway is OpenVPN 2.7 or newer with OpenSSL 3.5 or newer, on Linux, as root (it creates `tun0`). Invite people with
-`--transport openvpn --gateway-name NAME`, as `setup` prints. On Linux, `acxelin-qvpn join alice.acxinvite` enrols and then
+The gateway is OpenVPN 2.7 or newer with OpenSSL 3.5 or newer, on Linux, as root (it creates `tun0`). Invite people as
+`setup` prints; an invitation names the gateway by the host of `--gateway`, or by `--server-name` when its certificate has
+another name. On Linux, `acxelin-qvpn join alice.acxinvite` enrols and then
 runs OpenVPN; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
 GUI or Tunnelblick. The desktop app does it all in its window instead: open the OpenVPN invitation, choose a passphrase, and it
 runs the computer's OpenVPN, showing the key exchange, the gateway's certificate and whether the connection is CNSA 2.0.
@@ -156,24 +157,26 @@ can see who still needs a new certificate or a newer OpenVPN before you turn `cn
 connection over OpenVPN's management interface on 127.0.0.1, protected by a password it makes at each start; a revoked
 certificate is refused at connection and cut off within `crl_every` seconds.
 
-### Moving from WireGuard (1.x) to OpenVPN
+### Upgrading from 1.x
 
-WireGuard remote access cannot meet CNSA 2.0 and is deprecated; it keeps working through 2.x.
+QVPN 2.0 has no WireGuard remote access: it refuses a 1.x WireGuard invitation and a `[wireguard]` gateway file, and says
+what to do. Sites (IPsec) are not affected.
 
-1. Run `acxelin-qvpn setup` again with `--force` into a new folder, or add an `[openvpn]` gateway next to the `[wireguard]`
-   one in another file (`config/openvpn-gateway.toml` explains every setting). Use the same certificate authority, so people
-   keep their certificates; open UDP 1194.
-2. Start the OpenVPN gateway beside the WireGuard one. Send people new invitations with `--transport openvpn`, or, for a
-   computer already enrolled, `acxelin-qvpn openvpn-profile --cert-dir DEVICE --gateway-name NAME --endpoint NAME:1194`.
-3. Watch the console: computers enrolled by 1.x connect with ML-DSA-65 and show as not CNSA 2.0. Renew them with
-   `ca issue` (ML-DSA-87 by default now) or a new invitation.
-4. When everyone is on OpenVPN, stop the WireGuard gateway; when everyone shows CNSA 2.0, set `cnsa2_only = true`.
+1. Run `acxelin-qvpn setup` for an OpenVPN gateway. Point it at your existing certificate authority (its `pki` folder), so
+   people's certificates stay valid; open UDP 1194.
+2. Start it with `acxelin-qvpn gateway --config gateway.toml` (or `acxelin-vpn-openvpn.service`), and stop the 1.x WireGuard
+   gateway.
+3. Send everyone a new invitation (`acxelin-qvpn invite`, or the console's People tab, where you give the OpenVPN gateway's
+   name once). On each computer, open it in the desktop app; `acxelin-qvpn uninstall` removes a boot service the 1.x client
+   installed.
+4. Watch the console: computers enrolled by 1.x connect with ML-DSA-65 and show as not CNSA 2.0. When everyone shows CNSA
+   2.0, set `cnsa2_only = true`.
 
 The rest of this section sets up two sites as well, step by step.
 
 ## 4b. Two sites and a laptop in fifteen minutes
 
-These steps connect headquarters (`hq.acme.example`, 203.0.113.10, subnet 10.1.0.0/16) to a branch (`branch1.acme.example`, 198.51.100.7, subnet 10.2.0.0/16), and give Alice's laptop access through a WireGuard gateway at headquarters (`vpn.acme.example`). Replace the names and addresses with yours. `config/` in the release folder has the three configurations used here, with every setting explained.
+These steps connect headquarters (`hq.acme.example`, 203.0.113.10, subnet 10.1.0.0/16) to a branch (`branch1.acme.example`, 198.51.100.7, subnet 10.2.0.0/16), and give Alice's laptop access through an OpenVPN gateway at headquarters (`vpn.acme.example`). Replace the names and addresses with yours. `config/` in the release folder has the three configurations used here, with every setting explained.
 
 ### Step 1: create the certificate authority
 
@@ -196,7 +199,7 @@ acxelin-qvpn ca issue server vpn.acme.example --san vpn.acme.example --dir pki -
 acxelin-qvpn ca issue server ca.acme.example --san ca.acme.example --dir pki --out pki/issued/enroll
 ```
 
-The last two are for the WireGuard gateway and the enrollment service. Each folder gets `chain.pem` (the certificate with the CA, what a gateway presents) and `key.pem`. Copy each gateway's folder, `pki/ca.crt` and `pki/crl.pem` to that gateway; the CA key stays where it is.
+The last two are for the OpenVPN gateway and the enrollment service. Each folder gets `chain.pem` (the certificate with the CA, what a gateway presents) and `key.pem`. Copy each gateway's folder, `pki/ca.crt` and `pki/crl.pem` to that gateway; the CA key stays where it is.
 
 ### Step 3: start both sites
 
@@ -221,7 +224,7 @@ branch1.acme.example ESTABLISHED  CURVE_25519 + ML_KEM_768         PPK yes  up 4
 
 An established IKE session is not proof on its own. Send real traffic between the subnets, and check that the byte counters move.
 
-### Step 4: start the enrollment service and the WireGuard gateway
+### Step 4: start the enrollment service and the OpenVPN gateway
 
 The enrollment service is where invitations enroll, next to the CA:
 
@@ -229,31 +232,31 @@ The enrollment service is where invitations enroll, next to the CA:
 acxelin-qvpn ca serve --dir pki --cert pki/issued/enroll/chain.pem --key pki/issued/enroll/key.pem
 ```
 
-On the headquarters gateway, put `config/gateway.toml` in `/etc/acxelin-vpn/gateway.toml` with your pool, routes and DNS, and start the WireGuard gateway. It listens on 7444, with its status on 9102, so it can run beside the site's key agreement on 7443 and 9101:
+On the headquarters gateway, put `config/gateway.toml` in `/etc/acxelin-vpn/gateway.toml` with your pool, routes and DNS, and start the OpenVPN gateway. It listens on UDP 1194, with its status on 9102, so it can run beside the site's key agreement on 7443 and 9101:
 
 ```
-docker run -d --name wg --network host --cap-add NET_ADMIN -v /etc/acxelin-vpn:/etc/acxelin-vpn \
+docker run -d --name ovpn --network host --cap-add NET_ADMIN --device /dev/net/tun -v /etc/acxelin-vpn:/etc/acxelin-vpn \
   acxelin-qvpn gateway --config /etc/acxelin-vpn/gateway.toml
 ```
 
 ### Step 5: invite Alice
 
 ```
-acxelin-qvpn invite alice --dir pki --enroll https://ca.acme.example:9443 --gateway vpn.acme.example:7444
+acxelin-qvpn invite alice --dir pki --enroll https://ca.acme.example:9443 --gateway vpn.acme.example:1194
 ```
 
 ```
-wrote alice.acxinvite: it lets alice enroll once before 2026-10-20T15:04:40+00:00 and then connect to vpn.acme.example:7444.
+wrote alice.acxinvite: it lets alice enroll once before 2026-10-20T15:04:40+00:00 and then connect to vpn.acme.example:1194.
 Send it through a channel you trust (it holds a one-time token and the CA fingerprint the device will trust).
 ```
 
-The file holds the enrollment address, the CA fingerprint the laptop will trust, the gateway and a one-time token, so Alice does not copy four values by hand. It is valid for 24 hours (`--hours` changes that). If the gateway's `users` list is not empty, add `alice` to it.
+The file holds the enrollment address, the CA fingerprint the laptop will trust, the OpenVPN gateway and its name, and a one-time token, so Alice does not copy four values by hand. It is valid for 24 hours (`--hours` changes that). If the gateway's `users` list is not empty, add `alice` to it.
 
 ### Step 6: Alice connects
 
 Alice installs the desktop app (section 3), opens it, chooses **Choose the invitation file**, picks `alice.acxinvite`, chooses a passphrase for this computer's key (at least 8 characters), and presses **Connect**. Alice's computer asks once for administrator approval, because the VPN changes the computer's network. The window then says **Protected**, and the tray shield turns green.
 
-Without the app, in an administrator terminal: `acxelin-qvpn join alice.acxinvite`. It enrolls (the key is made on the laptop, never leaves it, and is stored encrypted) and connects.
+Without the app: `acxelin-qvpn join alice.acxinvite`. It enrolls (the key is made on the laptop, never leaves it, and is stored encrypted), then runs OpenVPN on Linux (in an administrator terminal), or writes `qvpn.ovpn` for OpenVPN GUI or Tunnelblick on Windows and macOS.
 
 ## 5. Everyday tasks
 
@@ -267,8 +270,8 @@ Without the app, in an administrator terminal: `acxelin-qvpn join alice.acxinvit
 | Renew what expires soon and refresh the CRL | `acxelin-qvpn ca maintain --dir pki` (daily) |
 | See a site's tunnels | `acxelin-qvpn status --config site.toml` (add `--json`) |
 | Check strongSwan supports ML-KEM | `acxelin-qvpn check` |
-| See whether this computer is protected | `acxelin-qvpn status` (add `--details` for algorithms and key timing) |
-| Disconnect this computer | `acxelin-qvpn disconnect` |
+| See whether this computer is protected | `acxelin-qvpn status` (add `--details` for the algorithms) |
+| Disconnect this computer and lift the kill switch | `acxelin-qvpn disconnect` |
 | Check a CA folder or a configuration | `acxelin-qvpn doctor --ca pki --config site.toml` |
 | Export the VPN's cryptography for an audit | `acxelin-qvpn inventory --config site.toml --config gateway.toml --cbom vpn-cbom.json` |
 
@@ -286,29 +289,29 @@ Or, in the console, **Revoke** next to a person (People) or **Revoke site** unde
 
 | Who notices | How long |
 |---|---|
-| A gateway that reads that `crl.pem` | It cuts the revoked site's tunnel, or removes the revoked person from WireGuard, within 15 seconds (it checks every 15 seconds; measured: 14 s for a person, within 20 s until a site's tunnel closed). |
+| A gateway that reads that `crl.pem` | It cuts the revoked site's tunnel, or the revoked person's OpenVPN connection, within 15 seconds (it checks every 15 seconds; measured within 20 s until a site's tunnel closed), and refuses the person at every new connection. |
 | A gateway on another machine | It needs the new CRL: set `crl_url` in its configuration, and it fetches the list every `crl_every` seconds (60 by default), so add up to that. |
-| The revoked person's app, tray and `acxelin-qvpn status` | At the computer's next key renewal, within 2 minutes (`rotate_minutes`; measured: about 68 s). Until then they can still say **Protected**, although the gateway no longer passes the computer's traffic: the computer only learns of the revocation when it next asks for a key. It then says **Not protected**, revoked, and stops asking. |
+| The revoked person's app, tray and `acxelin-qvpn status` | As soon as OpenVPN reconnects after the gateway cut it off, moments later: the gateway answers `revoked`, and the app says **Not protected**, revoked, and stops trying. |
 
 ### Limit what a person can reach
 
 By default everyone in `users` is told every route in `routes`. To give a person only some of them, add a table to the gateway configuration:
 
 ```
-[wireguard.access]
+[openvpn.access]
 "alice@acme.example" = ["192.168.10.0/24"]
 "bob@acme.example" = ["192.168.30.0/24", "192.168.40.0/24"]
 ```
 
 Each network must lie inside `routes`, the person must be in `users` (if you use it), and IPv4 only. People with no entry get all routes, as before. Check the result with `acxelin-qvpn access show --config gateway.toml`.
 
-Two things make it true. The person is told only their networks at their next key agreement. And on a Linux gateway that manages its interface, the gateway loads packet-filter rules (nftables) that drop everything from their tunnel address that is not going to one of their networks, including other people's addresses and the gateway itself. The rules are loaded before the person is told their address; if they cannot be loaded the person is refused, and the gateway will not start without `nft` when anyone is restricted. A change to the table takes effect at once, and a change whose rules cannot be loaded is not applied.
+Two things make it true. The person's computer is told only their networks when it connects. And on a Linux gateway that manages its interface, the gateway loads packet-filter rules (nftables) that drop everything from their tunnel address that is not going to one of their networks, including other people's addresses and the gateway itself. The rules are loaded before the person is told their address; if they cannot be loaded the person is refused, and the gateway will not start without `nft` when anyone is restricted. A change to the table takes effect at once, and a change whose rules cannot be loaded is not applied.
 
 Limits: the enforcement is Linux only. Where `manage_interface = false` (a gateway you run yourself, or on another platform) the gateway cannot load rules: run `acxelin-qvpn access rules --config gateway.toml` and load the output into your own firewall, and re-run it when someone gets their first address. Without the rules the routes are advice, which anyone can bypass. The rules apply to traffic that crosses the gateway; they do not look inside it. Full-tunnel gateways cannot use `access`.
 
 ### Split tunnel or full tunnel
 
-By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[wireguard]`, all of the laptops' traffic goes through the gateway, which forwards it with NAT, and laptops get a kill switch. The kill switch blocks traffic outside the tunnel while protection is down: on Linux and macOS it stays in place while the app reconnects, while on Windows the block follows the tunnel and can lift for a moment while the tunnel is recreated.
+By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects; `acxelin-qvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
 
 ### A partner gateway that cannot do hybrid ML-KEM
 
@@ -346,8 +349,8 @@ large key does not fit IKEv2's first, unencrypted message well. The key agreemen
 certificates and AES-256. The older `cnsa2` uses ML-KEM-1024 alone, which is not NSA's IKEv2 form; it still works, the gateway
 warns at start, and both gateways of a tunnel move to `cnsa2-rfc9370` together. Every peer of the site must use a CNSA 2.0 profile (they share
 one key agreement service), and both gateways need ML-DSA-87 certificates: `acxelin-qvpn ca issue site NAME --algorithm ML-DSA-87`.
-A gateway with another certificate refuses to start and says why. WireGuard remote access cannot meet CNSA 2.0 (Curve25519
-and ChaCha20 are outside the suite), so a CNSA 2.0 network leaves it off.
+A gateway with another certificate refuses to start and says why. For remote access, the OpenVPN gateway's `cnsa2_only = true`
+admits only ML-KEM-1024 and ML-DSA-87 (section 4).
 
 ### For an audit
 
@@ -375,10 +378,10 @@ Your browser opens, already signed in. If there is no certificate authority yet,
 | Tab | What you do there |
 |---|---|
 | **Sites** | Add each site gateway by its status address (`metrics` in its `[site]`) to see its tunnels: state, key exchange, encryption, whether the PPK is in use, the last key rotation, traffic and the peer's certificate. **Revoke site** revokes a peer site's certificate with the console's CA, as `ca revoke` does; the site then shows **Revoked**. **Remove** only stops the console reading a site. Both ask once more; an unconfirmed click lapses after 6 seconds and says so. |
-| **People** | The first time, say where invitations point: the enrollment service and the WireGuard gateway's key agreement address (port 7444 by default; 7443 is the site-to-site port). Then invite a person and download their invitation file. Invitations not used yet are listed with when they were made; **Cancel** makes one unusable (the enrollment service refuses it). Add the WireGuard gateway by its status address to see who is connected now and since when, their traffic, when their key was last renewed, and the gateway's uptime. Revoke a person in two clicks; the gateway cuts them off within 15 seconds (section 5). |
+| **People** | The first time, give the OpenVPN gateway's name; the enrollment address and port follow from it (a gateway `acxelin-qvpn setup` made next to the console's CA is found by itself). Then invite a person and download their invitation file. Invitations not used yet are listed with when they were made; **Cancel** makes one unusable (the enrollment service refuses it). Add the gateway by its status address to see who is connected now and since when, and the gateway's uptime. Revoke a person in two clicks; the gateway cuts them off within 15 seconds (section 5). |
 | **Health** | Whether this computer can run the console and its CA, whether the CA, its CRL and its certificates are in good shape, and whether every site and gateway answers. Every problem says what to do. It also shows the CA folder, for the command line's `--dir`. |
 
-Invitations and revocations, from the console or the command line, are written to `audit.jsonl` in the CA folder, which only you can read. The People tab shows the latest of them together with enrollments, refused enrollments and renewals from the enrollment service's log beside it. Each gateway keeps its own access history in `audit.jsonl` next to its address leases (connected, new device, refused and why, cut off after a revocation, stopped renewing; not the renewals every few minutes), and the People tab merges it in. No token, key or passphrase is written. Each laptop keeps its own `audit.jsonl` of kill-switch changes in its tunnel folder; the app's connection details and `acxelin-qvpn status --details` show the last one.
+Invitations and revocations, from the console or the command line, are written to `audit.jsonl` in the CA folder, which only you can read. The People tab shows the latest of them together with enrollments, refused enrollments and renewals from the enrollment service's log beside it. Each gateway keeps its own access history in `audit.jsonl` next to its address leases (connected, refused and why, cut off after a revocation, disconnected), and the People tab merges it in. No token, key or passphrase is written. Each laptop keeps its own `audit.jsonl` of kill-switch changes in its kill switch's folder; the app's connection details and `acxelin-qvpn status --details` show the last one.
 
 The console listens only on the machine it runs on. For a remote server, forward a port and ask the running console for a fresh link:
 
@@ -391,26 +394,23 @@ Run the second command in that SSH session, then open the address it prints on y
 
 ## 7. The desktop app
 
-1. A shield appears in the system tray (the Windows taskbar corner, the macOS menu bar, the Linux panel). Green with a tick is **Protected**, amber is **Connecting**, dark amber with an exclamation mark is **Degraded**, red is **Not protected**, grey is disconnected or not set up. Hover over it for the words.
+1. A shield appears in the system tray (the Windows taskbar corner, the macOS menu bar, the Linux panel). Green with a tick is **Protected**, amber is **Connecting**, red is **Not protected**, grey is disconnected or not set up. Hover over it for the words.
 2. The Acxelin QVPN window opens. The first time, open the invitation file, choose a passphrase for this computer (at least 8 characters), and press **Connect**. Next time, enter only the passphrase. A file that is not an invitation is refused with a message, and the invitation stays unused. The window opens only from the tray (or the address `acxelin-qvpn app` prints); opened any other way, it says so.
 3. The tray menu has **Open Acxelin QVPN**, **Disconnect**, **Start at login** and **Quit and disconnect**. Closing the window leaves the VPN connected.
 
 | The window says | Meaning |
 |---|---|
-| **Protected** | The tunnel has completed a handshake with a key from the latest post-quantum key agreement. The next line names the key exchange, the gateway's certificate algorithm and how often the key is renewed. |
-| **Connecting** | Keys are agreed; the tunnel has not completed its first handshake yet. |
-| **Degraded** | Key renewal is failing, but the tunnel still works, so it stays on its last key for at most the minutes shown (15 by default), then stops. A revoked computer is never degraded: it is cut off at once. |
+| **Protected** | OpenVPN's tunnel is up. The next line names the key exchange and whether the connection is CNSA 2.0; the connection details add the gateway's certificate algorithm. |
+| **Connecting** | OpenVPN is connecting, or reconnecting after the connection dropped. |
 | **Not protected** | The gateway could not be reached or refused this computer; the reason follows, with the gateway's address. It retries on its own; with a full tunnel, internet traffic stays blocked meanwhile. A revoked computer stops retrying and says so: disconnect, then open the new invitation your administrator sends. |
-
-Connection details say when the key was last renewed. If renewals stop, the window says so in words: when the key is more than twice its renewal period old ("has not been renewed for 62 min"), and, when the gateway cannot be reached, how many tries in a row have failed and when the last good key was agreed. `acxelin-qvpn status --details` prints the same.
 
 Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo acxelin-qvpn app` in Terminal. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
 
-**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser.
+**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7; the window links to it when it is missing.
 
 ## 8. Running it in production
 
-**Docker.** Run the gateway image with `--network host --cap-add NET_ADMIN` and `/etc/acxelin-vpn` mounted. With no command it runs the site in `/etc/acxelin-vpn/site.toml`; `gateway --config /etc/acxelin-vpn/gateway.toml` runs the WireGuard gateway instead. Add `--restart unless-stopped`.
+**Docker.** Run the gateway image with `--network host --cap-add NET_ADMIN` and `/etc/acxelin-vpn` mounted. With no command it runs the site in `/etc/acxelin-vpn/site.toml`; `gateway --config /etc/acxelin-vpn/gateway.toml` runs the OpenVPN gateway instead (add `--device /dev/net/tun`). Add `--restart unless-stopped`.
 
 **systemd.** `deploy/systemd` has:
 
@@ -418,7 +418,7 @@ Only the background VPN service runs with administrator rights; the tray and the
 |---|---|---|
 | `strongswan-pqc.service` | strongSwan's charon from `/opt/strongswan` | |
 | `acxelin-vpn-ipsec.service` | `acxelin-qvpn up`, after strongSwan | `/etc/acxelin-vpn/site.toml` |
-| `acxelin-vpn-wireguard.service` | `acxelin-qvpn gateway` | `/etc/acxelin-vpn/gateway.toml` |
+| `acxelin-vpn-openvpn.service` | `acxelin-qvpn gateway` (OpenVPN) | `/etc/acxelin-vpn/gateway.toml` |
 | `acxelin-vpn-enroll.service` | `acxelin-qvpn ca serve`, as user `acxelin` | `/var/lib/acxelin-vpn/ca`, `/etc/acxelin-vpn/enroll` |
 | `acxelin-vpn-ca-maintain.timer` | `acxelin-qvpn ca maintain` daily, as user `acxelin` | `/var/lib/acxelin-vpn/ca` |
 
@@ -434,52 +434,51 @@ The CA's passphrase for the last two goes in `/etc/acxelin-vpn/ca.env` as `ACXEL
 
 ### Monitoring
 
-With `metrics = "HOST:PORT"`, a site serves `/metrics` (Prometheus) and `/status` (JSON); so does the WireGuard gateway.
+With `metrics = "HOST:PORT"`, a site serves `/metrics` (Prometheus) and `/status` (JSON); so does the OpenVPN gateway.
 
 | Metric | Meaning |
 |---|---|
 | `acxelin_vpn_tunnel_up{peer}` | 1 while the site's tunnel to that peer is installed |
 | `acxelin_vpn_bytes_total{peer,direction}` | traffic through the tunnel |
 | `acxelin_vpn_events_total{event}` | key agreements, rotations, refusals and revoked peers |
-| `acxelin_vpn_wireguard_client_up{user}` | 1 while that person's computer has completed a handshake in the last three minutes |
-| `acxelin_vpn_wireguard_bytes_total`, `acxelin_vpn_wireguard_events_total` | the same for remote access |
-| `acxelin_vpn_tunnel_in_grace{peer}`, `acxelin_vpn_wireguard_client_in_grace{user}` | 1 while that peer or person is running on its last keys under the outage grace (below) |
-| `acxelin_vpn_tunnel_grace_remaining_seconds{peer}`, `acxelin_vpn_wireguard_client_grace_remaining_seconds{user}` | seconds until the grace's hard cap, only while in grace |
+| `acxelin_vpn_openvpn_clients{cnsa2}` | people connected now, CNSA 2.0 or not |
+| `acxelin_vpn_openvpn_events_total{event}` | connections, refusals, revoked and replaced devices |
+| `acxelin_vpn_tunnel_in_grace{peer}` | 1 while that peer is running on its last keys under the outage grace (below) |
+| `acxelin_vpn_tunnel_grace_remaining_seconds{peer}` | seconds until the grace's hard cap, only while in grace |
 
-`events_total{event="grace_used"}` counts how many times a peer or person entered the grace. `/status` shows the same per peer or person: `in_grace`, and while in grace `grace_elapsed_s`, `grace_remaining_s` and `grace_cap_s`.
+`events_total{event="grace_used"}` counts how many times a peer entered the grace. `/status` shows the same per peer: `in_grace`, and while in grace `grace_elapsed_s`, `grace_remaining_s` and `grace_cap_s`.
 
 ### Riding out a key agreement outage
 
-The VPN fails closed when key agreement stops: a person's computer that has not agreed new keys for three rotations plus 30 seconds (6.5 minutes at the default two-minute rotation) is removed from the gateway, and a site's tunnel is cut after three rotations plus two minutes without a key agreement. So an outage of the key agreement service, or a partition between the sides, of more than a few minutes disconnects everyone, although nobody was revoked.
+This concerns sites. The VPN fails closed when key agreement stops: a site's tunnel is cut after three rotations plus two minutes without a key agreement. So an outage of the key agreement service, or a partition between the sites, of longer than that disconnects them, although nobody was revoked. (People's computers have no separate key agreement: OpenVPN takes their keys from its own TLS session.)
 
-`outage_grace_minutes` lets you accept a longer outage. It is **off (0) by default**, which behaves exactly as described above. Set it in `[wireguard]` of `gateway.toml`, or on a `[[peer]]` of a site, to a number of minutes between 0 and 1440 (24 hours):
+`outage_grace_minutes` lets you accept a longer outage. It is **off (0) by default**, which behaves exactly as described above. Set it on a `[[peer]]` of a site, to a number of minutes between 0 and 1440 (24 hours):
 
 ```toml
-[wireguard]
-rotate_minutes = 2
-outage_grace_minutes = 30     # needs crl = "..."
+[[peer]]
+rotate_minutes = 60
+outage_grace_minutes = 30     # needs crl = "..." in [site]
 ```
 
-- **The cap is hard.** A person or peer whose last key agreement is older than the normal limit plus the grace is removed or cut, whatever else is happening, even if the key agreement service never comes back. Nothing extends it.
-- **Revocation is never delayed.** Revocation is checked first, every 15 seconds, grace or not. Someone revoked while in the grace is removed or cut at the next pass, as soon as the gateway has the new CRL.
+- **The cap is hard.** A peer whose last key agreement is older than the normal limit plus the grace is cut, whatever else is happening, even if the key agreement service never comes back. Nothing extends it.
+- **Revocation is never delayed.** Revocation is checked first, every 15 seconds, grace or not. A peer revoked while in the grace is cut at the next pass, as soon as the gateway has the new CRL.
 - **It needs a usable CRL.** The grace applies only while the CRL is present, signed by your CA and not expired, and `outage_grace_minutes` above 0 needs `crl` to be set. If the CRL is missing, damaged or expired, nothing shows that the silent peer is not revoked, so the normal limit applies at once. A site peer also gets no grace for a certificate the controller has not seen since it started.
 - **You can see it.** Each entry into and exit from the grace is one warning line in the log, never one per pass. The `/status` page served at `metrics = "HOST:PORT"` shows `in_grace` with the time elapsed and remaining; the metrics above export the same.
 
-**The trade-off.** A person or peer in the grace keeps running on keys that are older than the design intends: the WireGuard pre-shared key, or the IPsec PSK and PPK, from the last key agreement. Recorded traffic is not exposed by this alone: to use the longer window, an attacker who recorded it would also have to hold that old pre-shared key, which is exactly what the post-quantum key agreement protects. What the grace does weaken is the speed at which a stolen device or key stops being useful when the gateway cannot learn of the revocation: the gateway acts on the CRL it has, so a certificate revoked during an outage that also keeps the new CRL from reaching the gateway (`crl_url` unreachable) stays connected until the CRL arrives or the cap ends, whichever is first. The cap you choose is therefore the longest you accept that. A CRL file also expires (`ca crl` signs one for seven days by default), and once it has, the grace ends.
+**The trade-off.** A peer in the grace keeps running on keys that are older than the design intends: the IPsec PSK and PPK from the last key agreement. Recorded traffic is not exposed by this alone: to use the longer window, an attacker who recorded it would also have to hold that old pre-shared key, which is exactly what the post-quantum key agreement protects. What the grace does weaken is the speed at which a stolen device or key stops being useful when the gateway cannot learn of the revocation: the gateway acts on the CRL it has, so a certificate revoked during an outage that also keeps the new CRL from reaching the gateway (`crl_url` unreachable) stays up until the CRL arrives or the cap ends, whichever is first. The cap you choose is therefore the longest you accept that. A CRL file also expires (`ca crl` signs one for seven days by default), and once it has, the grace ends.
 
-**How to choose.** Start from the longest outage you want to ride out without a call to the on-call engineer, and no longer than you would accept for a revoked device to stay connected if the CRL could not reach the gateway. Begin with the shortest value that covers the outages you have actually had, and raise it only with evidence. Sites that rotate every 60 minutes already tolerate a silent peer for three hours and two minutes before the grace starts; they need a grace only for longer outages. Keep the CA's `ca maintain` daily so the CRL is always current.
+**How to choose.** Start from the longest outage you want to ride out without a call to the on-call engineer, and no longer than you would accept for a revoked site to stay connected if the CRL could not reach the gateway. Begin with the shortest value that covers the outages you have actually had, and raise it only with evidence. Sites that rotate every 60 minutes already tolerate a silent peer for three hours and two minutes before the grace starts; they need a grace only for longer outages. Keep the CA's `ca maintain` daily so the CRL is always current.
 
 **Limits to know before relying on it.**
 
-- For remote access, the computer keeps its own side of the grace: when its key agreement fails while the tunnel still handshakes, it stays on the last key, shown as **Degraded**, for at most `keep_minutes` (15 by default; 0 restores the old behaviour of dropping at once). The administrator sets it for a person with `acxelin-qvpn invite --keep-minutes N`; a computer can override it with `connect --keep-minutes N`. It never outlasts the gateway: once the gateway removes the computer, handshakes stop and the computer drops within about three minutes. A revoked computer (or a gateway that cannot read its revocation list) is cut off at once, never degraded. With a full tunnel, a key agreement that times out means the tunnel itself is dead, so the computer drops at once and reconnects directly. Nothing on the wire changed: older gateways work, and an older app ignores the setting in a newer invitation.
 - For sites, the grace only stops this software from cutting the tunnel. strongSwan's own lifetimes still apply: it keeps rekeying with the last two PPKs it holds, which has not been tested over a long outage here.
-- Tests exercise the logic with a stand-in for `wg` and charon. The drill in `docs/outage-drill.md` is how you check it on two real machines.
+- Tests exercise the logic with a stand-in for charon; it has not been run through a real outage between two machines.
 
 ## 9. How keys are agreed
 
 1. **Mutual TLS.** One side connects to the other's key agreement service (port 7443) over TLS 1.3 with a hybrid ML-KEM group (X25519MLKEM768, SecP384r1MLKEM1024 or SecP256r1MLKEM768). Both present ML-DSA certificates from your CA, checked against the CRL. Anything else is refused.
-2. **Keys from the session.** Both sides derive the same secrets from that TLS session (an RFC 5705 exporter): for IPsec the IKE PSK, the PPK and its id; for WireGuard the pre-shared key. Nothing secret crosses the network.
-3. **Rotation.** Sites agree new keys every `rotate_minutes` (60 by default), people's computers every two minutes. A side that stops re-agreeing is removed after three missed rotations, or later if you set `outage_grace_minutes` (section 8).
+2. **Keys from the session.** Both sides derive the same secrets from that TLS session (an RFC 5705 exporter): the IKE PSK, the PPK and its id. Nothing secret crosses the network. (People's computers do not use this: OpenVPN takes its data-channel keys from its own TLS 1.3 session.)
+3. **Rotation.** Sites agree new keys every `rotate_minutes` (60 by default). A site that stops re-agreeing is cut after three missed rotations, or later if you set `outage_grace_minutes` (section 8).
 4. **Revocation.** A revoked certificate gets no new keys, and its tunnel is cut.
 
 ### Keys from quantum key distribution (site-to-site)
@@ -544,11 +543,11 @@ Juniper, Fortinet or Palo Alto gateway.
 | A tunnel stays `CONNECTING` | The key agreement port or IPsec's UDP 500 and 4500 are blocked, or the names in the configuration differ from the certificates. | Open the ports; `name` must equal the certificate's name. `doctor --config` checks the files. |
 | **Not protected** with `revoked` in the app | This computer's certificate was revoked. | Ask the administrator for a new invitation. |
 | Every peer is refused after a week | The CRL has expired, and the VPN fails closed. | Run `acxelin-qvpn ca maintain --dir pki` now, and schedule it daily. |
-| A person or peer shows `in_grace` in `/status`, or the log says `running on its last keys under the outage grace` | Key agreement with it has stopped, and `outage_grace_minutes` is keeping it up on its last keys. It will be removed or cut when the grace ends. | Find out why key agreement stopped: the key agreement service on port 7443, the network between the two sides, or the CA's CRL. Everything returns to normal at the next key agreement. |
+| A peer shows `in_grace` in `/status`, or the log says `running on its last keys under the outage grace` | Key agreement with it has stopped, and `outage_grace_minutes` is keeping it up on its last keys. It will be cut when the grace ends. | Find out why key agreement stopped: the key agreement service on port 7443, the network between the two sides, or the CA's CRL. Everything returns to normal at the next key agreement. |
 | `stopped renewing its key; the outage grace does not apply because the CRL cannot be used` | The CRL is missing, damaged or expired, so nothing shows the silent peer is not revoked. | Run `acxelin-qvpn ca maintain --dir pki` and make sure the gateway has the new CRL. |
 | `The CA key is locked` in the console | The console restarted and forgot the passphrase. | Enter the passphrase again. |
 | `doctor` exits 2 | A check failed. | The line marked `FAIL` names the problem and the fix. |
-| `would run code with administrator rights that an ordinary user can change` | The tray or `acxelin-qvpn install` was started from a copy installed for one user. | Use the Windows Setup, the Linux package, or a copy an administrator installed under `/opt` (section 3). |
+| `would run code with administrator rights that an ordinary user can change` | The tray was started from a copy installed for one user. | Use the Windows Setup, the Linux package, or a copy an administrator installed under `/opt` (section 3). |
 
 ### Exit codes
 
@@ -556,13 +555,13 @@ Juniper, Fortinet or Palo Alto gateway.
 
 ## 11. Questions
 
-**Is WireGuard itself post-quantum?** WireGuard's own handshake stays classical. What Acxelin QVPN adds is the pre-shared key: it comes from a post-quantum key agreement and is mixed into every WireGuard handshake, so recorded traffic stays protected even if the classical handshake is broken later.
+**Is OpenVPN itself post-quantum?** OpenVPN 2.7 with OpenSSL 3.5 is: the gateway admits ML-KEM key exchange only (ML-KEM-1024 first, hybrid ML-KEM for older computers, never a classical group) and ML-DSA certificates, and the data-channel keys come from that TLS 1.3 session.
 
 **Do phones work?** Not yet. Phones and the IKEv2 clients built into operating systems cannot do the post-quantum key agreement.
 
 **Can I keep my existing strongSwan?** Yes, if it is 6.0.2 or newer and built against OpenSSL 3.5. `acxelin-qvpn check` says whether it offers ML-KEM.
 
-**How fast does a revocation take effect?** At the gateway, within 15 seconds when it reads the CRL file, for sites and people alike, plus up to `crl_every` seconds (60 by default) where it fetches the CRL with `crl_url`. The person's own app and `status` say so at the computer's next key renewal, within 2 minutes. Section 5 has the measured times.
+**How fast does a revocation take effect?** At the gateway, within 15 seconds when it reads the CRL file, for sites and people alike, plus up to `crl_every` seconds (60 by default) where it fetches the CRL with `crl_url`. The person's own app and `status` say so as soon as OpenVPN reconnects, moments after the gateway cuts it off. Section 5 has the measured times.
 
 **Does it contact the internet?** Only the addresses you configure: peers, gateways, the enrollment service and a `crl_url`. It never contacts Acxelin Quantum.
 
@@ -571,16 +570,15 @@ Juniper, Fortinet or Palo Alto gateway.
 ## 12. Limits
 
 - A peer with `classical_fallback` may run a classical tunnel, which is NOT QUANTUM SAFE; the site is quantum safe only for the peers that negotiated hybrid ML-KEM.
-- WireGuard's handshake is classical; the post-quantum part is the pre-shared key (see Questions).
+- People's computers need OpenVPN 2.7 or newer built with OpenSSL 3.5 (installed separately); older builds cannot do ML-KEM.
 - IKE does not sign with ML-DSA certificates: strongSwan 6.1 cannot load them (checked with `deploy/mldsa_ike_check.py`). IKE authenticates with a PSK, and mixes in a PPK, both derived from ML-DSA mutual TLS between the gateways.
 - Phones are not supported.
-- On Windows, the kill switch can lift for a moment while the tunnel is recreated.
 - The desktop installers are not code-signed yet.
 - **macOS: the tray cannot start the VPN service from the Applications folder.** An app you drag there belongs to you, and any
   administrator account can rename or replace an app in that folder, so starting it with administrator rights would let other
   software running as you become the administrator. The tray refuses and says so. On a Mac, start the service yourself in
   Terminal with `sudo acxelin-qvpn app`, which serves the same window in your browser (section 7). A proper fix needs a separately
   installed, root-owned helper, which is not built yet.
-- The outage grace (section 8) keeps people and sites connected on their last keys for up to the time you set, at most 24 hours. It never outlasts the CRL, and a certificate revoked while the new CRL cannot reach the gateway stays connected until the CRL arrives or the cap ends. For remote access, the computer's own software still takes its tunnel down when its own key agreement fails.
-- A revoked site or person keeps access until their gateway has the new CRL: up to 15 seconds, plus `crl_every` when it is fetched. The revoked computer itself can still say **Protected** for up to one key renewal (2 minutes) after the gateway cut it off.
+- The outage grace (section 8) keeps sites connected on their last keys for up to the time you set, at most 24 hours. It never outlasts the CRL, and a certificate revoked while the new CRL cannot reach the gateway stays connected until the CRL arrives or the cap ends.
+- A revoked site or person keeps access until their gateway has the new CRL: up to 15 seconds, plus `crl_every` when it is fetched.
 - The tunnels have been tested in Linux network namespaces and on GitHub's Windows and macOS runners, not on your network. Test on your own laptops and gateways before a wide rollout.

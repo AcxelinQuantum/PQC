@@ -38,7 +38,8 @@ def run(*argv):
 
 def invitation_text(**extra):
     return json.dumps({"acxelin_invite": 1, "name": "bob", "enroll": "https://127.0.0.1:1", "ca_fingerprint": "ab" * 32,
-                       "gateway": "127.0.0.1:7444", "expires": "2099-01-01T00:00:00+00:00", "token": "0123abcd.secret"} | extra)
+                       "gateway": "127.0.0.1:1194", "transport": "openvpn", "gateway_name": "localhost", "expires": "2099-01-01T00:00:00+00:00",
+                       "token": "0123abcd.secret"} | extra)
 
 
 def test_v5_a_setup_exe_install_is_never_told_to_use_pip(monkeypatch):
@@ -70,7 +71,7 @@ def test_v6_the_cli_says_where_the_consoles_ca_is_when_there_is_no_pki_here(tmp_
     assert code == 1 and "console" not in out, "no console CA either: the error stays as it was"
     console_ca = tmp_path / "console" / "ca"
     CA.init(console_ca, "Console Root")
-    for argv in (("ca", "list"), ("invite", "x", "--enroll", "https://ca.example:9443", "--gateway", "vpn.example:7444")):
+    for argv in (("ca", "list"), ("invite", "x", "--enroll", "https://ca.example:9443", "--gateway", "vpn.example:1194")):
         code, out = run(*argv)
         assert code == 1 and out.startswith("error: ") and str(console_ca) in out and "--dir" in out and out.count("\n") == 1, out
     assert run("ca", "list", "--dir", str(console_ca))[0] == 0
@@ -122,17 +123,17 @@ def test_v11_status_finds_the_window_running_without_a_tunnel(tmp_path, monkeypa
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     window = app.App(folder=tmp_path / ".acxelin-vpn", apply=False)
 
-    class Agreed:
+    class Connecting:
         def status(self):
-            return {"state": "agreed", "gateway": "vpn.example:7444", "address": "10.99.0.2/24", "error": None}
-    window.client = Agreed()
+            return {"state": "connecting", "gateway": "vpn.example:1194", "address": None, "error": None}
+    window.client = Connecting()
     srv = app.serve(window)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         (tmp_path / ".acxelin-vpn").mkdir(exist_ok=True)
-        (tmp_path / ".acxelin-vpn" / "wg0.app.json").write_text(json.dumps({"port": srv.server_address[1], "token": window.token}))
+        (tmp_path / ".acxelin-vpn" / "qvpn.app.json").write_text(json.dumps({"port": srv.server_address[1], "token": window.token}))
         code, out = run("status")
-        assert "No VPN client is running" not in out and "no tunnel configured (--no-apply)" in out and code == 1, out
+        assert "No VPN client is running" not in out and "Connecting to vpn.example:1194 with OpenVPN" in out and code == 1, out
     finally:
         srv.shutdown()
         srv.server_close()
