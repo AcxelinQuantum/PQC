@@ -266,7 +266,8 @@ def test_every_tab_passes_axe_and_fits_the_screen(browser, console, width, schem
     c.close()
 
 
-def test_a_first_time_administrator_connects_two_sites_step_by_step(browser, tmp_path):
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_first_time_administrator_connects_two_sites_step_by_step(browser, tmp_path, width):
     """From an empty console: the steps say what is next, the form says what each field needs, a mistake is explained next to
     nothing lost, and one download holds each gateway's folder; then the first step shows as done."""
     import io
@@ -275,13 +276,19 @@ def test_a_first_time_administrator_connects_two_sites_step_by_step(browser, tmp
     CA.init(home / "ca", "VPN Root")
     app = vc.build(home)
     server = core.start(app, home, port=0)
-    c = browser.new_context(accept_downloads=True, viewport={"width": 1280, "height": 900})
+    c = browser.new_context(accept_downloads=True, viewport={"width": width, "height": 900})
     page = c.new_page()
     try:
         page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
         steps = page.get_by_role("list", name="Connecting two sites")
         steps.wait_for()
         assert steps.locator("[aria-current=step]").inner_text() == "Prepare both gateways"
+        assert page.get_by_role("group", name="Site A · Headquarters waits").is_visible()
+        assert page.get_by_role("group", name="Site B · Branch connects").is_visible()
+        assert page.get_by_text("ssh -N -L 127.0.0.1:19101:127.0.0.1:9101 SITE_A_SSH", exact=True).is_visible()
+        assert page.get_by_text("ssh -N -L 127.0.0.1:29101:127.0.0.1:9101 SITE_B_SSH", exact=True).is_visible()
+        assert page.get_by_role("button", name="Refresh tunnel status").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert page.locator("#a-sname").get_attribute("aria-required") == "true"
         page.locator("#a-sname").fill("hq.acme.example")
         page.locator("#a-saddress").fill("203.0.113.10")
