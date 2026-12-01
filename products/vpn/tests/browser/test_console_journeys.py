@@ -260,6 +260,53 @@ def test_every_tab_passes_axe_and_fits_the_screen(browser, console, width, schem
         page.get_by_role("tab", name=tab).click()
         page.get_by_role("heading", name=tab, exact=True).wait_for()
         found[tab] = page.evaluate(run)
+        assert page.evaluate("(ids => new Set(ids).size === ids.length)([...document.querySelectorAll('[id]')].map(e => e.id))"), (tab, "two elements share an id, so a label fills the wrong box")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (tab, "scrolls sideways")
     assert not any(found.values()), found
     c.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_first_time_administrator_connects_two_sites_step_by_step(browser, tmp_path, width):
+    """From an empty console: the steps say what is next, the form says what each field needs, a mistake is explained next to
+    nothing lost, and one download holds each gateway's folder; then the first step shows as done."""
+    import io
+    import zipfile
+    home = tmp_path / "fresh"
+    CA.init(home / "ca", "VPN Root")
+    app = vc.build(home)
+    server = core.start(app, home, port=0)
+    c = browser.new_context(accept_downloads=True, viewport={"width": width, "height": 900})
+    page = c.new_page()
+    try:
+        page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
+        steps = page.get_by_role("list", name="Connecting two sites")
+        steps.wait_for()
+        assert steps.locator("[aria-current=step]").inner_text() == "Prepare both gateways"
+        assert page.get_by_role("group", name="Site A · Headquarters waits").is_visible()
+        assert page.get_by_role("group", name="Site B · Branch connects").is_visible()
+        assert page.get_by_text("ssh -N -L 127.0.0.1:19101:127.0.0.1:9101 SITE_A_SSH", exact=True).is_visible()
+        assert page.get_by_text("ssh -N -L 127.0.0.1:29101:127.0.0.1:9101 SITE_B_SSH", exact=True).is_visible()
+        assert page.get_by_role("button", name="Refresh tunnel status").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator("#a-sname").get_attribute("aria-required") == "true"
+        page.locator("#a-sname").fill("hq.acme.example")
+        page.locator("#a-saddress").fill("203.0.113.10")
+        page.locator("#a-snets").fill("10.1.0.0/16")
+        page.locator("#b-sname").fill("branch1.acme.example")
+        page.locator("#b-saddress").fill("198.51.100.7")
+        page.locator("#b-snets").fill("10.2.0.0/33")
+        page.get_by_role("button", name="Download both gateways' files").click()
+        page.get_by_text("network is not valid").wait_for()
+        assert page.locator("#a-sname").input_value() == "hq.acme.example", "a mistake keeps what was typed"
+        page.locator("#b-snets").fill("10.2.0.0/16")
+        with page.expect_download() as d:
+            page.get_by_role("button", name="Download both gateways' files").click()
+        names = zipfile.ZipFile(io.BytesIO(d.value.path().read_bytes())).namelist()
+        assert "hq.acme.example/site.toml" in names and "branch1.acme.example/key.pem" in names
+        page.get_by_text("Next: start each gateway").wait_for()
+        page.wait_for_function("document.querySelector('[aria-current=step]')?.textContent === 'Start them and add them here'")
+        assert page.get_by_role("heading", name="Start each gateway").is_visible()
+    finally:
+        c.close()
+        server.shutdown()

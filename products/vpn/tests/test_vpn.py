@@ -398,7 +398,7 @@ class CharonFailureTest(unittest.TestCase):
         import types
         from unittest import mock
         from acxelin_vpn.charon import CharonError, connect
-        with mock.patch.dict(sys.modules, {"vici": None}), self.assertRaisesRegex(CharonError, r'pip install "acxelin-qvpn\[vpn\]"'):
+        with mock.patch.dict(sys.modules, {"vici": None}), self.assertRaisesRegex(CharonError, "run the QVPN installer again"):
             connect("unix:///var/run/charon.vici")
         fake = types.SimpleNamespace(Session=lambda sock: sock)
         with mock.patch.dict(sys.modules, {"vici": fake}):

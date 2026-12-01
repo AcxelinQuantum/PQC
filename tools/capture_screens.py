@@ -92,7 +92,7 @@ def qguard(browser, tmp):
         page.get_by_role("tab", name="Overview").click()
         page.get_by_text("Nothing needs your attention").wait_for()
         page.wait_for_timeout(500)
-        bottom = page.get_by_text("Nothing needs your attention").bounding_box()
+        bottom = page.get_by_role("region", name="Protected services").bounding_box()
         save(page, "qguard-console.png", clip={"x": 0, "y": 0, "width": 1280, "height": round(bottom["y"] + bottom["height"] + 40)})
         page.close()
     finally:

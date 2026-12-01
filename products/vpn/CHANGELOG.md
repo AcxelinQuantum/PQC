@@ -4,6 +4,11 @@
 
 CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPsec, and 1.x sites keep working.
 
+- `acxelin-qvpn update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. The console shows "Update available" with an Update button, after looking at most once a day (one GET to api.github.com, cached in its home folder); `ACXELIN_NO_UPDATE_CHECK=1` turns that off. The Acxelin QVPN app shows it in its tray menu (the desktop Setup opens its release page).
+  Upgrade: the first update to this version is made from its release folder as before; later ones can use `update`.
+- Installing: double-click `install.cmd` on Windows (no execution-policy step). The installer picks the newest Python from 3.11 to 3.14 and gives the one `winget` command when there is none, checks that the environment was made (on Linux, says which `python3.X-venv` package to add), installs the same optional parts from a checkout as from a release folder, closes a running console or app before replacing it, and adds QVPN Console and the Acxelin QVPN app to the Start menu (Applications on macOS, the application list on Linux). Uninstalling removes them, and takes the bin folder off PATH once it is empty. The command wrappers name `%LOCALAPPDATA%` instead of a fixed path, so user names outside the console's code page work.
+- Windows: the release folder brings OpenSSL 3.5, and the installer puts it next to the product; nothing to set.
+- The release folder and the installer include the desktop app (`[desktop]`); messages that said `pip install "acxelin-qvpn[...]"` now say to run the installer again.
 - WireGuard remote access is removed. A 1.x WireGuard invitation is refused by `join` and the app, and a `[wireguard]` gateway
   file by `gateway` and `doctor`, each in one sentence that says what to do (below). The WireGuard key agreement label, the
   `connect` and `install` commands, `invite --transport` and `--keep-minutes`, and the gateway image's and the Linux package's
@@ -20,6 +25,14 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
 - The console's People tab asks one thing, the name people's computers reach the gateway by. A gateway made by `setup` next to
   the CA is read by itself, with nothing to type. Settings saved by 1.x (a WireGuard gateway) no longer count: the tab asks for
   the OpenVPN gateway's name before it invites anyone.
+- The console's Sites tab walks a first-time administrator through connecting two sites: **Connect two offices** issues
+  both gateways' site certificates from the console's CA and downloads one zip with a folder for each gateway (its
+  `site.toml` with the CNSA 2.0 profile `cnsa2-rfc9370`, certificate chain, key, CA and CRL); then how to start each
+  gateway, and adding it by its status address. Steps show what is done and what is next; a gateway that does not answer, or
+  a tunnel that is not up, says what to check. Every field says what it needs. The zip holds both private keys: copy each
+  folder only to its gateway.
+- Fixed: a revocation message speaks of the person's connection, and `console.run()` defaults to 8901, as the command does
+  (it said 8900, QReadiness's port).
 - The console opens the one already running instead of failing, and moves to a free port when another program holds
   its own.
 - The desktop app (tray and VPN window) runs this computer's OpenVPN 2.7 (the OpenVPN installer on Windows, Tunnelblick or

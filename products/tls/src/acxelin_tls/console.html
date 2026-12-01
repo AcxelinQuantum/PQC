@@ -28,8 +28,6 @@ legend{font-weight:600;font-size:13.5px;color:var(--ink);margin:18px 0 6px;paddi
 .check input{margin-top:3px}
 .form{max-width:620px}
 .form .msg{margin-top:14px}
-.form-row{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:0 14px}
-@media (max-width:560px){.form-row{grid-template-columns:minmax(0,1fr)}}
 .verdict{font:500 17px/1.4 var(--display);color:var(--ink);margin:0 0 10px}
 .verdict.ok{color:var(--ok)}.verdict.bad{color:var(--bad)}
 .downloads{margin-top:8px}
@@ -70,7 +68,14 @@ async function call(path, body, where) {
 const alertBox = () => h("p", {class: "msg", role: "alert"});
 const when = (t) => { if (!t) return ""; const d = new Date(t.replace(/Z?$/, t.endsWith("Z") || /[+-]\d\d:\d\d$/.test(t) ? "" : "Z")); return isNaN(d) ? t : d.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}); };
 const day = (t) => { if (!t) return ""; const d = new Date(t); return isNaN(d) ? t.slice(0, 10) : d.toLocaleDateString(undefined, {dateStyle: "medium"}); };
-const field = (id, label, input, hint) => [h("label", {for: id}, label), input, hint ? h("p", {class: "legend", id: id + "-hint"}, hint) : ""];
+// A field: its label with what it needs (Required, Optional or its default), then what to enter and why, then the box.
+const field = (id, label, input, hint, mark) => {
+  if (mark === "Required") input.setAttribute("aria-required", "true");
+  const about = [mark ? id + "-mark" : "", hint ? id + "-hint" : ""].filter(Boolean).join(" ");
+  if (about) input.setAttribute("aria-describedby", about);
+  return [mark ? h("div", {class: "labelrow"}, h("label", {for: id}, label), h("span", {class: "mark" + (mark === "Required" ? " req" : ""), id: id + "-mark"}, mark)) : h("label", {for: id}, label),
+    hint ? h("p", {class: "hint", id: id + "-hint"}, hint) : "", input];
+};
 function copyable(text, label = "Copy") {
   const b = h("button", {class: "btn quiet small", type: "button"}, label);
   b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy"; } });
@@ -91,6 +96,9 @@ function twoStep(label, aria, confirmText, run) {
 
 // ---- first run, unlock and sign-in
 
+const FIRST = ["Create your certificate authority", "Protect your first service", "Start QGuard and check it"];
+const firstSteps = (now) => h("ol", {class: "steps", "aria-label": "Getting started"}, FIRST.map((t, i) => h("li", {class: i < now ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null}, t, i < now ? h("span", {class: "sr"}, " (done)") : "")));
+
 function signedOut() {
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "This link has expired"),
     h("p", {class: "lede"}, "Each launch link works once. In a terminal, run ", h("code", {class: "cmd"}, "acxelin-qguard console"), " to open a new one."),
@@ -98,18 +106,20 @@ function signedOut() {
 }
 
 function createCa() {
-  const name = h("input", {type: "text", id: "ca-name", autocomplete: "off", placeholder: "for example: Acme Corp Root CA", required: true});
-  const pass = h("input", {type: "password", id: "ca-pass", autocomplete: "new-password", "aria-describedby": "ca-pass-hint"});
+  const name = h("input", {type: "text", id: "ca-name", autocomplete: "off", placeholder: "Acme Corp Root CA"});
+  const pass = h("input", {type: "password", id: "ca-pass", autocomplete: "new-password"});
   const again = h("input", {type: "password", id: "ca-pass2", autocomplete: "new-password"});
+  const msg = alertBox();
   const go = async () => {
-    if (pass.value !== again.value) { say("The two passphrases are different. Type the same passphrase in both boxes."); again.select(); return; }
-    try { await call("ca/create", {name: name.value, passphrase: pass.value || null}); state.first = true; await load(); } catch (e) {}
+    if (pass.value !== again.value) { msg.textContent = "The two passphrases are different. Type the same passphrase in both boxes."; again.select(); return; }
+    try { await call("ca/create", {name: name.value, passphrase: pass.value || null}, msg); state.first = true; await load(); } catch (e) { name.focus(); }
   };
-  $("#app").replaceChildren(h("div", {class: "narrow"}, h("p", {class: "mute"}, "Step 1 of 2"), h("h1", {}, "Create your certificate authority"),
-    h("p", {class: "lede"}, "QCertificate is your own certificate authority. It issues the quantum-safe certificates your services and partners use, and nobody outside your organisation holds its key."),
-    ...field("ca-name", "Name", name, ""), ...field("ca-pass", "Passphrase (recommended)", pass, "Protects the authority's key. The console keeps it in memory only, so you type it again after a restart. Without one, the key file is stored unencrypted."),
-    ...field("ca-pass2", "Repeat passphrase", again),
-    h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Create certificate authority")),
+  $("#app").replaceChildren(h("div", {class: "narrow"}, firstSteps(0), h("h1", {}, "Create your certificate authority"),
+    h("p", {class: "lede"}, "QCertificate is your own certificate authority. It issues the quantum-safe certificates your services and partners use, and nobody outside your organisation holds its key. Next, you tell QGuard which service to protect."),
+    ...field("ca-name", "Name", name, "Shown in every certificate it issues, so choose one your team will recognise, such as your company's name and \"Root CA\". It cannot be changed later.", "Required"),
+    ...field("ca-pass", "Passphrase (recommended)", pass, "Protects the authority's key. Keep it in your password manager: without it, nobody can issue or revoke certificates. The console keeps it in memory only, so you type it again after a restart. Left empty, the key file is stored unencrypted."),
+    ...field("ca-pass2", "Repeat passphrase", again, "", "Needed with a passphrase"),
+    h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Create certificate authority")), msg,
     h("details", {style: "margin-top:22px"}, h("summary", {}, "Technical details"), h("p", {class: "legend"}, "The authority signs with ML-DSA-87 (FIPS 204), a post-quantum signature. Its files live in the console's data folder (Settings shows where)."))));
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   name.focus();
@@ -117,10 +127,11 @@ function createCa() {
 
 function unlock() {
   const pass = h("input", {type: "password", id: "unlock-pass", autocomplete: "current-password"});
-  const go = async () => { try { await call("ca/unlock", {passphrase: pass.value}); await load(); } catch (e) { pass.select(); } };
+  const msg = alertBox();
+  const go = async () => { try { await call("ca/unlock", {passphrase: pass.value}, msg); await load(); } catch (e) { pass.select(); } };
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "Unlock the certificate authority"),
     h("p", {class: "lede"}, "The key of " + state.status.name + " is protected by a passphrase. Type it to issue, renew and revoke certificates and to protect services."),
-    ...field("unlock-pass", "Passphrase", pass), h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Unlock"))));
+    ...field("unlock-pass", "Passphrase", pass, "The one chosen when the authority was created. The console keeps it in memory until it stops; it is never written down."), h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Unlock")), msg));
   pass.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   pass.focus();
 }
@@ -182,11 +193,11 @@ async function overviewView() {
     h("td", {"data-label": "Protection"}, PROTECTION(s)), h("td", {"data-label": "Mode"}, pill(s)), h("td", {"data-label": "Seen"}, seen(s))));
   panel.replaceChildren(h("h1", {}, "Overview"),
     h("p", {class: "lede"}, running ? "QGuard is running and protecting the services below." : "QGuard is not running."),
-    h("h2", {}, "Protected services"),
+    h("h2", {}, "Needs attention"),
+    attention.length ? h("ul", {class: "attention"}, attention.map((a) => h("li", {}, a))) : h("p", {class: "empty"}, "Nothing needs your attention."),
+    h("h2", {class: "section"}, "Protected services"),
     list.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "Protected services"}, h("table", {}, h("thead", {}, h("tr", {}, ["Service", "Kind", "Protection", "Mode", "Seen"].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-      : h("div", {}, h("p", {class: "empty"}, "No services yet."), h("button", {class: "btn", type: "button", onclick: () => go("services")}, "Protect a service")),
-    h("h2", {class: "section"}, "Needs attention"),
-    attention.length ? h("ul", {class: "attention"}, attention.map((a) => h("li", {}, a))) : h("p", {class: "empty"}, "Nothing needs your attention."));
+      : h("div", {}, h("p", {class: "empty"}, "No services yet. A service is a website, app, API or database that QGuard puts a quantum-safe connection in front of."), h("button", {class: "btn", type: "button", onclick: () => go("services")}, "Protect a service")));
 }
 
 // ---- services
@@ -197,14 +208,15 @@ async function servicesView() {
   try { await refresh(); } catch (e) { return; }
   const svc = state.services;
   const first = !svc.services.length;
-  const showForm = first || state.editing !== null;
+  const showForm = first || state.editing !== null, startNext = !first && !svc.running;
   const top = [h("h1", {}, first ? "Protect your first service" : "Services"),
     h("p", {class: "lede"}, "A protected service is the name and port people use, and where the service runs now. QGuard sits in between: everything that reaches the service has come over a quantum-safe connection, and the service itself does not change.")];
-  if (first) top.unshift(h("p", {class: "mute"}, "Step 2 of 2"));
-  if (!first && !showForm) top.push(h("div", {class: "row", style: "margin-bottom:8px"}, h("button", {class: "btn", type: "button", onclick: () => { state.editing = ""; servicesView(); }}, "Protect a service")));
+  if (first || startNext) top.unshift(firstSteps(first ? 1 : 2));
+  if (!first && !showForm) top.push(h("div", {class: "row", style: "margin-bottom:8px"}, h("button", {class: startNext ? "btn quiet" : "btn", type: "button", onclick: () => { state.editing = ""; servicesView(); }}, "Protect a service")));
   const items = svc.services.map((s) => serviceItem(s, svc.running));
-  panel.replaceChildren(...top, showForm ? serviceForm(state.editing ? svc.services.find((s) => s.name === state.editing) : null, first) : "",
-    items.length ? h("div", {class: "section"}, ...items) : "", guardSection(svc));
+  // Until QGuard runs, starting it is the next step, so it comes before the list.
+  panel.replaceChildren(...top, startNext ? guardSection(svc) : "", showForm ? serviceForm(state.editing ? svc.services.find((s) => s.name === state.editing) : null, first) : "",
+    items.length ? h("div", {class: "section"}, ...items) : "", startNext || first ? "" : guardSection(svc));
 }
 
 function serviceItem(s, running) {
@@ -237,19 +249,21 @@ function serviceForm(editing, first) {
   const msg = alertBox();
   let kind = editing ? editing.kind : "website";
   const radios = KINDS.map(([v, label, desc]) => h("label", {}, h("input", {type: "radio", name: "kind", value: v, checked: v === kind, onchange: () => { kind = v; sync(); }}), h("span", {}, h("strong", {}, label), h("span", {class: "mute"}, desc))));
-  const host = h("input", {type: "text", id: "s-host", autocomplete: "off", placeholder: "shop.example.com", value: editing ? editing.host : "", "aria-describedby": "s-host-hint"});
-  const port = h("input", {type: "number", id: "s-port", min: "1", max: "65535", value: editing ? String(editing.port) : "443", "aria-describedby": "s-port-hint"});
-  const target = h("input", {type: "text", id: "s-target", autocomplete: "off", placeholder: "127.0.0.1:8080", value: editing ? editing.target : "", "aria-describedby": "s-target-hint"});
-  const pub = h("input", {type: "text", id: "s-pub", autocomplete: "off", placeholder: "/etc/letsencrypt/live/shop.example.com/fullchain.pem", value: editing ? editing.public_cert : ""});
-  const pubKey = h("input", {type: "text", id: "s-pubkey", autocomplete: "off", placeholder: "/etc/letsencrypt/live/shop.example.com/privkey.pem", value: editing ? editing.public_key : ""});
+  const host = h("input", {type: "text", id: "s-host", autocomplete: "off", spellcheck: "false", value: editing ? editing.host : ""});
+  const port = h("input", {type: "number", id: "s-port", min: "1", max: "65535", value: editing ? String(editing.port) : "443"});
+  const target = h("input", {type: "text", id: "s-target", autocomplete: "off", spellcheck: "false", placeholder: "127.0.0.1:8080", value: editing ? editing.target : ""});
+  const pub = h("input", {type: "text", id: "s-pub", autocomplete: "off", spellcheck: "false", placeholder: "/etc/letsencrypt/live/shop.example.com/fullchain.pem", value: editing ? editing.public_cert : ""});
+  const pubKey = h("input", {type: "text", id: "s-pubkey", autocomplete: "off", spellcheck: "false", placeholder: "/etc/letsencrypt/live/shop.example.com/privkey.pem", value: editing ? editing.public_key : ""});
   const watch = h("input", {type: "checkbox", id: "s-watch", checked: editing ? editing.shadow : true});
   const publicBox = h("div", {}, h(first ? "h2" : "h3", {style: "margin-top:22px"}, "Public certificate for browsers"),
     h("p", {class: "legend"}, "Browsers only trust public authorities, and these do not issue quantum-safe certificates yet. With an ordinary public certificate here, browsers connect normally and the key exchange is still quantum-safe. Without one, visitors see \"Your connection is not private\"."),
-    ...field("s-pub", "Full chain file (optional)", pub), ...field("s-pubkey", "Its key file", pubKey));
-  const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching: serve everyone as today and report who would be refused. Turn on enforcement when nobody would be.")));
+    ...field("s-pub", "Full chain file (optional)", pub, "The certificate your website uses today, as a PEM file on this computer. With Let's Encrypt (certbot) it is fullchain.pem in /etc/letsencrypt/live/YOUR-NAME/."),
+    ...field("s-pubkey", "Its key file", pubKey, "The private key that goes with it, such as privkey.pem in the same folder. QGuard reads it where it is; it is not copied.", "Needed with a full chain"));
+  const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching (recommended): serve everyone as today and report who would be refused. Turn on enforcement when nobody would be.")));
   const tech = h("p", {class: "legend"});
+  const EXAMPLE = {website: "shop.example.com", app: "api.example.com", partner: "partners.example.com", tcp: "db.example.com"};
   function sync() {
-    publicBox.hidden = kind !== "website"; watchBox.hidden = kind === "website";
+    publicBox.hidden = kind !== "website"; watchBox.hidden = kind === "website"; host.placeholder = EXAMPLE[kind];
     tech.textContent = "Settings written: policy " + (kind === "website" ? "transition" : "strict") + (kind !== "website" && watch.checked ? ", shadow" : "") + (kind !== "tcp" ? ", forwarded_headers (the app sees the visitor's address and https)" : "") + (kind === "partner" ? ", require_client_cert with QCertificate's revocation list" : "") + ", sni (chosen by name on a shared port).";
   }
   watch.addEventListener("change", sync);
@@ -261,11 +275,11 @@ function serviceForm(editing, first) {
     try { state.services = await call("services/save", body, msg); state.editing = null; state.first = false; servicesView(); } catch (e) {}
   };
   const form = h("form", {class: "form", id: "service-form", onsubmit: submit}, first ? "" : h("h2", {}, editing ? "Edit " + editing.host : "Protect a service"),
-    h("fieldset", {}, h("legend", {}, "What is it?"), h("div", {class: "choices"}, radios)),
-    h("div", {class: "form-row"}, h("div", {}, ...field("s-host", "Address people use", host, "The name in the address bar or in the client's settings, such as shop.example.com.")),
-      h("div", {}, ...field("s-port", "Port", port, "443 for a website."))),
-    ...field("s-target", "Where it runs now", target, "Where QGuard passes the traffic on to: the service's current address, usually on this computer, such as 127.0.0.1:8080."),
-    publicBox, watchBox, h("details", {style: "margin-top:16px"}, h("summary", {class: "mute"}, "Technical details"), tech),
+    h("fieldset", {}, h("legend", {}, "What is it?"), h("p", {class: "hint"}, "This chooses who may connect and what QGuard checks. You can change it later."), h("div", {class: "choices"}, radios)),
+    ...field("s-host", "Address people use", host, "The name people type in the browser, or put in their app's settings. Just the name: no https:// and no path. Its DNS record must point to this computer.", "Required"),
+    ...field("s-port", "Port", port, "Where QGuard listens. 443 is the usual port for websites and APIs. For a database, the port its clients use, such as 5432 for PostgreSQL; if the database itself runs on this computer on that port, move it to another port first.", "Default 443"),
+    ...field("s-target", "Where it runs now", target, "Where QGuard passes the traffic on to: the address and port the service listens on today, usually on this computer, such as 127.0.0.1:8080. You find it in the service's own settings.", "Required"),
+    publicBox, watchBox, h("details", {style: "margin-top:16px"}, h("summary", {class: "mute"}, "What this writes in the settings file"), tech),
     h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "submit"}, editing ? "Save changes" : "Protect service"),
       editing || !first ? h("button", {class: "btn quiet", type: "button", onclick: () => { state.editing = null; servicesView(); }}, "Cancel") : ""),
     msg);
@@ -282,7 +296,8 @@ function guardSection(svc) {
   if (svc.started_here) acts.append(h("button", {class: "btn quiet", type: "button", onclick: stop}, "Stop QGuard"));
   acts.append(h("button", {class: "btn quiet", type: "button", onclick: () => servicesView()}, "Refresh"));
   return h("section", {class: "section", "aria-labelledby": "guard-h"}, h("h2", {id: "guard-h"}, "QGuard on this computer"),
-    h("p", {style: "margin:0"}, svc.running ? (svc.started_here ? "QGuard is running, started from this console. It keeps running when you close the console." : "QGuard is running (as a system service, or from a terminal).") : "QGuard is not running."),
+    h("p", {style: "margin:0"}, svc.running ? (svc.started_here ? "QGuard is running, started from this console. It keeps running when you close the console." : "QGuard is running (as a system service, or from a terminal).")
+      : svc.services.length ? "QGuard is not running, so nothing is protected yet. Start it here to try it now; then use Check connection on a service to see a quantum-safe connection." : "QGuard is not running."),
     h("p", {class: "legend"}, "QGuard reads its settings from ", h("span", {class: "path"}, svc.settings), " and applies every change you save here within seconds. For a server, run it as a system service so it starts with the computer: the manual's \"Running it in production\" section shows how on Linux and Windows."),
     acts, msg);
 }
@@ -296,8 +311,10 @@ async function caView() {
   try { state.status = s = await call("status"); auth = await call("authority"); } catch (e) { return; }
   const issueMsg = alertBox();
   const kind = h("select", {id: "kind"}, h("option", {value: "server"}, "A service"), h("option", {value: "client"}, "A person, device or partner"));
-  const cn = h("input", {type: "text", id: "cn", autocomplete: "off", placeholder: "web.example.com", "aria-describedby": "cn-hint"});
+  const cn = h("input", {type: "text", id: "cn", autocomplete: "off", spellcheck: "false", placeholder: "web.example.com"});
   const names = h("textarea", {id: "names", spellcheck: "false", placeholder: "api.example.com\n10.0.0.5"});
+  const sayKind = () => { cn.placeholder = kind.value === "server" ? "web.example.com" : "Acme Partner Ltd or alice-laptop"; };
+  kind.addEventListener("change", sayKind);
   const days = h("input", {type: "number", id: "days", value: "397", min: "1", max: "3650"});
   const result = h("div", {id: "issued", "aria-live": "polite"});
   const issue = async (ev) => {
@@ -319,8 +336,11 @@ async function caView() {
   panel.replaceChildren(h("h1", {}, s.name),
     h("p", {class: "lede"}, "QCertificate, your certificate authority. " + s.counts.valid + " valid, " + s.counts.revoked + " revoked, " + s.counts.expiring + " expiring within 30 days."),
     h("form", {class: "form", id: "issue-form", onsubmit: issue}, h("h2", {}, "Issue a certificate"),
-      ...field("kind", "Certificate for", kind), ...field("cn", "Name", cn, "For a service, its address, such as web.example.com. For a person, device or partner, a name you will recognise."),
-      ...field("names", "Other addresses (one per line, optional)", names), ...field("days", "Valid for (days)", days),
+      h("p", {class: "legend", style: "margin-top:0"}, "Protecting a service in Services issues its certificate for you. Issue one here for a server that does its own TLS, or for a person, device or partner who must prove who they are."),
+      ...field("kind", "Certificate for", kind, "A service proves its address to clients; a person, device or partner proves who they are to a service that asks for a client certificate."),
+      ...field("cn", "Name", cn, "For a service, its address, such as web.example.com. For a person, device or partner, a name you will recognise in the list and in the service's logs.", "Required"),
+      ...field("names", "Other addresses (one per line, optional)", names, "Other names or IP addresses clients use to reach the same service. Leave empty for a person, device or partner."),
+      ...field("days", "Valid for (days)", days, "397 days (about 13 months) is the usual limit for a server certificate; Renew what expires soon replaces it before then. At most 3650.", "Default 397"),
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Issue certificate")), issueMsg, result),
     h("div", {id: "cert-list", class: "section"}),
     enrolSection(),
@@ -400,12 +420,13 @@ function enrolSection() {
   };
   return h("section", {class: "section", "aria-labelledby": "enrol-h"}, h("h2", {id: "enrol-h"}, "Let a device enrol"),
     h("p", {class: "legend", style: "margin-top:0"}, "A device or server can request its own certificate (EST), so its key never leaves it. Give it a one-time token."),
-    h("form", {class: "form", onsubmit: make}, ...field("t-cn", "Device or service name", name), h("div", {class: "form-row"}, h("div", {}, ...field("t-kind", "Enrols as", kind)), h("div", {}, ...field("t-hours", "Token lasts (hours)", hours))),
+    h("form", {class: "form", onsubmit: make}, ...field("t-cn", "Device or service name", name, "The name its certificate will carry: a service's address, or a device name you will recognise. The device can only enrol under this name.", "Required"),
+      ...field("t-kind", "Enrols as", kind), ...field("t-hours", "Token lasts (hours)", hours, "Shorter is safer: the token works once, and only until then. At most 720 (30 days).", "Default 24"),
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Create a one-time token")), msg, out),
     h("div", {id: "token-list"}),
     h("h3", {style: "margin-top:26px"}, "ACME account keys"),
     h("p", {class: "legend", style: "margin-top:0"}, "For ACME clients such as certbot, when the ACME service requires an account key (acxelin-qguard ca acme --require-eab)."),
-    h("form", {class: "form", onsubmit: makeEab}, ...field("eab-note", "What it is for", note), h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn quiet", type: "submit"}, "Create an account key")), eabMsg, eabOut),
+    h("form", {class: "form", onsubmit: makeEab}, ...field("eab-note", "What it is for", note, "A note so you recognise the key in the list later, such as the client and the server it runs on.", "Optional"), h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn quiet", type: "submit"}, "Create an account key")), eabMsg, eabOut),
     h("div", {id: "eab-list"}));
 }
 async function paintEnrolment() {
@@ -459,10 +480,11 @@ async function checkView() {
   };
   panel.replaceChildren(h("h1", {}, "Check a connection"),
     h("p", {class: "lede"}, "Connect to any address the way a client would, and see whether the key exchange and the certificate are quantum-safe."),
-    h("form", {class: "form", onsubmit: check}, ...field("c-target", "Address", target, "A host name, or host:port (443 if you leave the port out)."),
+    h("form", {class: "form", onsubmit: check}, ...field("c-target", "Address", target, "A host name, or host:port (443 if you leave the port out). Nothing is changed on the server.", "Required"),
       h("fieldset", {}, h("legend", {}, "Whom to trust"), h("div", {class: "choices"}, trustRadios)),
       h("details", {style: "margin-top:16px", open: Boolean(pre.name)}, h("summary", {class: "mute"}, "More options"),
-        ...field("c-name", "Certificate name (if different from the address)", name), ...field("c-client", "Client certificate (for a partner API)", client)),
+        ...field("c-name", "Certificate name (if different from the address)", name, "When you connect by IP address or through 127.0.0.1, the name the service's certificate carries, such as shop.example.com.", "Optional"),
+        ...field("c-client", "Client certificate (for a partner API)", client, "Only for a service that asks for one. The list shows client certificates issued in QCertificate.", "Optional")),
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Check")), msg, out));
 }
 
@@ -479,7 +501,7 @@ async function settingsView() {
     health.replaceChildren(h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "Checks"}, h("table", {}, h("thead", {}, h("tr", {}, ["Result", "Check", "What to do"].map((c) => h("th", {}, c)))),
       h("tbody", {}, d.checks.map((c) => h("tr", {}, h("td", {"data-label": "Result"}, h("span", {class: "pill " + tone[c.level]}, label[c.level])), h("td", {"data-label": "Check"}, c.message.charAt(0).toUpperCase() + c.message.slice(1)), h("td", {"data-label": "What to do"}, c.action || (c.level === "ok" ? "" : "See the manual"))))))));
   };
-  const url = h("input", {type: "text", id: "edge-url", placeholder: "http://10.0.0.7:9100", autocomplete: "off", "aria-describedby": "edge-url-hint"});
+  const url = h("input", {type: "text", id: "edge-url", placeholder: "http://10.0.0.7:9100", autocomplete: "off", spellcheck: "false"});
   const otherMsg = alertBox();
   const add = async (ev) => { ev.preventDefault(); try { await call("edges/add", {url: url.value}, otherMsg); url.value = ""; await paintOthers(); } catch (e) {} };
   panel.replaceChildren(h("h1", {}, "Settings"),
@@ -493,7 +515,7 @@ async function settingsView() {
     h("div", {class: "row", style: "margin:10px 0 14px"}, h("button", {class: "btn quiet", type: "button", id: "recheck", onclick: run}, "Check again")), health,
     h("h2", {class: "section"}, "Other QGuard services"),
     h("p", {class: "legend", style: "margin-top:0"}, "Watch QGuard running on other computers by its status address (the [metrics] listen setting in its settings file)."),
-    h("form", {class: "form", onsubmit: add}, ...field("edge-url", "Status address of another QGuard", url, "Such as http://10.0.0.7:9100."), h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn quiet", type: "submit"}, "Watch it")), otherMsg),
+    h("form", {class: "form", onsubmit: add}, ...field("edge-url", "Status address of another QGuard", url, "http:// and the [metrics] listen address in that computer's settings file, such as http://10.0.0.7:9100. It must listen on an address this computer can reach, not 127.0.0.1.", "Required"), h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn quiet", type: "submit"}, "Watch it")), otherMsg),
     h("div", {id: "edge-list", style: "margin-top:16px"}));
   await run();
   await paintOthers();

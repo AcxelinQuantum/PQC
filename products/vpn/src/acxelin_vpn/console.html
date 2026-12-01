@@ -10,7 +10,11 @@
 .tunnel h3{font:500 16px var(--display);margin:0 0 4px}
 .tunnel dl.kv{grid-template-columns:9.5rem minmax(0,1fr)}.tunnel dl.kv dd{font-family:var(--mono);font-size:13px}
 @media (max-width:860px){.split>:last-child{order:-1}}
-.lede code,.legend code,p.bad code{overflow-wrap:anywhere}
+.lede code,.legend code,.hint code,p.bad code,.outlook code{overflow-wrap:anywhere}
+.section{margin-top:34px}.nw{white-space:nowrap}.form{max-width:640px}fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:600;color:var(--ink);padding:0}
+.sites fieldset{padding:4px 16px 16px;border:1px solid var(--rule);border-radius:8px;background:var(--pane)}.sites legend{padding:0 6px;margin-left:-6px}
+@media (max-width:760px){.grid2.sites{grid-template-columns:minmax(0,1fr)}}
+.outlook{margin:8px 0 0;padding-left:20px;max-width:80ch}.outlook li{margin:0 0 10px}
 </style>
 </head>
 <body>
@@ -34,7 +38,14 @@ const say = (text) => { const m = $("#msg"); m.textContent = text || ""; if (tex
 const state = {tab: "sites", status: null};
 const call = async (path, body) => { try { say(""); return await acx.api(path, body); } catch (e) { say(e.status === 401 ? "This session has ended. Run the console command again to open a new one." : e.message); throw e; } };
 const day = (t) => t ? t.slice(0, 10) : "";
-const field = (id, label, input, hint) => [h("label", {for: id}, label), input, hint ? h("p", {class: "legend"}, ...acxText(hint)) : ""];
+// A field: its label with what it needs (Required, Optional or its default), then what to enter and why, then the box.
+const field = (id, label, input, hint, mark) => {
+  if (mark === "Required") input.setAttribute("aria-required", "true");
+  const about = [mark ? id + "-mark" : "", hint ? id + "-hint" : ""].filter(Boolean).join(" ");
+  if (about) input.setAttribute("aria-describedby", about);
+  return [mark ? h("div", {class: "labelrow"}, h("label", {for: id}, label), h("span", {class: "mark" + (mark === "Required" ? " req" : ""), id: id + "-mark"}, mark)) : h("label", {for: id}, label),
+    hint ? h("p", {class: "hint", id: id + "-hint"}, ...acxText(hint)) : "", input];
+};
 
 function signedOut() {
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "This link has expired"),
@@ -52,8 +63,8 @@ function noCa() {
   };
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "Create the VPN's certificate authority"),
     h("p", {class: "lede"}, "Gateways, sites and people get their certificates from it. It is kept in " + state.status.ca_dir + "."),
-    ...field("ca-name", "Name", name), ...field("ca-pass", "Passphrase (recommended)", pass, "Encrypts the CA key. The console keeps it in memory only, so you enter it again after a restart. Without one, the key file is stored unencrypted."),
-    ...field("ca-pass2", "Repeat passphrase", again),
+    ...field("ca-name", "Name", name, "Shown in every certificate it issues, such as your company's name and \"VPN Root\". It cannot be changed later.", "Required"), ...field("ca-pass", "Passphrase (recommended)", pass, "Encrypts the CA key. The console keeps it in memory only, so you enter it again after a restart. Keep it in your password manager: without it, nobody can invite or revoke. Without one, the key file is stored unencrypted.", "Optional"),
+    ...field("ca-pass2", "Repeat passphrase", again, "", "Needed with a passphrase"),
     h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", onclick: go}, "Create certificate authority"))));
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   name.focus();
@@ -80,11 +91,16 @@ const when = (t) => t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T
 const pill = (tone, text) => h("span", {class: "pill " + tone}, text);
 const kv = (pairs) => h("dl", {class: "kv"}, pairs.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 
-function serviceForm(kind, label, hint, after) {
-  const name = h("input", {type: "text", id: kind + "-name", autocomplete: "off", placeholder: kind === "site" ? "Headquarters" : "Remote access"});
-  const url = h("input", {type: "text", id: kind + "-url", autocomplete: "off", placeholder: "http://127.0.0.1:9101"});
+function serviceForm(kind, label, hint, after, heading = label) {
+  const port = kind === "site" ? "9101" : "9102", id = kind === "site" ? "site" : "gw";
+  const name = h("input", {type: "text", id: id + "-name", autocomplete: "off", placeholder: kind === "site" ? "Headquarters" : "Remote access"});
+  const url = h("input", {type: "text", id: id + "-url", autocomplete: "off", spellcheck: "false", placeholder: "http://127.0.0.1:" + port});
   const add = async () => { try { await call("services/add", {kind, name: name.value, url: url.value}); name.value = url.value = ""; await after(); } catch (e) {} };
-  return h("div", {}, h("h2", {}, label), h("p", {class: "lede"}, ...acxText(hint)), ...field(kind + "-name", "Name", name), ...field(kind + "-url", "Status address", url),
+  return h("div", {class: "form"}, h("h2", {}, heading), h("p", {class: "lede"}, ...acxText(hint)),
+    ...field(id + "-name", "Name", name, "How this console lists it, such as Headquarters.", "Required"),
+    ...field(id + "-url", "Status address", url, kind === "site"
+      ? "Use the private status URL for this gateway, such as http://127.0.0.1:19101 for Site A or http://127.0.0.1:29101 for Site B. See Start each gateway for forwarding, or use the address already reachable from this console."
+      : "http:// and its `metrics` address. On the gateway itself that is http://127.0.0.1:" + port + ". From another computer, forward it first (`ssh -L " + port + ":127.0.0.1:" + port + " GATEWAY`) and use the same address; the status has no password, so never open it to the internet.", "Required"),
     h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn", onclick: add}, label)));
 }
 // A button that changes something for good asks once more. The armed state lasts 6 s, and says so, and says when it lapsed.
@@ -106,30 +122,97 @@ const noteLine = (key) => state[key] ? h("p", {class: "ok-msg", role: "status", 
 
 // ---- sites
 
+// Sites, in the order a first-time administrator walks them: prepare both gateways, start them and add them here, see the tunnel.
 async function sitesView() {
-  $("#panel").replaceChildren(h("h1", {}, "Sites"), h("div", {class: "split"},
-    serviceForm("site", "Add a site", "The status address of a gateway running `acxelin-qvpn up` with `metrics = \"HOST:PORT\"` in its `[site]`. " +
-      "Its certificate comes from this console's certificate authority: `acxelin-qvpn ca issue site NAME --dir \"" + state.status.ca_dir + "\"`.", paintSites),
-    h("div", {id: "site-list"})));
-  await paintSites();
+  let d; try { d = await call("sites"); } catch (e) { return; }
+  const started = d.sites.length > 0;
+  const kit = kitForm(), add = h("section", {class: "section"}, serviceForm("site", "Add a site",
+    "Add Site A and Site B one at a time. Use each site's certificate name as its display name so you can match it to the peer name in the tunnel status.", paintSites, "Add a running gateway"));
+  $("#panel").replaceChildren(h("h1", {}, "Sites"),
+    h("p", {class: "lede"}, "Connect two office networks through an IPsec tunnel. Start with one gateway at each office and the network addresses for both."),
+    h("div", {id: "site-steps"}),
+    ...(started ? [siteStatus(), h("details", {class: "section"}, h("summary", {}, "Connect two more offices"), kit, startSteps()), add]
+      : [kit, startSteps(), add, siteStatus()]));
+  await paintSites(d);
+}
+function siteSteps(d) {
+  const reachable = d.sites.filter((s) => !s.error);
+  const protectedPair = reachable.some((a) => reachable.some((b) => a !== b &&
+    a.tunnels.some((t) => t.peer === b.name && t.protected && !t.revoked && t.quantum_safe !== false) &&
+    b.tunnels.some((t) => t.peer === a.name && t.protected && !t.revoked && t.quantum_safe !== false)));
+  const done = [Boolean(state.siteKit) || reachable.length >= 2, reachable.length >= 2, protectedPair];
+  const now = done.indexOf(false);
+  if (now < 0) return "";  // every step done: the list below says the rest
+  return h("ol", {class: "steps", "aria-label": "Connecting two sites"}, ["Prepare both gateways", "Start them and add them here", "See the tunnel protected"].map((t, i) =>
+    h("li", {class: done[i] ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null}, t, done[i] ? h("span", {class: "sr"}, " (done)") : "")));
+}
+function siteStatus() {
+  return h("section", {class: "section"}, h("h2", {}, "Check the connection"),
+    h("p", {class: "lede"}, "Look for the other site's certificate name and Protected under each gateway. Then send traffic between the two office networks and refresh to see whether the traffic counters increase."),
+    h("button", {class: "btn quiet", onclick: () => paintSites()}, "Refresh tunnel status"),
+    h("div", {id: "site-list", "aria-live": "polite"}));
+}
+function startSteps() {
+  return h("section", {class: "section"}, h("h2", {}, "Start each gateway"),
+    h("ol", {class: "outlook"},
+      h("li", {}, ...acxText("On Site A, copy the contents of the folder named for Site A into `/etc/acxelin-vpn/`. On Site B, do the same using Site B's folder. Each folder has that gateway's certificate and private key. Keep the keys private and delete the zip after both copies.")),
+      h("li", {}, ...acxText("Allow UDP 500 and 4500 between the gateways for IPsec. Allow TCP 7443 from Site B to Site A for key agreement.")),
+      h("li", {}, ...acxText("Start it with the gateway image: `docker run -d --name vpn --network host --cap-add NET_ADMIN -v /etc/acxelin-vpn:/etc/acxelin-vpn:ro acxelin-qvpn`. Without Docker, with strongSwan running: `acxelin-qvpn up --config /etc/acxelin-vpn/site.toml`.")),
+      h("li", {}, h("strong", {}, "Bring both status pages to this computer. "), ...acxText("From the computer running the console, keep these SSH sessions open. Replace SITE_A_SSH and SITE_B_SSH with the login and host you use to administer each gateway."),
+        h("p", {}, ...acxText("Site A: `ssh -N -L 127.0.0.1:19101:127.0.0.1:9101 SITE_A_SSH`")),
+        h("p", {}, ...acxText("Site B: `ssh -N -L 127.0.0.1:29101:127.0.0.1:9101 SITE_B_SSH`")),
+        "The kit sets each gateway's private status port to 9101. Use the forwarded URLs in the form below. Keep the status port off the internet.")));
+}
+function kitForm() {
+  const out = h("div", {"aria-live": "polite"});
+  const box = (id, placeholder) => h("input", {type: "text", id, autocomplete: "off", spellcheck: "false", placeholder});
+  const end = (key, legend, ex) => {
+    const name = box(key + "-sname", ex[0]), address = box(key + "-saddress", ex[1]), subnets = box(key + "-snets", ex[2]);
+    return {read: () => ({name: name.value.trim(), address: address.value.trim(), subnets: subnets.value}),
+      el: h("fieldset", {}, h("legend", {}, legend),
+        ...field(key + "-sname", "Gateway certificate name", name, "Choose a DNS-style name for this gateway. QVPN puts it on the certificate it creates.", "Required"),
+        ...field(key + "-saddress", "Address the other gateway can reach", address, "Use this gateway's reachable IP address or DNS name. Leave off the port.", "Required"),
+        ...field(key + "-snets", "Office network addresses", subnets, "Enter the network behind this gateway in CIDR form, as in the example. Separate multiple networks with commas.", "Required"))};
+  };
+  const a = end("a", "Site A · Headquarters waits", ["hq.acme.example", "203.0.113.10", "10.1.0.0/16"]);
+  const b = end("b", "Site B · Branch connects", ["branch1.acme.example", "198.51.100.7", "10.2.0.0/16"]);
+  const profile = h("select", {id: "s-profile"}, h("option", {value: "cnsa2-rfc9370"}, "CNSA 2.0: P-384, then ML-KEM-1024"), h("option", {value: "standard"}, "Standard: X25519 + ML-KEM-768"));
+  const go = async (ev) => {
+    ev.preventDefault();
+    try {
+      const f = await acx.download("sites/kit", {site: a.read(), peer: b.read(), profile: profile.value}); say("");
+      state.siteKit = true;
+      out.replaceChildren(h("p", {class: "ok-msg", role: "status"}, "Downloaded " + f + ": a folder for each gateway, with its certificate, private key, the CA, the revocation list and its site.toml. Next: start each gateway."));
+      await paintSites();
+    } catch (e) { say(e.status === 401 ? "This session has ended. Run the console command again to open a new one." : e.message); }
+  };
+  return h("form", {class: "section", onsubmit: go}, h("h2", {}, "Connect two offices"),
+    h("p", {class: "lede"}, "Describe both ends. The console issues each gateway's certificate from this certificate authority and gives you one zip with everything each gateway needs."),
+    h("div", {class: "grid2 sites"}, a.el, b.el),
+    h("details", {style: "margin-top:16px"}, h("summary", {}, "Advanced options"),
+      ...field("s-profile", "Tunnel profile", profile, "Both gateways get the same one. CNSA 2.0 is the default; choose Standard only to match gateways that must keep it. Partners without Acxelin QVPN need `classical_fallback` on their peer: see the manual.", "Default CNSA 2.0")),
+    h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Download both gateways' files")), out);
 }
 const revokeSite = (t) => confirmButton("Revoke site", t.peer, "revoked", async () => {
   const r = await call("sites/revoke", {name: t.peer}); state.siteNote = t.peer + "'s certificate is revoked. " + r.when; await paintSites();
 });
-async function paintSites() {
+async function paintSites(d) {
   const out = $("#site-list");
   if (!out) return;
-  let d; try { d = await call("sites"); } catch (e) { return; }
+  if (!d) try { d = await call("sites"); } catch (e) { return; }
+  $("#site-steps")?.replaceChildren(siteSteps(d));
   if (!d.sites.length) return out.replaceChildren(noteLine("siteNote"), h("p", {class: "empty"}, "No sites added yet. Each site's tunnels, algorithms, key rotation and peer certificates appear here."));
+  const down = (t) => !t.protected && !t.revoked && t.quantum_safe !== false ? h("p", {class: "legend", style: "margin:0 0 6px"}, ...acxText("Not up yet. Check that the other gateway runs, that UDP 500 and 4500 pass between them and TCP 7443 reaches the site that waits, and that each `site.toml` names the other as its certificate does. `acxelin-qvpn status` on either gateway shows where it stopped.")) : "";
   out.replaceChildren(noteLine("siteNote"), ...d.sites.map((s) => h("section", {class: "tunnel"}, h("div", {class: "row", style: "justify-content:space-between"}, h("h3", {}, s.name), removeButton(s.name, paintSites)),
-    s.error ? h("p", {class: "bad"}, s.error) : s.tunnels.length ? h("div", {}, ...s.tunnels.map((t) => h("div", {style: "margin:10px 0 16px"},
+    s.error ? [h("p", {class: "bad"}, s.error), h("p", {class: "legend"}, ...acxText("Is the gateway running (`acxelin-qvpn status` on it)? Does its `[site]` have `metrics`, and is that address forwarded to, or reachable from, this computer? This page checks again each time you open it."))]
+      : s.tunnels.length ? h("div", {}, ...s.tunnels.map((t) => h("div", {style: "margin:10px 0 16px"},
       h("p", {style: "margin:0 0 6px"}, h("strong", {}, t.peer), " ", t.revoked ? pill("bad", "Revoked") : t.quantum_safe === false ? pill("bad", "Not quantum safe")
-        : t.protected ? pill("ok", "Protected") : pill("bad", t.state === "no tunnel" ? "No tunnel" : "Not protected")),
+        : t.protected ? pill("ok", "Protected") : pill("bad", t.state === "no tunnel" ? "No tunnel" : "Not protected")), down(t),
       t.revoked ? h("p", {class: "bad", style: "margin:0 0 6px"}, ...acxText("Certificate revoked: this site gets no new keys, so its tunnel stays down. To bring it back, issue it a new certificate (`acxelin-qvpn ca issue site " + t.peer + "`).")) : "",
       t.quantum_safe === false ? h("p", {class: "bad", style: "margin:0 0 6px"}, "Classical fallback" + (t.tier === "classical+ppk" ? " with an RFC 8784 PPK" : ", no PPK") +
         ": this partner could not do hybrid ML-KEM. Traffic recorded now could be read by a future quantum computer.") : "",
       kv([["Key exchange", t.key_exchange], ["Encryption", t.encryption], ["Post-quantum PPK", t.ppk == null ? null : t.ppk ? "yes" : "no"], ["Classical fallback", t.classical_fallback ? "allowed for this peer" : null],
-          ["Last key rotation", ago(t.last_rotation_s)], ["Traffic", t.protected ? t.bytes_in + " B in, " + t.bytes_out + " B out" : null],
+          ["Last key rotation", ago(t.last_rotation_s)], ["Traffic", t.protected ? bytes(t.bytes_in) + " in, " + bytes(t.bytes_out) + " out" : null],
           ["Peer certificate", t.certificate ? t.certificate.common_name + " · " + t.certificate.status + " · until " + day(t.certificate.not_after) : "not seen yet"]]),
       t.certificate && t.certificate.status === "valid" ? revokeSite(t) : "")))
       : h("p", {class: "empty"}, "This site reports no peers."))));

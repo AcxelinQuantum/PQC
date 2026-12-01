@@ -2,6 +2,12 @@
 
 ## 2.0.0 (unreleased)
 
+- `acxelin-qguard update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. The console shows "Update available" with an Update button, after looking at most once a day (one GET to api.github.com, cached in its home folder); `ACXELIN_NO_UPDATE_CHECK=1` turns that off. A running edge keeps its version until it is restarted.
+  Upgrade: the first update to this version is made from its release folder as before; later ones can use `update`.
+- Installing: double-click `install.cmd` on Windows (no execution-policy step). The installer picks the newest Python from 3.11 to 3.14 and gives the one `winget` command when there is none, checks that the environment was made (on Linux, says which `python3.X-venv` package to add), installs the same optional parts from a checkout as from a release folder, closes a running console before replacing it, and adds QGuard Console to the Start menu (the application list on Linux). Uninstalling removes them, and takes the bin folder off PATH once it is empty. The command wrappers name `%LOCALAPPDATA%` instead of a fixed path, so user names outside the console's code page work.
+- Windows: the release folder brings OpenSSL 3.5, and the installer puts it next to the product; nothing to set.
+- The release folder and the installer include AWS KMS signing (`[kms]`).
+
 CNSA 2.0 by default, without locking out existing customers. Needs acxelin-core 2.0.
 
 - The console's default port is 8902 (was 8900, which QReadiness also uses), and a busy port no longer stops it.
@@ -22,6 +28,11 @@ CNSA 2.0 by default, without locking out existing customers. Needs acxelin-core 
 - Fixed: `connect --policy cnsa2` to a server without ML-KEM-1024 or ML-DSA-87 says so, instead of blaming the CA.
 - Fixed: the console with a relative `--home` writes settings whose paths resolve; **Start QGuard** works when the settings have
   no `[metrics]` (it gives QGuard a loopback status address; `edge --metrics` now applies with `--config` when the file names none).
+- The console walks a first-time customer through three steps (create the certificate authority, protect a service, start
+  QGuard), with the step to do now marked. Every form says what to enter, where to find it and why, marks what is required,
+  optional or defaulted, and shows only the settings that apply to the kind of service. Overview puts **Needs attention**
+  first; QGuard on this computer, with nothing to start, no longer shows before a service exists. Errors on the first screens
+  appear next to the button, not at the top of the page. No setting or capability was removed.
 - Fixed: `console link` exits non-zero when it prints no address, and `console --no-browser` without a terminal prints where
   the console runs and how to get a sign-in address (the ticket itself is still printed only to a terminal).
 

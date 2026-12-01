@@ -4,6 +4,11 @@
 
 - Removed: the browser console; QVerify is used through MCP and the CLI. `acxelin-qverify console` is gone; run
   `challenge-run` from the CLI, or approve MCP runs with `challenge-approve`.
+- `acxelin-qverify update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. 
+  Upgrade: the first update to this version is made from its release folder as before; later ones can use `update`.
+- The installer works like the other products' (PATH, OpenSSL, quiet pip with a fallback, clean reinstall, a clear message for an unsupported Python) and is started on Windows by double-clicking `install.cmd`.
+- Windows: the release folder brings OpenSSL 3.5, and the installer puts it next to the product; nothing to set.
+
 - MCP: `challenge_run` is offered over stdio again (destructive, approval required); `verify_inventory` describes each
   policy and lists Challenge targets; a failed `group` check names the required and negotiated groups; refusals carry a
   fixed `reason`.

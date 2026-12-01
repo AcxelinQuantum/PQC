@@ -96,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 CLIENT_JS = b"""const acx = (() => {
-  let token = null;
+  let token = null, noticed = false;
   try { token = sessionStorage.getItem("acx-token"); } catch (e) {}
   const ticket = location.hash.slice(1);
   async function start() {
@@ -105,7 +105,32 @@ CLIENT_JS = b"""const acx = (() => {
       const r = await fetch("/api/session", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ticket})}).catch(() => null);
       if (r && r.ok) { token = (await r.json()).token; try { sessionStorage.setItem("acx-token", token); } catch (e) {} }
     }
+    if (token) { setTimeout(notice, 1500); setTimeout(notice, 20000); }  // the first look at GitHub may still be on its way
     return Boolean(token);
+  }
+  async function notice() {
+    const u = noticed ? {} : await api("update").catch(() => ({}));
+    if (!u.latest || noticed) return;
+    noticed = true;
+    const bar = document.createElement("div"), text = document.createElement("span"), code = document.createElement("code");
+    bar.id = "acx-update"; bar.setAttribute("role", "status");
+    bar.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:60;max-width:min(420px,calc(100vw - 32px));padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--pane,#fff);color:var(--ink,#111c26);border:1px solid var(--rule-strong,#9eabb6);font-size:14px";
+    text.textContent = "Update available: " + u.latest + ".";
+    code.textContent = u.command;
+    bar.append(text);
+    if (u.button) {
+      const go = document.createElement("button"); go.type = "button"; go.textContent = "Update";
+      go.onclick = async () => {
+        if (!confirm("Update to " + u.latest + "? The download is checked against Acxelin's signature first; this console closes while the installer runs.")) return;
+        go.disabled = true;
+        text.textContent = await api("update", {}).then((r) => r.message, (e) => e.message);
+      };
+      bar.append(go);
+    } else bar.append(code);
+    const close = document.createElement("button"); close.type = "button"; close.textContent = "\\u00d7"; close.setAttribute("aria-label", "Dismiss");
+    close.onclick = () => bar.remove();
+    bar.append(close);
+    document.body.append(bar);
   }
   async function api(path, body) {
     const r = await fetch("/api/" + path, {method: body === undefined ? "GET" : "POST", headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
@@ -194,6 +219,11 @@ class App:
     def __init__(self, html, routes, sessions=None, body_limit=1 << 17, limits=None):
         self.html, self.routes, self.body_limit, self.limits = with_client(html), routes, body_limit, limits or {}
         self.sessions = sessions or Sessions()
+
+    def offer(self, notice):
+        """Show an update.Notice in the page's corner, with its Update button."""
+        self.routes = {**self.routes, ("GET", "/api/update"): notice.status, ("POST", "/api/update"): notice.start}
+        return self
 
 
 class LoopbackServer(ThreadingHTTPServer):

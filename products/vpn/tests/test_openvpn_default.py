@@ -169,7 +169,6 @@ def test_installers_name_openvpn_and_do_not_claim_to_bundle_it():
     assert "includes OpenVPN" not in build and "OpenVPN is included" not in build and "OpenVPN is not" in build
 
 
-@pytest.mark.skip(reason="installer rewrite lands separately")
 def test_uninstall_removes_the_launcher_and_the_login_entry():
     for script, flag in (("install.ps1", "if ($Uninstall)"), ("install.sh", '"--uninstall"')):
         text = (ROOT / script).read_text(encoding="utf-8")

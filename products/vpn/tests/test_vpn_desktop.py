@@ -233,5 +233,5 @@ class DesktopTest(unittest.TestCase):
 class WithoutTheExtraTest(unittest.TestCase):
     def test_says_how_to_get_it(self):
         from acxelin_vpn import desktop
-        with mock.patch.dict(sys.modules, {"pystray": None}), self.assertRaisesRegex(ImportError, r"acxelin-qvpn\[desktop\]"):
+        with mock.patch.dict(sys.modules, {"pystray": None}), self.assertRaisesRegex(ImportError, "run the QVPN installer again"):
             desktop.main()

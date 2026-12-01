@@ -18,7 +18,13 @@ internet access, on Linux (x86-64, ARM), Windows (x64) and Apple-silicon Macs:
 1. Download `acxelin-qvpn-1.4.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qvpn-v1.4.0).
 2. Check the download: `sha256sum -c SHA256SUMS --ignore-missing` should print `OK` (on macOS and Windows, compare the fingerprint by hand; the manual shows how).
 3. Unpack it: `tar xzf acxelin-qvpn-1.4.0-wheelhouse.tar.gz`, then `cd acxelin-qvpn-1.4.0-wheelhouse`.
-4. Install: `sh install.sh`, which puts `acxelin-qvpn` on your PATH. On Windows, `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1`.
+4. Install: `sh install.sh`, which puts `acxelin-qvpn` on your PATH. On Windows, double-click `install.cmd` (it needs no PowerShell settings; in a terminal, `.\install.cmd`).
+
+The installer picks your newest Python from 3.11 to 3.14, brings OpenSSL 3.5 on Windows, and adds QVPN Console and the Acxelin QVPN app to the Start menu (Applications on macOS, the application list on Linux). Run it again to repair or upgrade; it closes a running console or app first. `sh install.sh --uninstall` (or `install.cmd -Uninstall`) removes it.
+
+## Update
+
+`acxelin-qvpn update` installs the newest release: it downloads it from GitHub, checks Acxelin's ML-DSA-87 signature and every file's SHA-256, and runs its installer; it refuses anything it cannot verify. `--check` only says whether there is one. The Acxelin QVPN app shows the same notice in its tray menu; the desktop Setup and disk image are updated by installing the new ones from the release page. Without internet access, download the new release folder and run its installer as above; your settings and data stay. The console looks for a newer release at most once a day (one request to api.github.com) and shows "Update available" in its corner; set `ACXELIN_NO_UPDATE_CHECK=1` to turn that off.
 
 Gateways use the gateway image, which you build from this repository (`deploy/Dockerfile`), or systemd; people use the desktop
 app. The manual covers all three.
