@@ -104,6 +104,15 @@ def expiry(path, what="certificate"):
     return None
 
 
+def cannot_enforce(r):
+    """Why a route in shadow mode would not start once enforced, or None."""
+    try:
+        tls._check_certificate(policies.policy(r.policy), r.cert)
+    except tls.TLSError as e:
+        return f"shadow mode serves it now, but enforcing {r.policy} would stop it: {e}"
+    return None
+
+
 def browser_setup(policy, fallback_cert, shadow=False):
     """(level, message) about how browsers will see a route with this policy; None when there is nothing to say."""
     if policy != "transition" or shadow:
@@ -154,6 +163,8 @@ def config(path):
                 tls._check_certificate(policies.policy("transition" if r.shadow else r.policy), r.cert)
             except tls.TLSError as e:
                 out.append(("fail", f"{path} edge {r.name}: {e}"))
+            if r.shadow and (found := cannot_enforce(r)):
+                out.append(("warn", f"{path} edge {r.name}: {found}"))
         if r.ocsp_staple:
             out += _staple(f"{path} edge {r.name}", r)
         for what, cert in (("certificate", r.cert), ("public certificate (fallback_cert)", r.fallback_cert)):

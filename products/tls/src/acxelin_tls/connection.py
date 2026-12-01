@@ -25,10 +25,10 @@ def verdict(info):
     return f"{exchange}, {'quantum-safe' if post_quantum_certificate(key) else 'classical'} certificate ({key})"
 
 
-def probe(host, port, name, timeout=3.0):
+def probe(host, port, name, timeout=3.0, policy="transition"):
     """What the server negotiates with a client that accepts anything and checks nothing: tells "classical certificate" and
     "only classical key exchange" apart from "a certificate from another authority". None when even that fails."""
-    ctx = tls.client_context(policies.policy("transition"), verify=False)
+    ctx = tls.client_context(policies.policy(policy), verify=False)
     try:
         with tls.connect(host, port, ctx, name, timeout) as c:
             info = c.info()
@@ -51,6 +51,9 @@ def why_failed(host, port, name, policy, error, public=False):
                 f"public websites do not have yet. To see the rest of the connection, use --policy transition")
     if group not in PQ_GROUPS and policy != "transition":
         return f"{host} offers {offers}: a quantum computer could decrypt traffic recorded today. Policy {policy} refuses it"
+    if policy == "cnsa2" and not probe(host, port, name, policy="cnsa2"):
+        return (f"{host} offers {offers} with an {key} certificate, but not the ML-KEM-1024 key exchange with an ML-DSA-87 certificate "
+                "that policy cnsa2 needs; to check it against the other post-quantum algorithms, use --policy strict")
     if public:
         return (f"{host}'s certificate ({key}) is not from one of the public certificate authorities this computer trusts; for a "
                 "service with a certificate from your own certificate authority, pass its CA file with --ca")

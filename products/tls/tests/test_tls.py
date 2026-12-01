@@ -79,7 +79,7 @@ class TLSTest(unittest.TestCase):
     def test_pqc_handshake_and_data(self):
         s = self.server()
         info, reply = self.roundtrip(s.port, self.client())
-        self.assertEqual((info["version"], info["group"], info["peer_key"]), ("TLSv1.3", "X25519MLKEM768", "ML-DSA-65"))
+        self.assertEqual((info["version"], info["group"], info["peer_key"]), ("TLSv1.3", "X25519MLKEM768", "ML-DSA-87"))
         cert = x509.load_pem_x509_certificate((self.srv / "cert.pem").read_bytes())
         self.assertEqual(info["peer_serial"], format(cert.serial_number, "x"))
         self.assertEqual(reply, b"ping")
@@ -128,7 +128,7 @@ class TLSTest(unittest.TestCase):
                 self.roundtrip(s.port, self.client(ca=self.stranger.root / "ca.crt"))
             wait(lambda: "client_distrusts_certificate" in s.stats.snapshot())
         snap = s.stats.snapshot()
-        self.assertEqual(snap.get("client_distrusts_certificate"), 1)
+        self.assertEqual(snap.get("client_distrusts_certificate"), 1, logs.output)
         self.assertNotIn("handshake_failed", snap)
         self.assertIn("does not trust this server's certificate", logs.output[0])
 

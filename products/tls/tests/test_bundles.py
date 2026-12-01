@@ -63,3 +63,20 @@ class BundleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_bundle_on_an_intermediate_ca_trusts_the_root_anchor(tmp_path):
+    root = CA.init(tmp_path / "root", "Corp Root")
+    issuing = CA.init(tmp_path / "int", "Corp Issuing", parent=root)
+    out = create("nginx", tmp_path / "b", "web.corp", ca_dir=issuing.root, require_client_cert=True)
+    assert 'ca = "/pki/root.crt"' in (out / "edge.toml").read_text()
+    assert (tmp_path / "int" / "root.crt").resolve().as_posix() in (out / "README.txt").read_text()
+
+
+def test_a_bundle_leaves_an_existing_cas_crl_lifetime_alone(tmp_path):
+    ca = CA.init(tmp_path / "corp", "Corp Root")
+    ca.crl(days=3)
+    before = x509.load_pem_x509_crl((tmp_path / "corp" / "crl.pem").read_bytes())
+    create("nginx", tmp_path / "b", "web.corp", ca_dir=ca.root)
+    after = x509.load_pem_x509_crl((tmp_path / "corp" / "crl.pem").read_bytes())
+    assert after.next_update_utc - after.last_update_utc == before.next_update_utc - before.last_update_utc

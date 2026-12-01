@@ -102,6 +102,8 @@ def _refused(conn):
             return ("the server closed the connection right after the handshake: either it refused our client certificate "
                     "(untrusted or revoked), or the service behind it is down")
     except tls.TLSError as e:
+        if "alert certificate required" in str(e).lower():
+            return f"the server refused the connection because a client certificate is required: {e}"
         return None if "timed out" in str(e) else f"the server refused the connection: {e}"
     return None
 
@@ -120,6 +122,7 @@ def cmd_edge(a):
         raise ValueError("edge needs --config or --target")
     if a.config:
         routes, metrics = load_config(a.config)
+        metrics = metrics or a.metrics
     else:
         listen = a.listen or ("127.0.0.1:8443" if a.mode == "originate" else "[::]:8443")  # an open originate port tunnels anyone in
         routes = [Route(name="edge", mode=a.mode, listen=listen, target=a.target, policy=a.policy, cert=a.cert or "", key=a.key or "",
@@ -150,7 +153,7 @@ def cmd_edge(a):
         threading.Thread(target=e.serve_forever, daemon=True, name=e.route.name).start()
     def apply(new):
         reconcile(edges, new[0], shared)
-        if new[1] != metrics:
+        if (new[1] or a.metrics) != metrics:
             log.warning("the [metrics] listen address changed to %s; restart the edge to move it (it stays on %s)", new[1], metrics)
     watch = ConfigWatch(a.config, load_config, apply) if a.config else None
     done = threading.Event()

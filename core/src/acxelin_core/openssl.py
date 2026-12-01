@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import select
+import socket
 import logging
 import time
 from pathlib import Path
@@ -171,9 +172,24 @@ def _load(stem):
     raise OpenSSLUnavailable(not_found(names, folder_setting()))
 
 
+def _libraries():
+    if platform.system() != "Windows":
+        return _load("crypto"), _load("ssl")
+    names = _names("crypto")
+    for filename in names:
+        crypto = Path(filename)
+        ssl = crypto.with_name("libssl" + crypto.name[len("libcrypto"):])
+        if ssl.is_file():
+            try:
+                return ctypes.CDLL(str(crypto)), ctypes.CDLL(str(ssl))
+            except OSError:
+                continue
+    raise OpenSSLUnavailable(not_found(names, folder_setting()) + " A matching libcrypto and libssl pair is required.")
+
+
 class _Lib:
     def __init__(self):
-        crypto = _load("crypto")
+        crypto, ssl = _libraries()
         crypto.OpenSSL_version.argtypes, crypto.OpenSSL_version.restype = [I], S
         crypto.OpenSSL_version_num.restype = ctypes.c_ulong
         self.version = crypto.OpenSSL_version(0).decode()
@@ -182,7 +198,6 @@ class _Lib:
                     "(ACXELIN_OPENSSL cannot help here: this process has already loaded the system OpenSSL).") if platform.system() == "Linux" else \
                    " Or install OpenSSL 3.5+ and set ACXELIN_OPENSSL to the folder that holds it."
             raise OpenSSLUnavailable(f"this machine's {self.version} is too old: post-quantum TLS needs OpenSSL 3.5 or newer. {EASIEST}{hint}")
-        ssl = _load("ssl")
         for lib_, table in ((crypto, PROTOTYPES["crypto"]), (ssl, PROTOTYPES["ssl"])):
             held = ctypes.PyDLL(lib_._name, handle=lib_._handle)
             for name, args, res in table:
@@ -444,6 +459,8 @@ class Connection:
         except TLSError as e:
             result = L_.SSL_get_verify_result(self.ssl)
             if result:
+                if not self.ctx.server:
+                    self._finish_rejection()
                 hint = " (the certificate names another host: connect by that name, or give it as the server name)" if result in (62, 64) else ""
                 raise CertificateRejected(result, f"certificate rejected: {L_.X509_verify_cert_error_string(result).decode()}{hint}") from None
             text = str(e)
@@ -452,6 +469,20 @@ class Connection:
                 " (the server hung up during the handshake: it may not serve this server name, or it refuses this client; its log says which)" \
                 if not self.ctx.server and any(x in text for x in ("peer closed", "unexpected eof")) else ""
             raise TLSError(f"{text}{hint}") from None
+
+    def _finish_rejection(self):
+        # Closing with unread handshake records can reset TCP before our certificate alert reaches the peer.
+        deadline = time.monotonic() + min(self.timeout, 0.25)
+        remaining = 65536
+        try:
+            self.sock.shutdown(socket.SHUT_WR)
+            while remaining and (left := deadline - time.monotonic()) > 0 and self._wait(True, left):
+                data = self.sock.recv(min(8192, remaining))
+                if not data:
+                    break
+                remaining -= len(data)
+        except OSError:
+            pass
 
     def _io(self, op, what, deadline=None, wait=True):
         L_ = lib()

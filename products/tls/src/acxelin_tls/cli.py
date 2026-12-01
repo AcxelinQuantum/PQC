@@ -93,7 +93,7 @@ def _tour():
     step = lambda n, text: print(f"\n{n}. {text}")
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        step(1, "A private certificate authority (ML-DSA-87 root) issues the edge an ML-DSA-65 certificate.")
+        step(1, "A private certificate authority (ML-DSA-87 root) issues the edge an ML-DSA-87 certificate.")
         ca = CA.init(d / "pki", "Try Root")
         ca.issue("localhost", "server", ["127.0.0.1"], out=d / "edge")
         web = serve_http("127.0.0.1:0", {"/": ("text/plain; charset=utf-8", lambda: "Hello from a web server that knows nothing about post-quantum cryptography\n")})

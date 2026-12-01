@@ -67,7 +67,7 @@ def cmd_ca(a):
         print(f"wrote {Path(a.dir) / 'crl.pem'}")
     elif a.ca_cmd == "renew":
         rec = ca.find(a.serial)
-        if rec.path and encrypted(Path(a.out or rec.path) / "key.pem") and not a.key_passphrase_env:
+        if any(p and encrypted(Path(p) / "key.pem") for p in (rec.path, a.out)) and not a.key_passphrase_env:
             raise ValueError(f"{rec.common_name}'s key is encrypted: renew with --key-passphrase-env so the new key is encrypted too")
         out, r = ca.renew(a.serial, a.days, a.algorithm, a.out, env_passphrase(a.key_passphrase_env), hours=a.hours)
         print(f"renewed as {r.serial}, valid until {r.not_after}, in {out}")
@@ -167,7 +167,7 @@ def cmd_enroll(a):
         a.url = a.url or input('Enrollment service HTTPS URL: ').strip()
         a.common_name = a.common_name or input('Device or service name assigned by your administrator: ').strip()
         if not a.ca and not a.ca_fingerprint:
-            a.ca_fingerprint = input('CA SHA-256 fingerprint supplied by your administrator: ').strip()
+            a.ca_fingerprint = input('CA SHA-384 fingerprint supplied by your administrator (a SHA-256 one still works): ').strip()
         a.token = a.token or os.environ.get('ACXELIN_TLS_ENROLL_TOKEN') or getpass.getpass('One-time enrollment token: ')
         if not key_passphrase:
             key_passphrase = getpass.getpass('New local key passphrase: ').encode()
@@ -229,7 +229,7 @@ def add(sub, common):
             p.add_argument("--san", action="append", default=[], help="DNS name or IP (repeatable; servers default to the common name)")
         else:
             p.add_argument("serial", help="from `ca list`; the first 8 or more hex characters are enough")
-        p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-65" if name == "issue" else None,
+        p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-87" if name == "issue" else None,
                        help=None if name == "issue" else "default: the algorithm of the certificate being renewed")
         life = p.add_mutually_exclusive_group()
         life.add_argument("--days", type=positive(int), help="lifetime in days (default: 397" + ("" if name == "issue" else ", or the lifetime of the certificate being renewed") + ")")
@@ -292,7 +292,7 @@ def add(sub, common):
     p.add_argument("--san", action="append", default=[])
     p.add_argument("--out", default=".")
     p.add_argument("--ca", help="trusted CA certificate")
-    p.add_argument("--ca-fingerprint", help="or the CA's SHA-256 fingerprint, to download and pin it")
+    p.add_argument("--ca-fingerprint", help="or the CA's SHA-384 fingerprint (SHA-256 still accepted), to download and pin it")
     p.add_argument("--renew", metavar="FOLDER", help="renew the certificate in FOLDER in place")
     p.add_argument("--within-days", type=int, help="with --renew: only when it expires within this many days")
     p.add_argument("--server-name")
@@ -317,5 +317,5 @@ def add(sub, common):
     p.set_defaults(func=cmd_acme)
     p.add_argument("names", nargs="+")
     p.add_argument("--out", default=".")
-    p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-65")
+    p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-87")
     p.add_argument("--key-passphrase-env")

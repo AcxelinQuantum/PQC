@@ -33,7 +33,8 @@ class CommandTest(unittest.TestCase):
         edge = ["edge", "--listen", "127.0.0.1:0", "--target", "127.0.0.1:1"]
         self.assertIn("nope.pem", self.fails(*edge, "--cert", self.d / "nope.pem", "--key", self.srv / "key.pem"))
         self.assertIn("needs the CA", self.fails(*edge, "--cert", self.srv / "chain.pem", "--key", self.srv / "key.pem", "--require-client-cert"))
-        self.assertIn("ML-DSA-87", self.fails(*edge, "--cert", self.srv / "chain.pem", "--key", self.srv / "key.pem", "--policy", "cnsa2"))
+        weak, _ = self.ca.issue("localhost", "server", ["localhost"], algorithm="ML-DSA-65", out=self.d / "weak")
+        self.assertIn("ML-DSA-87", self.fails(*edge, "--cert", weak / "chain.pem", "--key", weak / "key.pem", "--policy", "cnsa2"))
         self.assertTrue((self.d / "pki" / "crl.pem").is_file())
         self.assertIn("ca crl", self.fails(*edge, "--cert", self.srv / "chain.pem", "--key", self.srv / "key.pem", "--require-client-cert",
                                            "--ca", self.d / "pki" / "ca.crt", "--crl", self.d / "nope-crl.pem"))
@@ -79,7 +80,7 @@ class CommandTest(unittest.TestCase):
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as e:
             main(["try"])
         self.assertEqual(e.exception.code, 0, out.getvalue())
-        for seen in ("X25519MLKEM768", "ML-DSA-65", "knows nothing about post-quantum", "refused, as it should be"):
+        for seen in ("X25519MLKEM768", "certificate   ML-DSA-87", "knows nothing about post-quantum", "refused, as it should be"):
             self.assertIn(seen, out.getvalue())
 
     @unittest.skipIf(REASON, REASON)

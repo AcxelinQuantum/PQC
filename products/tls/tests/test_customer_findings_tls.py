@@ -21,7 +21,7 @@ def run(*a, env=None):
 
 def test_doctor_fails_a_route_whose_certificate_its_policy_cannot_use(tmp_path):
     ca = CA.init(tmp_path / "pki", "Root")
-    out, _ = ca.issue("hr.test", "server", ["hr.test"], out=tmp_path / "hr")
+    out, _ = ca.issue("hr.test", "server", ["hr.test"], algorithm="ML-DSA-65", out=tmp_path / "hr")
     conf = tmp_path / "edge.toml"
     conf.write_text(f'[[edge]]\nname = "hr"\nmode = "terminate"\nlisten = "127.0.0.1:1"\ntarget = "127.0.0.1:2"\npolicy = "cnsa2"\n'
                     f'cert = "{(out / "chain.pem").as_posix()}"\nkey = "{(out / "key.pem").as_posix()}"\n')
@@ -32,7 +32,7 @@ def test_doctor_fails_a_route_whose_certificate_its_policy_cannot_use(tmp_path):
 
 def test_the_policy_message_reads_an_ml_dsa(tmp_path):
     ca = CA.init(tmp_path / "pki", "Root")
-    out, _ = ca.issue("hr.test", "server", ["hr.test"], out=tmp_path / "hr")
+    out, _ = ca.issue("hr.test", "server", ["hr.test"], algorithm="ML-DSA-65", out=tmp_path / "hr")
     with pytest.raises(tls.TLSError, match="needs an ML-DSA-87 certificate"):
         tls.server_context(policies.policy("cnsa2"), out / "chain.pem", out / "key.pem")
 

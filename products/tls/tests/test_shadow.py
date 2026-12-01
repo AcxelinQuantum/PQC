@@ -193,3 +193,26 @@ class RouteTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "shadow.*terminate"):
             Route("r", "originate", "127.0.0.1:0", "127.0.0.1:1", ca="x", policy="strict", shadow=True).validate()
         self.route(policy="strict", shadow=True, fallback_cert="f", fallback_key="g").validate()
+
+
+def test_shadow_under_cnsa2_says_when_the_certificate_cannot_enforce_it(tmp_path, caplog):
+    import pytest
+    from acxelin_tls import checks
+    from acxelin_tls import console as tc
+    if REASON:
+        pytest.skip(REASON)
+    ca = CA.init(tmp_path / "pki", "Root")
+    ca.issue("svc.example", "server", out=tmp_path / "web", algorithm="ML-DSA-65")
+    conf = tmp_path / "edge.toml"
+    conf.write_text('[[edge]]\nname = "svc.example"\nmode = "terminate"\nlisten = "127.0.0.1:0"\ntarget = "127.0.0.1:9"\npolicy = "cnsa2"\n'
+                    'shadow = true\nsni = ["svc.example"]\ncert = "web/chain.pem"\nkey = "web/key.pem"\n')
+    assert any(lv == "warn" and "cnsa2" in m and "ML-DSA-87" in m for lv, m in checks.config(conf))
+    from acxelin_tls.edge import load_config
+    with caplog.at_level(logging.WARNING):
+        e = Edge(load_config(conf)[0][0]).start()
+        e.stop(0)
+    assert any("ML-DSA-87" in r.getMessage() and "enforc" in r.getMessage() for r in caplog.records)
+    app = tc.build(tmp_path, settings=conf)
+    with pytest.raises(ValueError, match="ML-DSA-87"):
+        app.routes[("POST", "/api/services/enforce")]({"name": "svc.example"})
+    assert "shadow = true" in conf.read_text()

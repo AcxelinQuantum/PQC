@@ -714,7 +714,7 @@ def serve(service, listen, tls_cert=None, tls_key=None, handshake_timeout=10, ma
     return httpd
 
 
-def make_csr(names, out, algorithm="ML-DSA-65", passphrase=None):
+def make_csr(names, out, algorithm="ML-DSA-87", passphrase=None):
     """An ML-DSA key and CSR for ACME clients that take a CSR file (certbot --csr)."""
     key = generate(algorithm)
     csr = (x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, names[0])]))

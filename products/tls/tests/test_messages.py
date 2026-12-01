@@ -143,6 +143,13 @@ class ConnectTest(Base):
         self.assertNotIn("1.2.840.10045.2.1", out)
         self.assertIn("quantum-safe key exchange, classical certificate", out)
 
+    def test_cnsa2_against_a_strict_server_says_what_it_does_not_offer_not_wrong_ca(self):
+        port = self.site("strict", self.srv / "chain.pem", self.srv / "key.pem")
+        code, _, err = run("connect", f"127.0.0.1:{port}", "--server-name", "localhost", "--ca", self.d / "pki" / "ca.crt", "--policy", "cnsa2")
+        self.assertEqual(code, 1)
+        self.assertIn("ML-KEM-1024", err)
+        self.assertNotIn("not from the certificate authority", err)
+
     def test_without_ca_the_server_is_checked_against_this_computers_public_authorities(self):
         port = self.site("strict", self.srv / "chain.pem", self.srv / "key.pem")
         code, _, err = run("connect", f"127.0.0.1:{port}", "--server-name", "localhost")

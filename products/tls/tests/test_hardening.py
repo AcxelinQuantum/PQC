@@ -85,6 +85,8 @@ def test_an_encrypted_key_is_not_renewed_into_an_unencrypted_one(tmp_path):
     r = run("ca", "renew", serial, "--dir", str(tmp_path / "pki"), env=env)
     assert r.returncode != 0 and "encrypted" in r.stderr + r.stdout
     assert b"ENCRYPTED" in (tmp_path / "web" / "key.pem").read_bytes()
+    r = run("ca", "renew", serial, "--dir", str(tmp_path / "pki"), "--out", str(tmp_path / "web2"), env=env)
+    assert r.returncode != 0 and "encrypted" in r.stderr + r.stdout and not (tmp_path / "web2" / "key.pem").exists()
 
 
 @pytest.mark.skipif(bool(REASON), reason=REASON or "")

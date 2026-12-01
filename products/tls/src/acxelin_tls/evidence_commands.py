@@ -10,7 +10,7 @@ from acxelin_core.http import explain, hostport
 from . import NAME, __version__, checks, policies
 from .common import policy
 from .edge import load_config
-from .edge_commands import _staple
+from .edge_commands import _refused, _staple
 
 
 def handshake(target, a):
@@ -20,7 +20,8 @@ def handshake(target, a):
     out = {"target": target, "policy": a.policy}
     try:
         with tls.connect(host, port, ctx, a.server_name, a.timeout) as conn:
-            return out | conn.info() | {"ocsp": _staple(conn)}
+            info = conn.info() | {"ocsp": _staple(conn)}
+            return out | info | ({"refused": refused} if (refused := _refused(conn)) else {})
     except (tls.TLSError, OSError, socket.gaierror) as e:
         return out | {"refused": explain(e) if isinstance(e, OSError) else str(e)}
 

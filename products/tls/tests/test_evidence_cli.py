@@ -61,7 +61,7 @@ def test_a_pilot_bundle_holds_the_build_config_certificates_handshake_and_counte
     assert build["product"] == "acxelin-qguard" and build["environment"]["openssl"].startswith("OpenSSL 3.")
     assert {p["name"] for p in build["packages"]} >= {"acxelin-qguard", "acxelin-core", "cryptography"}
     certs = json.loads(e["certificates.json"])
-    assert certs[0]["route"] == "web" and certs[0]["role"] == "cert" and certs[0]["algorithm"] == "ML-DSA-65" and len(certs[0]["sha256"]) == 64
+    assert certs[0]["route"] == "web" and certs[0]["role"] == "cert" and certs[0]["algorithm"] == "ML-DSA-87" and len(certs[0]["sha384"]) == 96
     hello = json.loads(e["connect-1.json"])
     assert hello["group"] == "X25519MLKEM768" and hello["peer_key"].startswith("ML-DSA") and hello["target"] == f"127.0.0.1:{port}"
     assert json.loads(e["status.json"])["web"]["groups"]["X25519MLKEM768"] == 3
@@ -131,3 +131,22 @@ def test_the_counters_are_read_after_the_handshakes_so_they_include_them(site, m
     monkeypatch.setattr(evidence_commands, "handshake", lambda *a, **k: order.append("handshake") or real_handshake(*a, **k))
     create(d, conf, port, status)
     assert order == ["handshake", "status"]
+
+
+def test_a_handshake_the_edge_refuses_after_it_is_recorded_as_refused(tmp_path):
+    import argparse
+    from acxelin_tls.edge import Route
+    from acxelin_tls.evidence_commands import handshake
+    ca = CA.init(tmp_path / "pki", "Pilot Root")
+    ca.issue("localhost", "server", out=tmp_path / "web")
+    web = serve_http("127.0.0.1:0", {"/": ("text/plain", lambda: "hi\n")})
+    edge = Edge(Route("m", "terminate", "127.0.0.1:0", f"127.0.0.1:{web.server_address[1]}", cert=str(tmp_path / "web" / "chain.pem"),
+                      key=str(tmp_path / "web" / "key.pem"), ca=str(tmp_path / "pki" / "ca.crt"), require_client_cert=True)).start()
+    try:
+        a = argparse.Namespace(policy="strict", ca=str(tmp_path / "pki" / "ca.crt"), cert=None, key=None, key_passphrase_env=None,
+                               server_name="localhost", timeout=10)
+        out = handshake(f"127.0.0.1:{edge.port}", a)
+        assert "client certificate" in out.get("refused", ""), out
+    finally:
+        edge.stop(0)
+        web.shutdown()

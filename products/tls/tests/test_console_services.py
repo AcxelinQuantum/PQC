@@ -3,6 +3,7 @@ checks connections against public or QCertificate trust, and runs the enrollment
 import json
 import socket
 import time
+from pathlib import Path
 
 import pytest
 from acxelin_core import openssl
@@ -220,3 +221,31 @@ def test_the_authority_page_says_what_it_is_and_the_ca_certificate_downloads(app
     assert a["name"] == "Example Root CA" and a["algorithm"] == "ML-DSA-87" and len(a["fingerprint"]) == 64
     d = app.routes[("POST", "/api/ca/download")]({})[1]
     assert d.name == "ca.crt" and b"BEGIN CERTIFICATE" in d.data
+
+
+def test_a_relative_home_writes_settings_whose_paths_resolve(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    a = tc.build("rel")
+    call(a, "POST", "/api/ca/create", {"name": "Example Root CA"})
+    save(a)
+    r = load_config(tmp_path / "rel" / "edge.toml")[0][0]
+    assert all(Path(p).is_file() for p in (r.cert, r.key)), (r.cert, r.key)
+
+
+@needs_openssl
+def test_settings_without_metrics_still_start_and_keep_qguard_running(app, home):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    save(app, port=port)
+    text = (home / "edge.toml").read_text()
+    (home / "edge.toml").write_text(text.replace("[metrics]\nlisten = \"127.0.0.1:9100\"\n", ""))
+    assert "[metrics]" not in (home / "edge.toml").read_text()
+    out = call(app, "POST", "/api/guard/start")
+    try:
+        assert out["running"] is True and out["started_here"] is True
+        with socket.create_connection(("127.0.0.1", port), timeout=5):
+            pass
+    finally:
+        call(app, "POST", "/api/guard/stop")

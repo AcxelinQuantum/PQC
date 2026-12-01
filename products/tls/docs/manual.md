@@ -165,8 +165,8 @@ You see what was negotiated, a one-line verdict, then the app's reply:
     version  TLSv1.3
       group  X25519MLKEM768
        peer  CN=web.example.com
-   peer_key  ML-DSA-65
-    verdict  quantum-safe key exchange, quantum-safe certificate (ML-DSA-65)
+   peer_key  ML-DSA-87
+    verdict  quantum-safe key exchange, quantum-safe certificate (ML-DSA-87)
       reply  HTTP/1.0 200 OK
 ```
 
@@ -466,11 +466,11 @@ acxelin-qguard evidence verify pilot.zip --ca pki/ca.crt
 | `build.json` | Versions of Acxelin QGuard, core and `cryptography`, and whether each installed file still matches its wheel; Python, platform and OpenSSL |
 | `config.toml` | The configuration, byte for byte |
 | `doctor.json` | What `doctor` finds about this machine and the configuration |
-| `certificates.json` | Each route's certificates: subject, issuer, serial, algorithm, validity, SHA-256 fingerprint |
+| `certificates.json` | Each route's certificates: subject, issuer, serial, algorithm, validity, SHA-384 fingerprint |
 | `connect-N.json` | One handshake per `--connect`: group, cipher suite, the server's key, the stapled OCSP answer; or why it was refused |
 | `status.json` | What the running edge reports at `--status` |
 
-`manifest.json` lists every file with its SHA-256 and is signed (`manifest.sig`, with the signer's certificate in `signer.pem`).
+`manifest.json` lists every file with its SHA-384 and is signed (`manifest.sig`, with the signer's certificate in `signer.pem`).
 `verify` reads the zip without unpacking it and fails if any file was changed, added or removed, if the signature does not match,
 or if the signer's certificate does not chain to the CA you give. It does not check whether that certificate was revoked since.
 Private keys, passphrases and the traffic itself never go in; a bundle that would hold a private key is refused. Issue the

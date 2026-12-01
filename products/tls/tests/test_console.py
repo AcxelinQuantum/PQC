@@ -314,7 +314,7 @@ def test_mutual_tls_passes_with_a_client_certificate_and_is_refused_without_or_a
     mtls, _ = servers
     serial = issue(app, kind="client", cn="partner")["serial"]
     ok = call(app, "POST", "/api/edges/test", {"target": f"127.0.0.1:{mtls.port}", "server_name": "localhost", "client": serial})[1]
-    assert (ok["ok"], ok["group"], ok["peer_key"], ok["quantum_safe"]) == (True, "X25519MLKEM768", "ML-DSA-65", True)
+    assert (ok["ok"], ok["group"], ok["peer_key"], ok["quantum_safe"]) == (True, "X25519MLKEM768", "ML-DSA-87", True)
     bare = call(app, "POST", "/api/edges/test", {"target": f"127.0.0.1:{mtls.port}", "server_name": "localhost"})[1]
     assert bare["ok"] is False and bare["refused_after_handshake"]
     call(app, "POST", "/api/certificates/revoke", {"serial": serial})
@@ -327,7 +327,7 @@ def test_mutual_tls_passes_with_a_client_certificate_and_is_refused_without_or_a
 def test_a_server_from_another_ca_is_refused_and_what_it_offers_is_shown(app, servers):
     _, stranger = servers
     out = call(app, "POST", "/api/edges/test", {"target": f"127.0.0.1:{stranger.port}", "server_name": "localhost"})[1]
-    assert out["ok"] is False and (out["offers"]["group"], out["offers"]["peer_key"]) == ("X25519MLKEM768", "ML-DSA-65")
+    assert out["ok"] is False and (out["offers"]["group"], out["offers"]["peer_key"]) == ("X25519MLKEM768", "ML-DSA-87")
 
 
 def test_a_server_certificate_cannot_be_used_as_the_client(app):

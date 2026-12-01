@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.0 (unreleased)
+
+CNSA 2.0 by default, without locking out existing customers. Needs acxelin-core 2.0.
+
+- **Behaviour change:** `ca issue`, `ca csr` and ACME's `make_csr` default to ML-DSA-87 (was ML-DSA-65). Certificates already
+  issued keep working; `--algorithm ML-DSA-65` still issues the old kind.
+- `--ca-fingerprint` and `ca enroll --guide` ask for the CA's SHA-384 fingerprint; a SHA-256 pin is still accepted.
+- Security: under `cnsa2` every certificate signature in the peer's chain (servers, and mTLS clients) must be ML-DSA-87; a chain
+  with an ML-DSA-44 or ML-DSA-65 link is refused after the handshake and logged. The edge's own chain is checked at start.
+- Shadow mode under `cnsa2` with a certificate that cannot enforce it: `doctor` warns, the edge logs it at start, and the
+  console's **Turn on enforcement** says why instead of leaving the old settings running.
+- Every policy puts TLS_AES_256_GCM_SHA384 first, so two 2.0 peers use AES-256; `strict` and `transition` still accept
+  ChaCha20-Poly1305 and AES-128-GCM for older clients, `cnsa2` only AES-256.
+- Fixed: `bundle --ca` with an intermediate CA trusts its root (`root.crt`) in `edge.toml` and the README, and leaves an
+  existing CA's CRL lifetime alone.
+- Fixed: `evidence create --connect` records a client the server refuses after the handshake as refused.
+- Fixed: `ca renew --out NEWDIR` of an encrypted key needs `--key-passphrase-env`, as a renewal in place does.
+- Fixed: `connect --policy cnsa2` to a server without ML-KEM-1024 or ML-DSA-87 says so, instead of blaming the CA.
+- Fixed: the console with a relative `--home` writes settings whose paths resolve; **Start QGuard** works when the settings have
+  no `[metrics]` (it gives QGuard a loopback status address; `edge --metrics` now applies with `--config` when the file names none).
+- Fixed: `console link` exits non-zero when it prints no address, and `console --no-browser` without a terminal prints where
+  the console runs and how to get a sign-in address (the ticket itself is still printed only to a terminal).
+
 ## 1.4.0
 
 - Fixed: `bundle`'s README says how to build the QGuard image its compose file names, since that image isn't published yet,

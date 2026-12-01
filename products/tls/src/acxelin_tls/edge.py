@@ -211,7 +211,9 @@ class Edge:
             if r.shadow:
                 log.warning("%s: shadow mode: nothing is refused for policy %s; clients it would refuse are served and reported "
                             "(set shadow = false to enforce)", r.name, r.policy)
-            from .checks import browser_setup, expiry
+            from .checks import browser_setup, cannot_enforce, expiry
+            if r.shadow and (found := cannot_enforce(r)):
+                log.warning("%s: %s", r.name, found)
             for what, path in (("certificate", r.cert), ("public certificate (fallback_cert)", r.fallback_cert)):
                 found = expiry(path, what) if path else None
                 if found:

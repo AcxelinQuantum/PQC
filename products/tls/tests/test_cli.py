@@ -119,3 +119,18 @@ def test_console_container_flag_listens_on_every_interface_and_opens_no_browser(
 def test_status_only_reads_http_addresses(tmp_path):
     code, _, err = run("status", "--url", f"file://{tmp_path}")
     assert code == 1 and "http" in err
+
+
+def test_console_link_fails_loudly_and_no_browser_says_where_the_console_is_without_a_ticket(monkeypatch, tmp_path, capsys):
+    from types import SimpleNamespace
+    from acxelin_tls import console
+    monkeypatch.setattr(console.core, "link_running", lambda port, home, tty=None: None)
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["console", "link", "--home", str(tmp_path)])
+    assert stop.value.code not in (0, None) and "terminal" in str(stop.value.code)
+    shut = []
+    monkeypatch.setattr(console.core, "start", lambda app, home, port, host: SimpleNamespace(server_address=("127.0.0.1", 8911), shutdown=lambda: shut.append(1)))
+    monkeypatch.setattr(console.time, "sleep", lambda s: (_ for _ in ()).throw(KeyboardInterrupt))
+    assert console.run(tmp_path, 8911, open_browser=False) == 0
+    out = capsys.readouterr().out
+    assert "http://127.0.0.1:8911" in out and "console link" in out and "#" not in out and shut

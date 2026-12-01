@@ -9,6 +9,7 @@ from cryptography import x509
 from .http import hostport, http_server, listen, nodelay  # noqa: F401  (the reference keeps these beside the contexts)
 from .openssl import Connection, Context, OpenSSLUnavailable, TLSError, lib  # noqa: F401
 from .pki import algorithm_of
+from .pki.signers import OIDS
 
 
 @dataclass(frozen=True)
@@ -23,17 +24,49 @@ class Policy:
     cert_algorithm: str | None = None
 
 
+def _weak_link(p, chain):
+    """Under a policy with `cert_algorithm`, the first certificate in `chain` signed with another algorithm, as text."""
+    for c in chain:
+        oid = c.signature_algorithm_oid.dotted_string
+        found = next((a for a, o in OIDS.items() if o == oid), oid)
+        if c.subject != c.issuer and found != p.cert_algorithm:
+            return f"{c.subject.rfc4514_string()} is signed with {found}"
+    return None
+
+
 def _check_certificate(p, cert):
     if not p.cert_algorithm or not cert:
         return
     try:
-        leaf = x509.load_pem_x509_certificates(Path(cert).read_bytes())[0]
+        chain = x509.load_pem_x509_certificates(Path(cert).read_bytes())
     except (OSError, ValueError):
         return
-    found = algorithm_of(leaf.public_key())
+    found = algorithm_of(chain[0].public_key())
     if found != p.cert_algorithm:
         raise TLSError(f"the {p.name} policy needs an {p.cert_algorithm} certificate, but {cert} holds {found or 'a non-ML-DSA key'}; "
                        f"issue one with --algorithm {p.cert_algorithm}")
+    if weak := _weak_link(p, chain):
+        raise TLSError(f"the {p.name} policy needs every certificate in the chain signed with {p.cert_algorithm}, but in {cert} {weak}; "
+                       f"issue it from an {p.cert_algorithm} CA")
+
+
+class _Context(Context):
+    """A context that also holds the peer's verified chain to the policy: OpenSSL checks only the handshake signature."""
+    policy = None
+
+    def wrap(self, sock, server_name=None, timeout=10.0):
+        conn = super().wrap(sock, server_name, timeout)
+        p = self.policy
+        if p and p.cert_algorithm and (weak := _weak_link(p, conn.peer_chain())):
+            conn.close()
+            raise TLSError(f"refused: the {p.name} policy needs every certificate in the peer's chain signed with {p.cert_algorithm}, but {weak}")
+        return conn
+
+
+def _context(policy, *args):
+    ctx = _Context(*args)
+    ctx.policy = policy
+    return ctx
 
 
 def server_context(policy, cert, key, ca=None, require_client_cert=False, key_passphrase=None, request_client_cert=False,
@@ -47,15 +80,15 @@ def server_context(policy, cert, key, ca=None, require_client_cert=False, key_pa
     if fallback and policy.sigalgs:
         raise TLSError(f"a fallback certificate needs a policy that allows classical signatures; {policy.name} only allows {policy.sigalgs}")
     _check_certificate(policy, cert)
-    return Context(True, policy.groups, policy.sigalgs, policy.ciphersuites, cert, key, key_passphrase, ca, True, require_client_cert,
-                   request_client_cert, any_purpose, fallback)
+    return _context(policy, True, policy.groups, policy.sigalgs, policy.ciphersuites, cert, key, key_passphrase, ca, True,
+                    require_client_cert, request_client_cert, any_purpose, fallback)
 
 
 def client_context(policy, ca=None, cert=None, key=None, key_passphrase=None, verify=True):
     if verify and not ca:
         raise TLSError("verifying the server needs a CA certificate (or pass verify=False for a probe)")
     _check_certificate(policy, cert)
-    return Context(False, policy.groups, policy.sigalgs, policy.ciphersuites, cert, key, key_passphrase, ca, verify)
+    return _context(policy, False, policy.groups, policy.sigalgs, policy.ciphersuites, cert, key, key_passphrase, ca, verify)
 
 
 def public_roots(path):

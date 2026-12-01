@@ -197,7 +197,7 @@ class WebTest(Scenario):
         self.assertIn("hello from nginx", out)
         self.assertIn("X25519MLKEM768", out)
         self.assertIn("Verify return code: 0 (ok)", out)
-        self.assertRegex(out, r"(?i)peer signature type: (mldsa65|ML-DSA-65)")
+        self.assertRegex(out, r"(?i)peer signature type: (mldsa87|ML-DSA-87)")
         code, out = self.s_client(port, "-groups", "X25519")
         self.assertNotEqual(code, 0, "strict must refuse a classical key exchange")
         import urllib.request
@@ -227,7 +227,7 @@ class WebTest(Scenario):
             code, out = self.s_client(port, "-sigalgs", "mldsa65:mldsa87:mldsa44")
             self.assertEqual(code, 0, out)
             self.assertIn("X25519MLKEM768", out)
-            self.assertRegex(out, r"(?i)peer signature type: (mldsa65|ML-DSA-65)")
+            self.assertRegex(out, r"(?i)peer signature type: (mldsa87|ML-DSA-87)")
 
     @need("nginx")
     @unittest.skipUnless(OPENSSL, "needs an OpenSSL 3.5+ command line")

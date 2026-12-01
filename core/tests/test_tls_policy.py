@@ -79,3 +79,57 @@ def test_a_certificate_requirement_comes_from_the_policy_not_a_name(pki):
     with pytest.raises(tls.TLSError, match="only87.*ML-DSA-87.*ML-DSA-65"):
         tls.server_context(strict87, out / "cert.pem", out / "key.pem", key_passphrase=b"x")
     assert handshake(pki, strict87, strict87, "ML-DSA-87") == "SecP384r1MLKEM1024"
+
+
+@pytest.fixture(scope="module")
+def weak_chain(tmp_path_factory):
+    """ML-DSA-87 leaves under an ML-DSA-44 intermediate of an ML-DSA-87 root."""
+    d = tmp_path_factory.mktemp("weak")
+    root = CA.init(d / "root", "Root 87")
+    weak = CA.init(d / "int", "Int 44", algorithm="ML-DSA-44", parent=root)
+    server, _ = weak.issue("localhost", "server", names=["localhost"], out=d / "srv")
+    client, _ = weak.issue("carol", "client", out=d / "cli")
+    good, _ = root.issue("localhost", "server", names=["localhost"], out=d / "good")
+    return {"root": d / "root" / "ca.crt", "srv": server, "cli": client, "good": good}
+
+
+def test_an_ml_dsa_87_only_policy_refuses_a_peer_chain_signed_with_ml_dsa_44(weak_chain):
+    only87 = policy("only87", "SecP384r1MLKEM1024", "mldsa87", "ML-DSA-87")
+    loose = policy("loose", "SecP384r1MLKEM1024")
+    import socket
+
+    def run(server, client):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        box = {}
+
+        def serve():
+            try:
+                server.wrap(listener.accept()[0], None, 5).close()
+            except Exception as e:  # noqa: BLE001
+                box["error"] = e
+        t = threading.Thread(target=serve)
+        t.start()
+        try:
+            with tls.connect("127.0.0.1", listener.getsockname()[1], client, "localhost", timeout=5):
+                t.join(10)
+        except tls.TLSError as e:
+            box["client"] = e
+        t.join(10)
+        listener.close()
+        return box
+
+    w = weak_chain
+    out = run(tls.server_context(loose, w["srv"] / "chain.pem", w["srv"] / "key.pem"), tls.client_context(only87, w["root"]))
+    assert "ML-DSA-44" in str(out["client"]) and "only87" in str(out["client"])
+    out = run(tls.server_context(only87, w["good"] / "chain.pem", w["good"] / "key.pem", w["root"], True),
+              tls.client_context(loose, w["root"], w["cli"] / "chain.pem", w["cli"] / "key.pem"))
+    assert "ML-DSA-44" in str(out["error"])
+    assert run(tls.server_context(only87, w["good"] / "chain.pem", w["good"] / "key.pem"), tls.client_context(only87, w["root"])) == {}
+
+
+def test_an_ml_dsa_87_only_policy_refuses_its_own_chain_signed_with_ml_dsa_44(weak_chain):
+    only87 = policy("only87", "SecP384r1MLKEM1024", "mldsa87", "ML-DSA-87")
+    with pytest.raises(tls.TLSError, match="only87.*ML-DSA-44"):
+        tls.server_context(only87, weak_chain["srv"] / "chain.pem", weak_chain["srv"] / "key.pem")

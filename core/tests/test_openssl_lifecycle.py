@@ -1,6 +1,7 @@
 import socket
 import subprocess
 import sys
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -93,6 +94,18 @@ def test_windows_loader_prefers_the_configured_directory(tmp_path, monkeypatch):
     monkeypatch.setenv('ACXELIN_OPENSSL', str(pinned))
     with mock.patch('acxelin_core.openssl.platform.system', return_value='Windows'):
         assert _names('ssl')[0] == str(pinned / 'libssl-3-x64.dll')
+
+
+def test_windows_loader_skips_an_unpaired_crypto_dll(tmp_path, monkeypatch):
+    from acxelin_core import openssl
+
+    for filename in ('libcrypto-4-x64.dll', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll'):
+        (tmp_path / filename).touch()
+    monkeypatch.setenv('ACXELIN_OPENSSL', str(tmp_path))
+    monkeypatch.setenv('PATH', '')
+    monkeypatch.setattr(openssl.platform, 'system', lambda: 'Windows')
+    monkeypatch.setattr(openssl.ctypes, 'CDLL', lambda path, **kwargs: Path(path).name)
+    assert openssl._libraries() == ('libcrypto-3-x64.dll', 'libssl-3-x64.dll')
 
 
 def test_exporter_uses_the_encoded_label_length(connection):

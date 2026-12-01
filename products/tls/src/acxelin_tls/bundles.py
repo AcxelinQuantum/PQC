@@ -51,7 +51,8 @@ def _create(service, s, out, host, ca, ca_dir, require_client_cert, policy):
     pki = Path(ca_dir) if ca_dir else out / "pki"
     ca = ca or CA.init(pki, f"{host} bundle root")
     ca.issue(host, "server", out=out / "edge")
-    ca.crl(days=30)
+    if not ca_dir:
+        ca.crl(days=30)
     if hasattr(os, "chown") and os.geteuid() == 0:
         os.chown(out / "edge" / "key.pem", EDGE_UID, EDGE_UID)
     if not ca_dir:
@@ -59,7 +60,7 @@ def _create(service, s, out, host, ca, ca_dir, require_client_cert, policy):
     mtls = 'require_client_cert = true\ncrl = "/pki/crl.pem"\n' if require_client_cert else ""
     write(out / "edge.toml", (f'[metrics]\nlisten = "0.0.0.0:9100"\n\n[[edge]]\nname = "{service}"\nmode = "terminate"\n'
                               f'listen = "0.0.0.0:{s["public"]}"\ntarget = "{service}:{s["port"]}"\npolicy = "{policy}"\n'
-                              f'cert = "/edge/chain.pem"\nkey = "/edge/key.pem"\nca = "/pki/ca.crt"\n{mtls}').encode())
+                              f'cert = "/edge/chain.pem"\nkey = "/edge/key.pem"\nca = "/pki/{ca.anchor.name}"\n{mtls}').encode())
     lines = ["# " + service + " behind the post-quantum edge. Only the edge is published; the service is not reachable from outside.",
              "services:",
              f"  {service}:", f"    image: {s['image']}", "    restart: unless-stopped"]
@@ -86,7 +87,7 @@ def _create(service, s, out, host, ca, ca_dir, require_client_cert, policy):
                   "Keep it fresh: run `acxelin-qguard ca maintain --dir <ca dir>` daily (cron or a scheduled task)."]
     notes += ["", "Create MQTT users first: docker run --rm -v $PWD:/w eclipse-mosquitto:2 mosquitto_passwd -b /w/passwd USER PASS"] if service == "mqtt" else []
     notes += ["", "The CA private key is in ca.key.KEEP-OFFLINE. Move it off this machine; you need it to renew or revoke."] if not ca_dir else []
-    anchor = (Path(ca_dir).resolve() / "ca.crt").as_posix() if ca_dir else "pki/ca.crt"
+    anchor = ca.anchor.resolve().as_posix() if ca_dir else "pki/ca.crt"
     write(out / "README.txt", "\n".join([
         f"{service} behind post-quantum TLS ({policy} policy{', mutual TLS' if require_client_cert else ''})", "",
         "1. Build the QGuard image (it isn't published yet), in a checkout of the repository:", f"   docker build -f products/tls/deploy/Dockerfile -t ghcr.io/acxelinquantum/acxelin-qguard:{__version__} .",

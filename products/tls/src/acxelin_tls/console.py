@@ -12,6 +12,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -78,10 +79,11 @@ def _text(body, key, what, limit=253):
 
 class TLSConsole:
     def __init__(self, home, ca_dir=None, settings=None):
-        self.home = Path(home)
-        self.ca_dir = Path(ca_dir) if ca_dir else self.home / "ca"
-        self.settings = Path(settings) if settings else self.home / "edge.toml"
+        self.home = Path(home).absolute()
+        self.ca_dir = Path(ca_dir).absolute() if ca_dir else self.home / "ca"
+        self.settings = Path(settings).absolute() if settings else self.home / "edge.toml"
         self.guard = None  # QGuard started from this console (until it runs as a system service)
+        self.guard_metrics = None  # the loopback status address it was given when the settings name none
         self.passphrase = None
         self.lock = threading.Lock()
         given = os.environ.pop("ACXELIN_TLS_CA_PASSPHRASE", None)  # read once and removed: the browser this opens inherits the environment
@@ -447,9 +449,9 @@ class TLSConsole:
             trial.unlink(missing_ok=True)
         write(self.settings, text.encode())
 
-    @staticmethod
-    def _live(metrics):
+    def _live(self, metrics):
         """The running QGuard service's /status, or None when nothing answers at the settings' metrics address."""
+        metrics = metrics or (self.guard_metrics if self._guard_alive() else None)
         if not metrics:
             return None
         host, port = hostport(metrics, "127.0.0.1")
@@ -577,6 +579,7 @@ class TLSConsole:
         routes, metrics, r = self._service(body)
         if not r.shadow:
             raise ValueError(f"{r.name} is not in watch mode: it already refuses what its policy does not allow")
+        tls._check_certificate(policies.policy(r.policy), r.cert)  # refused here, not by the service keeping its old settings
         keep = r.policy == "transition"  # a public certificate only works under transition; under strict the service would not start
         return self._replace(routes, metrics, r, dataclasses.replace(r, shadow=False, fallback_cert=r.fallback_cert if keep else "",
                                                                      fallback_key=r.fallback_key if keep else ""), "enforced")
@@ -605,12 +608,18 @@ class TLSConsole:
         routes, metrics = self._settings()
         if not routes:
             raise ValueError("Protect a service first: QGuard has nothing to run yet")
-        if self._live(metrics) is not None:
+        if self._live(metrics) is not None or self._guard_alive():
             raise ValueError("QGuard is already running (as a service, or from another console or terminal)")
+        command = [sys.executable, "-m", "acxelin_tls", "edge", "--config", str(self.settings)]
+        if not metrics:  # the console needs a status address to see QGuard running: a free loopback port
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                self.guard_metrics = f"127.0.0.1:{s.getsockname()[1]}"
+            command += ["--metrics", self.guard_metrics]
         log_file = self.home / "qguard-service.log"
         with open(log_file, "ab") as log:
             flags = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
-            self.guard = subprocess.Popen([sys.executable, "-m", "acxelin_tls", "edge", "--config", str(self.settings)], cwd=self.home,
+            self.guard = subprocess.Popen(command, cwd=self.home,
                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=flags,
                                           start_new_session=os.name != "nt")
         deadline = time.monotonic() + 20
@@ -806,8 +815,9 @@ def run(home, port=8900, open_browser=True, ca_dir=None, host="127.0.0.1", setti
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"
     if open_browser and core.open_in_browser(url, home):
         print(f"Acxelin QGuard console is open in your browser (http://127.0.0.1:{port}). Press Ctrl+C to stop.")
-    else:
-        core.link_running(port, home)
+    elif core.link_running(port, home) is None:  # not a terminal: the address without its ticket, which never goes into a log
+        print(f"Acxelin QGuard console is running on http://127.0.0.1:{port}. For a sign-in address, run "
+              f"`acxelin-qguard console link --port {port} --home {home}` in an interactive terminal. Press Ctrl+C to stop.", flush=True)
     try:
         while True:
             time.sleep(3600)
@@ -822,10 +832,12 @@ def cmd_console(a):
     home = Path(a.home or os.environ.get("ACXELIN_TLS_HOME") or Path.home() / ".acxelin-tls")
     if a.action == "link":
         try:
-            if core.link_running(a.port, home) is None:
-                print("acxelin-qguard: console link prints only to a terminal; run it in an interactive session", file=sys.stderr)
+            url = core.link_running(a.port, home)
         except (OSError, ValueError) as e:
             sys.exit(f"acxelin-qguard: no console is running on port {a.port} ({e}); start one with `acxelin-qguard console`")
+        if url is None:
+            sys.exit("acxelin-qguard: console link prints only to a terminal (a sign-in address must never go into a log); "
+                     "run it in an interactive session")
         return 0
     return run(home, a.port, open_browser=not a.no_browser and not a.container, ca_dir=a.ca, host="0.0.0.0" if a.container else "127.0.0.1",
                settings=a.settings)
