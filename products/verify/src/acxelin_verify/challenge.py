@@ -216,7 +216,7 @@ def offer(target, case, rules, folder):
     return rules.groups, None, target.credentials[case]
 
 
-def run(home, scope, target_id, approved=True, expected=None):
+def run(home, scope, target_id, approved=True):
     """Run every scoped case against one target. Each test is audited before it is sent; a failed audit write stops the run."""
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
@@ -224,8 +224,6 @@ def run(home, scope, target_id, approved=True, expected=None):
         found, digest = targets(scope)
         if target_id not in found:
             raise Refused("out_of_scope")
-        if expected is not None and expected != digest:
-            raise ValueError("The Challenge scope changed after it was confirmed.")
         marker = home / "challenge-last" / target_id
         if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:
             raise ValueError(f"Wait for the {COOLDOWN} second per-target cooldown.")

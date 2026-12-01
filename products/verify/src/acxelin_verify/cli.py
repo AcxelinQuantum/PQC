@@ -98,11 +98,6 @@ def main(argv=None):
     action = commands.add_parser("challenge-result")
     action.add_argument("run_id")
     action.add_argument("--json", action="store_true")
-    ui = commands.add_parser("console")
-    ui.add_argument("action", nargs="?", choices=["link"])
-    ui.add_argument("--port", type=int, default=8915)
-    ui.add_argument("--no-browser", action="store_true")
-    ui.add_argument("--container", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "doctor":
         from acxelin_core import openssl
@@ -128,9 +123,6 @@ def main(argv=None):
                       challenge.run(args.home, scope, args.target) if args.command == "challenge-run" else
                       challenge.read_result(args.home, args.run_id))
         else:
-            if args.command == "console" and args.action == "link":
-                from acxelin_core.console import link_running
-                return 0 if link_running(args.port, args.home) is not None else 1
             try:
                 endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
             except FileNotFoundError:
@@ -140,9 +132,6 @@ def main(argv=None):
             service = Service(endpoints, credentials, args.home, revision, args.scope or args.home / "challenge-scope.toml")
             if args.command == "mcp":
                 return mcp(service)
-            if args.command == "console":
-                from .console import run
-                return run(service, args.port, args.no_browser, args.container)
             tool = "verify_" + args.command
             body = {TOOLS[tool][0]: args.id}
             if args.command != "result":

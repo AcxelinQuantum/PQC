@@ -29,7 +29,6 @@ SCREENS = {  # each screenshot and the files that decide what it shows
     "qvpn-console.png": [SHELL, "products/vpn/src/acxelin_vpn/console.html"],
     "qvpn-app.png": [SHELL, "products/vpn/src/acxelin_vpn/app.html"],
     "qreadiness-console.png": [SHELL, "products/readiness/src/acxelin_readiness/console.html"],
-    "qverify-console.png": [SHELL, "products/verify/src/acxelin_verify/console.html"],
 }
 KEY = "acxelin-source"
 LAYOUT = r"""<!doctype html>

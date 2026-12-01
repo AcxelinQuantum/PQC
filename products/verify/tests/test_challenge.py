@@ -260,10 +260,12 @@ def test_challenge_run_is_announced_as_destructive():
     assert specs["challenge_cases"]["annotations"].read_only_hint is True
 
 
-def test_the_signed_in_console_runs_without_an_mcp_approval(tmp_path, pki, correct):
-    service, _ = mcp(tmp_path, pki, correct)
-    assert service.inventory()["challenge_targets"] == ["lab"]
-    assert service.gated(human=True)("challenge_run", {"target_id": "lab"})["verdict"] == "PASS"
+def test_the_command_line_runs_without_an_mcp_approval(tmp_path, pki, correct, capsys):
+    from acxelin_verify.cli import main
+
+    service, home = mcp(tmp_path, pki, correct)
+    assert main(["--home", str(home), "--scope", str(service.challenge_scope), "challenge-run", "lab", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "PASS"
 
 
 @pytest.fixture
@@ -326,22 +328,17 @@ def test_a_signature_case_whose_certificate_was_never_sent_is_not_a_pass(tmp_pat
     assert signature["verdict"] == "INCONCLUSIVE" and "not sent" in signature["reason"], report
 
 
-def test_the_console_refuses_a_run_when_the_scope_changed_after_confirmation(tmp_path, pki, correct):
+def test_mcp_cannot_supply_its_own_scope_digest(tmp_path, pki, correct):
     from acxelin_verify.cli import tool_specs
-    from acxelin_verify.console import build
 
-    service, _ = mcp(tmp_path, pki, correct)
-    app = build(service)
-    assert b"scope_digest" in app.html
-    confirmed = app.routes[("POST", "/api/challenge-cases")]({"target_id": "lab"})[1]
-    scope(service.challenge_scope, pki, correct.port, ["classical_only", "missing_client_certificate"])
-    stale = app.routes[("POST", "/api/challenge-run")]({"target_id": "lab", "scope_digest": confirmed["scope_digest"]})[1]
-    assert stale["verdict"] == "DENIED" and correct.connections == 0
+    service, home = mcp(tmp_path, pki, correct)
+    challenge.approve(home, service.challenge_scope, "lab", minutes=10, runs=5)
     current = challenge.cases(service.challenge_scope, "lab")["scope_digest"]
-    assert app.routes[("POST", "/api/challenge-run")]({"target_id": "lab", "scope_digest": current})[1]["verdict"] == "PASS"
     assert list(tool_specs(("challenge_run",))["challenge_run"]["input_schema"]["properties"]) == ["target_id"]
+    assert service.gated()("challenge_run", {"target_id": "lab", "scope_digest": current})["verdict"] == "DENIED"
     with pytest.raises(ValueError, match="declared"):
         service.call("challenge_run", {"target_id": "lab", "scope_digest": current})
+    assert correct.connections == 0
 
 
 def test_an_approval_is_bound_to_the_scope_by_sha384(tmp_path, pki):

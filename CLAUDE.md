@@ -19,7 +19,7 @@ overclaiming.
 - `products/vpn/` (acxelin-qvpn): QVPN: site-to-site IPsec (strongSwan), OpenVPN remote access (WireGuard kept, deprecated, through
   2.x), the desktop app and its installers, the VPN's CA subset, console and CBOM export, the gateway image and systemd units.
 - `products/verify/` (acxelin-qverify): QVerify: TLS endpoint and credential checks against post-quantum policies,
-  Challenge (approved negative tests against scoped hosts), console, local and customer-hosted MCP.
+  Challenge (approved negative tests against scoped hosts), the CLI, local and customer-hosted MCP; no console.
 - `connectors/`: the Claude plugin (`.claude-plugin/marketplace.json` at the root points to it) and Codex setup for the
   QReadiness and QVerify MCP servers, author Acxelin Quantum, and the directory listing checklist (`listing.md`).
 - `documents/`: the customer guide to verifying a release (shipped as VERIFY.md), the product film script and its voice-over lines,

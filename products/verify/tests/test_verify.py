@@ -1,6 +1,5 @@
 import datetime as dt
 import asyncio
-import http.client
 import importlib.util
 import json
 import shutil
@@ -154,9 +153,10 @@ def test_dns_change_to_private_address_is_refused(monkeypatch):
         verify.resolve(verify.Endpoint("public.example", 443, "public.example"))
 
 
-def test_console_and_stdio_agree_and_enforce_separate_access(credentials, tmp_path):
-    from acxelin_core.console import serve
-    from acxelin_verify.console import build
+def test_stdio_reads_saved_reports_and_refuses_extra_fields(credentials, tmp_path):
+    pytest.importorskip("mcp")
+    from mcp import Client
+    from mcp.client.stdio import StdioServerParameters
     from acxelin_verify.service import Service, load
 
     ca, cert, key = credentials
@@ -170,85 +170,20 @@ key = "{key.name}"
 """, encoding="utf-8")
     home = tmp_path / "home"
     endpoints, creds, revision = load(config)
-    app = build(Service(endpoints, creds, home, revision))
-    assert b"brandbar" in app.html and b"Host Grotesk" in app.html and b"<!--LOGO-->" not in app.html
-    server = serve(app)
-    port = server.server_address[1]
-
-    def request(method, path, body=None, **headers):
-        with_headers = {"Content-Type": "application/json"} | headers
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        try:
-            conn.request(method, "/api/" + path, json.dumps(body) if body is not None else None, with_headers)
-            answer = conn.getresponse()
-            assert answer.getheader("Set-Cookie") is None
-            return answer.status, json.loads(answer.read())
-        finally:
-            conn.close()
-
-    try:
-        assert request("GET", "inventory")[0] == 401
-        ticket = app.sessions.ticket()
-        assert request("POST", "session", {"ticket": ticket}, Origin="https://elsewhere.example")[0] == 403
-        assert request("GET", "inventory", Host="elsewhere.example")[0] == 421
-        status, session = request("POST", "session", {"ticket": ticket})
-        assert status == 200
-        assert request("POST", "session", {"ticket": ticket})[0] == 401
-        status, saved = request("POST", "credential", {"credential_id": "fixture", "policy_id": "observe"},
-                                Authorization="Bearer " + session["token"])
-        assert status == 200 and saved["verdict"] == "PASS"
-    finally:
-        server.shutdown()
-        server.server_close()
-
-    pytest.importorskip("mcp")
-    from mcp import Client
-    from mcp.client.stdio import StdioServerParameters
+    saved = Service(endpoints, creds, home, revision).gated()("verify_credential", {"credential_id": "fixture", "policy_id": "observe"})
+    assert saved["verdict"] == "PASS"
 
     async def exercise():
         args = ["-m", "acxelin_verify", "--home", str(home), "--config", str(config), "mcp"]
         async with Client(StdioServerParameters(command=sys.executable, args=args), read_timeout_seconds=20) as client:
             allowed = await client.call_tool("verify_result", {"run_id": saved["run_id"]})
             assert not allowed.is_error and allowed.structured_content["checks"] == saved["checks"]
-            refused = await client.call_tool("verify_result", {"run_id": saved["run_id"], "token": session["token"]})
+            refused = await client.call_tool("verify_result", {"run_id": saved["run_id"], "token": "x" * 32})
             assert refused.is_error and refused.structured_content["verdict"] == "DENIED"
             denied = await client.call_tool("verify_endpoint", {"endpoint_id": "unconfigured", "policy_id": "observe"})
             assert denied.is_error and denied.structured_content["verdict"] == "DENIED"
 
     asyncio.run(exercise())
-
-
-def test_browser_console_uses_shared_style_and_renders_a_report(credentials, tmp_path):
-    playwright = pytest.importorskip("playwright.sync_api")
-    from acxelin_core.console import serve
-    from acxelin_verify.console import build
-    from acxelin_verify.service import Service
-
-    ca, cert, key = credentials
-    app = build(Service({}, {"fixture": verify.Credential(cert, ca, "server", "localhost", key)}, tmp_path / "home"))
-    server = serve(app)
-    try:
-        with playwright.sync_playwright() as runtime:
-            try:
-                browser = runtime.chromium.launch()
-            except playwright.Error as error:
-                pytest.skip(f"Chromium unavailable: {str(error).splitlines()[0]}")
-            with browser:
-                for width in (1200, 390):
-                    page = browser.new_page(viewport={"width": width, "height": 820})
-                    page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
-                    page.get_by_text("Choose an inventory item.", exact=True).wait_for()
-                    page.locator("#mode").select_option("credential")
-                    page.get_by_role("button", name="Run Verify").click()
-                    page.get_by_role("heading", name="Verification report").wait_for()
-                    assert page.locator(".brandbar .logo svg").is_visible()
-                    assert page.locator("body").evaluate("el => getComputedStyle(el).fontFamily").startswith('"Host Grotesk"')
-                    assert page.locator("#checks .pill.ok").count() >= 2
-                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                    page.close()
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 def free_port():

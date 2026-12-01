@@ -119,8 +119,7 @@ connection. Reports are stored under `challenge-reports`.
 
 ### Approval for AI-started runs
 
-The console and the command line act for the person using them; the console asks for confirmation, naming the
-addresses and tests, and refuses the run if the scope file changed after that confirmation. An MCP client needs an approval first:
+`challenge-run` on the command line acts for the person running it. An MCP client needs an approval first:
 
 ```
 acxelin-qverify challenge-approve payments --minutes 30 --runs 1
@@ -130,13 +129,11 @@ The approval names one target, lapses after the given minutes, covers the given 
 scope file's digest, so editing the scope voids it. Anything that can run commands as you can also run this command:
 the approval guards what an AI assistant does through MCP, not code with a shell on your account.
 
-## Console and MCP
+## MCP
 
-Run `acxelin-qverify console` to select configured endpoints, credentials and policies, run Challenge against a scoped
-target, and open saved reports. The console uses Acxelin's existing local sign-in rules.
-
-Set up an MCP client to launch `acxelin-qverify mcp`, with any global `--home`, `--config` and `--scope` options before
-`mcp`. For Claude Code: `claude mcp add qverify -- acxelin-qverify mcp`. For Codex, in `~/.codex/config.toml`:
+QVerify has no browser console: use it from an AI assistant over MCP, or from the command line. Set up an MCP client
+to launch `acxelin-qverify mcp`, with any global `--home`, `--config` and `--scope` options before `mcp`.
+For Claude Code: `claude mcp add qverify -- acxelin-qverify mcp`. For Codex, in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.qverify]
@@ -172,8 +169,7 @@ folder with `python tools/wheelhouse.py verify build/qverify-wheelhouse`. The fo
 manual and user installers. The installers keep the inventory and reports when uninstalling QVerify.
 
 For a container, build from the repository root with `docker build -f products/verify/deploy/Dockerfile -t acxelin-qverify .`.
-The image runs as UID 10001 and keeps its inventory and reports in `/data`. For the console, use `console --container`
-and publish the port on `127.0.0.1`.
+The image runs as UID 10001 and keeps its inventory and reports in `/data`.
 
 ## Customer-hosted HTTPS
 
