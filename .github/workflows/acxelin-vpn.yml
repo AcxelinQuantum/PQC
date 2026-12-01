@@ -114,6 +114,76 @@ jobs:
           set -o pipefail
           sudo -E env ACXELIN_REAL_WIREGUARD=1 "$(command -v python)" -m pytest products/vpn/tests/test_vpn_platforms.py -k RealTunnelTest -v -rs | tee tunnel.txt
           ! grep -q SKIPPED tunnel.txt
+  openvpn-linux:
+    # Ubuntu 26.04's OpenVPN 2.7 with OpenSSL 3.5, as root in a privileged container: a real gateway (tun) and a computer in its
+    # own network namespace, with traffic through the tunnel; a skip fails the step
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:26.04
+      options: --privileged
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          apt-get update && apt-get install -y --no-install-recommends python3 python3-venv openvpn openssl iproute2 iptables iputils-ping ca-certificates
+          python3 -m venv /opt/venv && /opt/venv/bin/pip install -q ./core "./products/vpn[test]"
+          openvpn --version | head -2
+      - name: OpenVPN gateway and clients, a real adapter, and traffic through the tunnel
+        env: {ACXELIN_OPENVPN: /usr/sbin/openvpn, ACXELIN_OPENVPN_ROOT: "1", ACXELIN_OPENVPN_TRAFFIC: "1", ACXELIN_REQUIRE_OPENSSL: "3.5"}
+        run: |
+          set -o pipefail
+          /opt/venv/bin/python -m pytest products/vpn/tests/test_openvpn.py products/vpn/tests/test_openvpn_system.py -v -rs | tee ovpn.txt
+          grep -q "test_traffic_flows_through_the_tunnel_and_stops_with_it PASSED" ovpn.txt
+          grep -q "test_a_real_adapter_comes_up_with_cnsa_and_leaves_nothing_behind PASSED" ovpn.txt
+          ! grep -E "test_a_real_gateway|desktop_client" ovpn.txt | grep -q SKIPPED
+  openvpn-macos:
+    # Homebrew's OpenVPN: the gateway and clients, then a real utun adapter as root; a skip of either fails the step
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: |
+          brew install openvpn openssl@3
+          echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"
+          echo "ACXELIN_OPENVPN=$(brew --prefix)/sbin/openvpn" >> "$GITHUB_ENV"
+          "$(brew --prefix)/sbin/openvpn" --version | head -2
+      - run: pip install ./core "./products/vpn[test]"
+      - name: OpenVPN gateway and clients, then a real adapter as root
+        run: |
+          set -o pipefail
+          python -m pytest products/vpn/tests/test_openvpn.py -v -rs | tee ovpn.txt
+          ! grep -E "test_a_real_gateway|desktop_client" ovpn.txt | grep -q SKIPPED
+          sudo -E env "PATH=$PATH" ACXELIN_OPENVPN_ROOT=1 "$(command -v python)" -m pytest products/vpn/tests/test_openvpn_system.py -v -rs | tee root.txt
+          grep -q "test_a_real_adapter_comes_up_with_cnsa_and_leaves_nothing_behind PASSED" root.txt
+  openvpn-windows:
+    # OpenVPN for Windows (refused unless OpenVPN Inc. signed it): the gateway and clients, a real adapter, and the kill switch
+    # against Windows Firewall, as the runner's administrator; a skip fails the step
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: OpenVPN for Windows and OpenSSL 3.5+
+        shell: pwsh
+        run: |
+          choco install openvpn openssl -y --no-progress
+          $sig = Get-AuthenticodeSignature "$env:ProgramFiles\OpenVPN\bin\openvpn.exe"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'OpenVPN Inc') { throw "openvpn.exe signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          & "$env:ProgramFiles\OpenVPN\bin\openvpn.exe" --version | Select-Object -First 2
+          "ACXELIN_OPENSSL=C:\Program Files\OpenSSL-Win64\bin" >> $env:GITHUB_ENV
+          Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction | Format-Table
+      - run: pip install ./core "./products/vpn[test]"
+      - name: OpenVPN gateway and clients, a real adapter, and the kill switch
+        shell: bash
+        env: {ACXELIN_OPENVPN_ROOT: "1"}
+        run: |
+          set -o pipefail
+          python -m pytest products/vpn/tests/test_openvpn.py products/vpn/tests/test_openvpn_system.py -v -rs | tee ovpn.txt
+          grep -q "test_a_real_adapter_comes_up_with_cnsa_and_leaves_nothing_behind PASSED" ovpn.txt
+          grep -q "test_the_windows_kill_switch_really_blocks_and_really_restores PASSED" ovpn.txt
+          ! grep -E "test_a_real_gateway|desktop_client" ovpn.txt | grep -q SKIPPED
   tunnels:
     # OpenSSL 3.5 and strongSwan 6.1 built from source; real IPsec and WireGuard between network namespaces
     runs-on: ubuntu-24.04

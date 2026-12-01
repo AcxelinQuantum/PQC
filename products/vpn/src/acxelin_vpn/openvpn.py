@@ -95,8 +95,10 @@ class GatewayConfig:
     def validate(self):
         if not NAME.match(self.name):
             raise ValueError("name must be the gateway certificate's name: letters, digits, dot, dash, underscore and @")
-        for what in ("cert", "key", "ca", "state", "openvpn") + (("crl",) if self.crl else ()):
-            plain(getattr(self, what), what) if what == "openvpn" else plain(posix(getattr(self, what)), what)
+        for what in ("cert", "key", "ca", "state") + (("crl",) if self.crl else ()):
+            plain(posix(getattr(self, what)), what)
+        if not isinstance(self.openvpn, str) or not self.openvpn or any(c in self.openvpn for c in "\r\n\x00"):
+            raise ValueError("openvpn must be the OpenVPN program's path or name")  # started directly, never written into a configuration
         net = self.network
         if net.version != 4 or net.num_addresses < 4:
             raise ValueError("pool must be an IPv4 network with room for clients, such as 10.8.0.0/24")
@@ -537,8 +539,11 @@ class Client:
         self.name = common_name(x509.load_pem_x509_certificate((self.folder / "cert.pem").read_bytes()))
         self.apply, self.passphrase, self.on_status, self.status_file = apply, key_passphrase, on_status, status_file
         if apply and kill_switch is None:
-            from .platforms import this_machine
-            _, kill_switch = this_machine("qvpn")
+            from . import platforms
+            if platforms.system() == "Windows":  # OpenVPN on Windows has no kill switch of its own, unlike WireGuard for Windows
+                kill_switch = platforms.WindowsKillSwitch(platforms.folder())
+            else:
+                _, kill_switch = platforms.this_machine("qvpn")
         self.kill_switch = kill_switch
         self.stop, self.process, self.lock = threading.Event(), None, threading.Lock()
         self.management = self.password = None
@@ -555,6 +560,18 @@ class Client:
         if management:  # how close() asks OpenVPN to stop, so it removes its routes and address itself
             command += ["--management", "127.0.0.1", str(management[0]), str(management[1])]
         return command
+
+    def adapter(self):
+        """The tunnel's network interface: from OpenVPN's log on Linux and macOS; on Windows, the adapter holding our address."""
+        if self.device or not self.address:
+            return self.device
+        from . import platforms
+        if platforms.system() == "Windows":
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                f"(Get-NetIPAddress -IPAddress {ipaddress.ip_interface(self.address).ip} -ErrorAction SilentlyContinue).InterfaceAlias"],
+                               capture_output=True, text=True, timeout=30)
+            self.device = r.stdout.strip().splitlines()[0] if r.stdout.strip() else None
+        return self.device
 
     def ask_to_stop(self, port, password):
         """Ask the running OpenVPN to stop cleanly over its management interface; False when it could not be asked."""
@@ -605,10 +622,11 @@ class Client:
                 self.state, self.since = ("not_protected" if self.refused else "connecting"), None
             elif "TLS Error: TLS handshake failed" in line or "VERIFY ERROR" in line:
                 self.error = "the gateway could not be verified, or it refused this computer's certificate"
-        if self.state == "protected" and self.apply and self.kill_switch:
-            if self.full_tunnel and self.device:
+        if self.state == "protected" and self.kill_switch:
+            device = self.adapter() if self.full_tunnel else None
+            if self.full_tunnel and device:
                 pinned = tuple(sorted({a[4][0] for a in socket.getaddrinfo(self.host, self.port)}))
-                self.kill_switch.on(self.device, (pinned, self.port), (pinned, self.port))
+                self.kill_switch.on(device, (pinned, self.port), (pinned, self.port))
             elif not self.full_tunnel:
                 self.kill_switch.off()
         self.report()

@@ -1,6 +1,5 @@
 """OpenVPN remote access (QVPN 2.0's default): CNSA 2.0 first, 1.x computers still admitted, everything decided by the gateway."""
 import os
-import platform
 import shutil
 import socket
 import subprocess
@@ -50,7 +49,7 @@ def test_the_server_puts_cnsa_first_and_never_offers_classical_key_exchange(tmp_
     assert "SignatureAlgorithms = mldsa87" in Path(env["OPENSSL_CONF"]).read_text() and "OPENSSL_CONF" not in openvpn.environment(config(tmp_path, pki), tmp_path)
 
 
-@pytest.mark.parametrize("field,value", [("cert", "a\nscript-security 3"), ("name", 'vpn"acme'), ("management", "0.0.0.0:7505"),
+@pytest.mark.parametrize("field,value", [("cert", "a\nscript-security 3"), ("openvpn", "openvpn\n--up evil"), ("name", 'vpn"acme'), ("management", "0.0.0.0:7505"),
                                          ("routes", ["0.0.0.0/0"]), ("interface", "eth0; up evil"), ("users", ["bob\npush x"])])
 def test_configuration_that_would_inject_or_expose_is_refused(tmp_path, pki, field, value):
     with pytest.raises(ValueError):
@@ -147,8 +146,8 @@ def test_connections_outside_cnsa_are_admitted_but_reported(tmp_path, pki):
     assert 'acxelin_vpn_openvpn_clients{cnsa2="false"} 1' in gw.metrics()
 
 
-OPENVPN = os.environ.get("ACXELIN_OPENVPN") or shutil.which("openvpn")
-real = pytest.mark.skipif(not OPENVPN or platform.system() != "Linux", reason="needs OpenVPN 2.7 with OpenSSL 3.5 on Linux (ACXELIN_OPENVPN)")
+OPENVPN = openvpn.find_openvpn()
+real = pytest.mark.skipif(not OPENVPN, reason="needs OpenVPN 2.7 or newer with OpenSSL 3.5 or newer (ACXELIN_OPENVPN, or installed)")
 
 
 def free_port(kind=socket.SOCK_DGRAM):

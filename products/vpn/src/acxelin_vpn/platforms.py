@@ -248,6 +248,64 @@ class LinuxKillSwitch(KillSwitch):
         self.applied = None
 
 
+def ps(value):
+    """A PowerShell single-quoted string: nothing inside it is code."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+class WindowsKillSwitch(KillSwitch):
+    """Windows Firewall, for OpenVPN's full tunnel: outbound traffic blocked by default on every profile and allowed only on the
+    tunnel adapter, to the gateway, to loopback and for DHCP. The profiles' previous defaults are kept in a file, so `off` (or
+    `acxelin-qvpn disconnect` after a crash) restores them; until then the machine stays blocked, failing closed."""
+    GROUP = "Acxelin QVPN kill switch"
+
+    @property
+    def state(self):
+        return self.folder / "killswitch-windows.json"
+
+    def powershell(self, script):
+        return self.runner(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
+
+    def on(self, device, endpoint, keyring):
+        import ipaddress
+        import json
+        if getattr(self, "applied", None) == (device, endpoint, keyring):
+            return
+        for ip in (*endpoint[0], *keyring[0]):
+            ipaddress.ip_address(ip)  # refuses anything but an address, which then goes into the script as text
+        ports = (int(endpoint[1]), int(keyring[1]))
+        if not self.state.exists():
+            profiles = json.loads(self.powershell("Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultOutboundAction | ConvertTo-Json") or "[]")
+            profiles = [profiles] if isinstance(profiles, dict) else profiles
+            if not profiles or not all(p.get("Enabled") in (True, 1) for p in profiles):
+                raise WGError("Windows Firewall is off for at least one network profile, so the kill switch cannot block traffic: turn it on")
+            write(self.state, json.dumps(profiles).encode(), secret=True)
+        rule = f"New-NetFirewallRule -Group {ps(self.GROUP)} -Direction Outbound -Action Allow"
+        lines = [f"Remove-NetFirewallRule -Group {ps(self.GROUP)} -ErrorAction SilentlyContinue",
+                 f"{rule} -DisplayName 'QVPN tunnel' -InterfaceAlias {ps(device)} | Out-Null",
+                 f"{rule} -DisplayName 'QVPN loopback' -RemoteAddress '127.0.0.0/8','::1' | Out-Null",
+                 f"{rule} -DisplayName 'QVPN DHCP' -Protocol UDP -RemotePort 67 | Out-Null"]
+        lines += [f"{rule} -DisplayName 'QVPN gateway' -RemoteAddress {ps(a)} -Protocol UDP -RemotePort {ports[0]} | Out-Null"
+                  for a in dict.fromkeys(endpoint[0])]
+        lines += [f"{rule} -DisplayName 'QVPN gateway' -RemoteAddress {ps(a)} -Protocol TCP -RemotePort {ports[1]} | Out-Null"
+                  for a in dict.fromkeys(keyring[0])]
+        lines.append("Set-NetFirewallProfile -All -DefaultOutboundAction Block")
+        self.powershell("\n".join(lines))
+        self.applied = (device, endpoint, keyring)
+
+    def off(self):
+        import json
+        names = {0: "NotConfigured", 1: "Allow", 4: "Block", "NotConfigured": "NotConfigured", "Allow": "Allow", "Block": "Block"}
+        lines = []
+        if self.state.exists():
+            for p in json.loads(self.state.read_text(encoding="utf-8")):
+                lines.append(f"Set-NetFirewallProfile -Name {ps(p['Name'])} -DefaultOutboundAction {names.get(p['DefaultOutboundAction'], 'NotConfigured')}")
+        lines.append(f"Remove-NetFirewallRule -Group {ps(self.GROUP)} -ErrorAction SilentlyContinue")
+        self.powershell("\n".join(lines))
+        self.state.unlink(missing_ok=True)
+        self.applied = None
+
+
 class MacKillSwitch(KillSwitch):
     """A pf anchor under Apple's own `com.apple/*`, which the stock /etc/pf.conf already evaluates."""
     ANCHOR = "com.apple/acxelin-vpn"
