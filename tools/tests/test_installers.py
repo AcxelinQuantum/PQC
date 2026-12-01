@@ -10,17 +10,19 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the POSIX installer; install.ps1 runs in Windows CI")
+posix = pytest.mark.skipif(os.name == "nt", reason="the POSIX installer; install.ps1 runs in Windows CI")
 version = lambda p: tomllib.loads((ROOT / f"products/{p}/pyproject.toml").read_text())["project"]["version"]
 slow = pytest.mark.skipif(os.environ.get("ACXELIN_INSTALL_TEST") != "1", reason="set ACXELIN_INSTALL_TEST=1")
 
 
 def install(script, tmp_path, *args):
     env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
-    env |= {"ACXELIN_PREFIX": str(tmp_path / "prefix"), "ACXELIN_BIN": str(tmp_path / "bin"), "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"}
+    env |= {"ACXELIN_PREFIX": str(tmp_path / "prefix"), "ACXELIN_BIN": str(tmp_path / "bin"), "ACXELIN_APPLICATIONS": str(tmp_path / "apps"),
+            "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"}
     return subprocess.run(["sh", str(script), *args], capture_output=True, text=True, env=env, cwd=tmp_path, timeout=280)
 
 
+@posix
 @slow
 @pytest.mark.parametrize("product,first", [("readiness", "scan"), ("tls", "console"), ("vpn", "join")])
 def test_install_from_a_checkout_then_use_reinstall_and_uninstall(tmp_path, product, first):
@@ -38,6 +40,7 @@ def test_install_from_a_checkout_then_use_reinstall_and_uninstall(tmp_path, prod
     assert gone.returncode == 0 and not cmd.exists() and not old.exists() and not (tmp_path / "prefix" / product).exists()
 
 
+@posix
 @slow
 def test_the_readiness_folder_installs_offline_everywhere_with_the_crawler(tmp_path):
     """The folder carries compiled wheels for every system it supports, and the installer adds the crawler, so a customer's
@@ -56,6 +59,7 @@ def test_the_readiness_folder_installs_offline_everywhere_with_the_crawler(tmp_p
     assert subprocess.run([str(python), "-c", "import tree_sitter, tree_sitter_typescript"]).returncode == 0, "the crawler is installed"
 
 
+@posix
 @slow
 def test_install_offline_from_a_release_wheelhouse(tmp_path):
     sys.path.insert(0, str(ROOT / "tools"))
@@ -71,6 +75,7 @@ def test_install_offline_from_a_release_wheelhouse(tmp_path):
     assert out.returncode == 0, out.stderr
 
 
+@posix
 @slow
 def test_the_vpn_release_folder_installs_offline_and_carries_its_units(tmp_path):
     sys.path.insert(0, str(ROOT / "tools"))
@@ -92,13 +97,32 @@ def test_the_vpn_release_folder_installs_offline_and_carries_its_units(tmp_path)
     assert doctor.returncode in (0, 3) and f"acxelin-qvpn {version('vpn')}" in doctor.stdout, doctor.stdout + doctor.stderr
 
 
-def test_the_installers_of_every_product_differ_only_in_the_product_name():
-    for name in ("install.sh", "install.ps1"):
-        a, *rest = ((ROOT / f"products/{p}/{name}").read_text().replace(n, "NAME").replace(p, "PRODUCT")
-                    for p, n in (("tls", "qguard"), ("readiness", "qreadiness"), ("vpn", "qvpn")))
+SETTINGS = ("$title = ", "$menuItems = ", "$app = ", "title=", "menu_items=", "app=")
+
+
+def test_the_installers_of_every_product_differ_only_in_the_product_name_and_its_shortcuts():
+    for name in ("install.sh", "install.ps1", "install.cmd"):
+        a, *rest = ("".join(line for line in (ROOT / f"products/{p}/{name}").read_text().replace(n, "NAME").replace(p, "PRODUCT").splitlines(True)
+                            if not line.startswith(SETTINGS))
+                    for p, n in (("tls", "qguard"), ("readiness", "qreadiness"), ("vpn", "qvpn"), ("verify", "qverify")))
         assert all(a == b for b in rest), name
 
 
+def test_windows_customers_double_click_and_the_wrappers_survive_any_user_name():
+    for p in ("tls", "readiness", "vpn", "verify"):
+        cmd = (ROOT / f"products/{p}/install.cmd").read_bytes()
+        assert b'-ExecutionPolicy Bypass -File "%~dp0install.ps1" %*' in cmd and b"\r\n" in cmd
+        assert "double-click `install.cmd`" in (ROOT / f"products/{p}/README.md").read_text(encoding="utf-8").lower(), p
+    ps1 = (ROOT / "products/tls/install.ps1").read_text()
+    assert '"%LOCALAPPDATA%"' in ps1, "the wrapper names the folder by variable, not by a path in one code page"
+    assert "winget install Python.Python.3.13" in ps1 and "winget install ShiningLight.OpenSSL.Light" in ps1
+    sys.path.insert(0, str(ROOT / "tools"))
+    from wheelhouse import CUSTOMER, EXTRAS
+    assert "install.cmd" in CUSTOMER and "extras" in CUSTOMER
+    assert "desktop" in EXTRAS["vpn"] and "mcp" in EXTRAS["verify"], "the release carries the app and MCP"
+
+
+@posix
 @slow
 def test_an_old_system_openssl_gets_a_way_forward_not_just_a_failure(tmp_path):
     fake = tmp_path / "fake"
@@ -112,10 +136,11 @@ def test_an_old_system_openssl_gets_a_way_forward_not_just_a_failure(tmp_path):
     assert "ACXELIN_OPENSSL=/path/to/openssl-3.5/lib sh " in r.stdout
 
 
+@posix
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="needs PowerShell (GitHub's Ubuntu runners have it)")
-@pytest.mark.parametrize("product", ["tls", "readiness", "vpn"])
+@pytest.mark.parametrize("product", ["tls", "readiness", "vpn", "verify"])
 def test_install_ps1_passes_py_its_arguments_whole(tmp_path, product):
-    """With the Windows py launcher present, the Python check must run `py -3 -c CODE`. A splatted string reached it as
+    """With the Windows py launcher present, the Python check must run `py -3.14 -c CODE` (the newest the release folder has wheels for). A splatted string reached it as
     `py - 3 -c CODE`, and `-` made Python read a program from the console: the installer stopped at Python's >>> prompt."""
     script = (ROOT / f"products/{product}/install.ps1").read_text()
     probe = script[script.index("$py = $null"):script.index("if (-not $py)")]
@@ -123,4 +148,18 @@ def test_install_ps1_passes_py_its_arguments_whole(tmp_path, product):
     (tmp_path / "py").chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
     subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-Command", probe], env=env, cwd=tmp_path, timeout=60, check=True)
-    assert (tmp_path / "argv").read_text().splitlines()[:2] == ["-3", "-c"]
+    assert (tmp_path / "argv").read_text().splitlines()[:2] == ["-3.14", "-c"]
+
+
+def test_the_release_folder_carries_one_windows_openssl_pair_with_its_licence(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools"))
+    from wheelhouse import openssl
+    src = tmp_path / "OpenSSL-Win64" / "bin"
+    src.mkdir(parents=True)
+    for n in ("libcrypto-3-x64.dll", "libssl-3-x64.dll", "libcrypto-4-x64.dll", "libssl-4-x64.dll"):
+        (src / n).write_bytes(n.encode())
+    with pytest.raises(SystemExit, match="licence"):
+        openssl(src, tmp_path / "out")
+    (src.parent / "license.txt").write_text("Apache License 2.0")
+    dest = openssl(src, tmp_path / "out")
+    assert sorted(p.name for p in dest.iterdir()) == ["LICENSE.txt", "libcrypto-4-x64.dll", "libssl-4-x64.dll"]

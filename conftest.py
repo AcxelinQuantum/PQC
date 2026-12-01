@@ -4,6 +4,8 @@ import re
 
 import pytest
 
+os.environ.setdefault("ACXELIN_NO_UPDATE_CHECK", "1")  # no test run asks GitHub for updates; core's update tests use a local fake
+
 
 def escape(text, prop=False):
     text = str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")

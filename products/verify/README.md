@@ -70,8 +70,11 @@ it inside their network (`docs/customer-hosted-mcp.md`).
 
 ## Install and run
 
-You need Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Run `sh install.sh` on Linux or macOS, or `install.ps1` in
-PowerShell on Windows; the installers work offline from a release folder. Then:
+You need Python 3.11 to 3.14 and OpenSSL 3.5 or newer (on Windows the release folder brings it). Run `sh install.sh` on Linux or
+macOS; on Windows, double-click `install.cmd`. The installers work offline from a release folder, put `acxelin-qverify` on your
+PATH, and are run again to repair or upgrade; `install.cmd -Uninstall` (or `sh install.sh --uninstall`) removes it.
+`acxelin-qverify update` installs the newest release after checking Acxelin's signature on it, and refuses anything it cannot
+verify (`--check` only says whether there is one). Then:
 
 ```
 acxelin-qverify doctor

@@ -95,7 +95,7 @@ class StartupErrorTest(Base):
         empty = self.d / "empty"
         empty.mkdir()
         msg = openssl.not_found([], str(empty), "Windows")
-        self.assertIn("choco install openssl", msg)
+        self.assertIn("winget install ShiningLight.OpenSSL.Light", msg)
         self.assertIn(str(empty), msg)
         self.assertNotIn("Debian", msg)
         self.assertIn("Debian 13", openssl.not_found([], None, "Linux"))

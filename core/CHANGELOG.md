@@ -2,6 +2,9 @@
 
 ## 2.0.0
 
+- `update`: finds a product's newest GitHub release, checks at most once a day (cached; `ACXELIN_NO_UPDATE_CHECK=1` turns it off), and installs a release only when its archive carries a valid ML-DSA-87 signature by the release key in `assets/release-key.pem` and every file matches `SHA256SUMS`. Consoles take an `update.Notice` with `App.offer`, which adds the corner notice and its button.
+- OpenSSL on Windows is also found in the program's own `openssl` folder (where the installers put the bundled copy) and in `C:\Program Files\OpenSSL-Win64\bin`, without `ACXELIN_OPENSSL`; a build whose version resource says it is older than 3.5 is passed over.
+
 CNSA 2.0 first, with 1.x kept working:
 
 - Consoles never stop on a busy port: a second start of the same console opens the running one (`AlreadyRunning`,

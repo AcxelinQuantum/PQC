@@ -1,69 +1,146 @@
-# Install Acxelin for this user on Windows:  Unblock-File .\install.ps1; powershell -ExecutionPolicy RemoteSigned -File .\install.ps1      (remove: ... -Uninstall)
+# Install Acxelin for this user on Windows: double-click install.cmd (or run install.cmd in a terminal; remove: install.cmd -Uninstall).
 # Works offline from a release wheelhouse (the .whl files next to this script) or from a checkout of the repository.
 param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 $Product = "vpn"
 $cmd = "acxelin-qvpn"
+$title = "Acxelin QVPN"
+$menuItems = @(, @("QVPN Console", "console"))  # Start Menu entries: name, arguments
+$app = @("desktop", "--launcher")  # the arguments that make the product add its desktop app to the Start Menu
 $old = "acxelin-$Product"  # the 1.x name, still installed
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = if ($env:ACXELIN_PREFIX) { $env:ACXELIN_PREFIX } else { Join-Path $env:LOCALAPPDATA "Acxelin" }
 $home_ = Join-Path $root $Product
 $bin = if ($env:ACXELIN_BIN) { $env:ACXELIN_BIN } else { Join-Path $root "bin" }
+$menu = if ($env:ACXELIN_MENU) { $env:ACXELIN_MENU } else { Join-Path ([Environment]::GetFolderPath("Programs")) "Acxelin" }
+
+function Remove-Install {
+  # Only this product's own processes: those running from its install folder or holding its files open (a console, the app).
+  if (-not (Test-Path $home_)) { return }
+  $inside = (Resolve-Path $home_).Path.TrimEnd("\") + "\"
+  $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    try { ($_.Path -and $_.Path.StartsWith($inside, "OrdinalIgnoreCase")) -or ($_.ProcessName -like "python*" -and
+          @($_.Modules | Where-Object { $_.FileName.StartsWith($inside, "OrdinalIgnoreCase") }).Count) } catch { $false }
+  })
+  if ($running) {
+    Write-Output "Closing $title ($($running.Count) running) to replace it"
+    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+  }
+  try { Remove-Item -Recurse -Force $home_ } catch {
+    Write-Output "$title is still running or open somewhere. Close it (its console, app or a terminal using it) and run this again."
+    exit 1
+  }
+}
 
 if ($Uninstall) {
-  Remove-Item -Recurse -Force $home_, (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd") -ErrorAction SilentlyContinue
+  Remove-Install
+  Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd") -ErrorAction SilentlyContinue
+  foreach ($m in $menuItems) { Remove-Item -Force (Join-Path $menu "$($m[0]).lnk") -ErrorAction SilentlyContinue }
+  if ((Test-Path $menu) -and -not (Get-ChildItem $menu)) { Remove-Item $menu }
+  if ((Test-Path $bin) -and -not (Get-ChildItem $bin)) {
+    Remove-Item $bin
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $kept = @(($userPath -split ";") | Where-Object { $_ -and $_.TrimEnd("\") -ne $bin.TrimEnd("\") })
+    if ($kept.Count -ne @(($userPath -split ";") | Where-Object { $_ }).Count) { [Environment]::SetEnvironmentVariable("Path", ($kept -join ";"), "User") }
+  }
   Write-Output "Removed $cmd. Your certificates, consoles and settings stay where you put them."
   exit 0
 }
 
+# The newest Python the release folder has compiled wheels for (3.11 to 3.14).
 $py = $null
-foreach ($c in @("py", "python")) {
-  if (Get-Command $c -ErrorAction SilentlyContinue) {
-    $args3 = @(if ($c -eq "py") { "-3" })  # always a list: a splatted string goes in one character at a time
-    & $c @args3 -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>$null
-    if ($LASTEXITCODE -eq 0) { $py = @($c) + $args3; break }
+$ErrorActionPreference = "Continue"  # a missing version answers on stderr, which must not stop the search
+if (Get-Command py -ErrorAction SilentlyContinue) {
+  foreach ($v in "3.14", "3.13", "3.12", "3.11") {
+    & py "-$v" -c "import sys" 2>$null
+    if ($LASTEXITCODE -eq 0) { $py = @("py", "-$v"); break }
   }
 }
-if (-not $py) { Write-Error "$cmd needs Python 3.11 or newer. Install it from python.org (tick 'Add to PATH'), then run this again."; exit 1 }
+if (-not $py -and (Get-Command python -ErrorAction SilentlyContinue)) {
+  & python -c "import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))" 2>$null
+  if ($LASTEXITCODE -eq 0) { $py = @("python") }
+}
+$ErrorActionPreference = "Stop"
+if (-not $py) {
+  Write-Output "$title needs Python 3.11 to 3.14. Install it with this command, then run this installer again:  winget install Python.Python.3.13"
+  exit 1
+}
 
 Write-Output "Installing $cmd into $home_"
-if (Test-Path $home_) { Remove-Item -Recurse -Force $home_ }
+Remove-Install
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
+$ErrorActionPreference = "Continue"
 & $py[0] @($py | Select-Object -Skip 1) -m venv $home_
+$made = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
 $python = Join-Path $home_ "Scripts\python.exe"
+if ($made -ne 0 -or -not (Test-Path $python)) { Write-Output "Python could not create $home_. Repair or reinstall Python (winget install Python.Python.3.13), then run this again."; exit 1 }
+$extra = if (Test-Path (Join-Path $here "extras")) { (Get-Content (Join-Path $here "extras") -Raw).Trim() } else { "" }
+$quiet = @("-q", "--disable-pip-version-check")
+$ErrorActionPreference = "Continue"  # pip's message on stderr must not stop the script before the fallback runs
 if (Get-ChildItem -Path $here -Filter *.whl -ErrorAction SilentlyContinue) {
   Write-Output "  from the wheels next to it (offline)"
-  $extra = if (Test-Path (Join-Path $here "extras")) { (Get-Content (Join-Path $here "extras") -Raw).Trim() } else { "" }
-  $ErrorActionPreference = "Continue"  # pip's message on stderr must not stop the script before the fallback runs
-  & $python -m pip install -q --no-index --find-links $here "$cmd$extra" 2>$null
-  if ($LASTEXITCODE -ne 0) { & $python -m pip install -q --no-index --find-links $here $cmd }  # without them where they have no wheel
-  $ErrorActionPreference = "Stop"
+  & $python -m pip install @quiet --no-index --find-links $here "$cmd$extra" 2>$null
+  if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet --no-index --find-links $here $cmd }  # without them where they have no wheel
 } elseif ((Test-Path (Join-Path $here "pyproject.toml")) -and (Test-Path (Join-Path $here "..\..\core"))) {
   Write-Output "  from this checkout"
-  & $python -m pip install -q (Join-Path $here "..\..\core") $here
+  & $python -m pip install @quiet (Join-Path $here "..\..\core") "$here$extra" 2>$null
+  if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet (Join-Path $here "..\..\core") $here }
 } else {
-  Write-Error "Run this script from a release wheelhouse folder or from products\$Product in a checkout."; exit 1
+  Write-Output "Run this script from a release wheelhouse folder or from products\$Product in a checkout."; exit 1
 }
-if ($LASTEXITCODE -ne 0) { Write-Error "pip could not install $cmd"; exit 1 }
+$installed = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($installed -ne 0) { Write-Output "$cmd could not be installed (the reason is above). Run this installer again; if it repeats, send that message to info@acxelinquantum.com."; exit 1 }
 
-# OpenSSL 3.5+ for post-quantum TLS: the folder you point at, or the usual installer's folder (choco install openssl).
-$ssl = $env:ACXELIN_OPENSSL
-if (-not $ssl -and (Test-Path "C:\Program Files\OpenSSL-Win64\bin")) { $ssl = "C:\Program Files\OpenSSL-Win64\bin" }
-if (-not $ssl) { $note = "If doctor reports no OpenSSL 3.5+ below: choco install openssl (or install OpenSSL 3.5+ elsewhere and set ACXELIN_OPENSSL to its bin folder), then run this installer again." }
+# OpenSSL 3.5+ for post-quantum TLS: the copy in the release folder goes next to the product, where it is found with no setting.
+if (Test-Path (Join-Path $here "openssl\libssl-*-x64.dll")) {
+  Copy-Item -Recurse (Join-Path $here "openssl") (Join-Path $home_ "openssl")
+}
+
+# The command wrappers. %LOCALAPPDATA% is expanded when they run, so a user name outside the console's code page still works.
+$exeDir = Join-Path $home_ "Scripts"
+if ($env:LOCALAPPDATA -and $exeDir.StartsWith("$env:LOCALAPPDATA\", "OrdinalIgnoreCase")) { $exeDir = "%LOCALAPPDATA%" + $exeDir.Substring($env:LOCALAPPDATA.Length) }
 $wrapper = @("@echo off")
-if ($ssl) { $wrapper += "if not defined ACXELIN_OPENSSL set `"ACXELIN_OPENSSL=$ssl`"" }
+if ($env:ACXELIN_OPENSSL) { $wrapper += "if not defined ACXELIN_OPENSSL set `"ACXELIN_OPENSSL=$env:ACXELIN_OPENSSL`"" }
 foreach ($c in @($cmd, $old)) {
-  Set-Content -Path (Join-Path $bin "$c.cmd") -Value ($wrapper + "`"$(Join-Path $home_ "Scripts\$c.exe")`" %*") -Encoding Oem  # cmd.exe reads the console code page; ASCII would turn a name such as José into Jos?
+  if (Test-Path (Join-Path $home_ "Scripts\$c.exe")) {
+    Set-Content -Path (Join-Path $bin "$c.cmd") -Value ($wrapper + "`"$exeDir\$c.exe`" %*") -Encoding Oem
+  }
+}
+
+# Start Menu entries
+if ($menuItems.Count) {
+  New-Item -ItemType Directory -Force -Path $menu | Out-Null
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($m in $menuItems) {
+    $link = $shell.CreateShortcut((Join-Path $menu "$($m[0]).lnk"))
+    $link.TargetPath = Join-Path $home_ "Scripts\$cmd.exe"
+    $link.Arguments = $m[1]
+    $link.WorkingDirectory = $env:USERPROFILE
+    $link.Description = $title
+    $link.Save()
+  }
+}
+if ($app) {
+  $ErrorActionPreference = "Continue"
+  & (Join-Path $home_ "Scripts\$cmd.exe") @app 2>$null | Out-Null
+  $ErrorActionPreference = "Stop"
 }
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not (($userPath -split ";") -contains $bin)) {
-  [Environment]::SetEnvironmentVariable("Path", "$userPath;$bin", "User")
+  [Environment]::SetEnvironmentVariable("Path", (@(($userPath -split ";") | Where-Object { $_ }) + $bin) -join ";", "User")
   Write-Output "Added $bin to your PATH; open a new terminal to use $cmd from anywhere."
 }
 $env:Path = "$env:Path;$bin"
 Write-Output ""
-if ($note) { Write-Output $note; Write-Output "" }
+& $python -c "import sys; from acxelin_core import openssl; sys.exit(openssl.available() is not None)"
+if ($LASTEXITCODE -ne 0) {
+  Write-Output "Post-quantum TLS needs OpenSSL 3.5 or newer. Install it with this command; $cmd finds it on its next start:  winget install ShiningLight.OpenSSL.Light"
+  Write-Output ""
+}
 & (Join-Path $bin "$cmd.cmd") doctor
 Write-Output ""
 & (Join-Path $bin "$cmd.cmd") | Select-String -Pattern "Start here" -Context 0,10 | ForEach-Object { $_.Line; $_.Context.PostContext }
