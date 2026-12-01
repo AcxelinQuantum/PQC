@@ -55,7 +55,8 @@ class App:
             try:
                 inv = join.read(self.invitation)
                 device = join.device_for(self.invitation)
-                out |= {"invitation": {"file": self.invitation.name, "name": inv["name"], "gateway": inv["gateway"], "expires": inv.get("expires")},
+                out |= {"invitation": {"file": self.invitation.name, "name": inv["name"], "gateway": inv["gateway"], "expires": inv.get("expires"),
+                                       "transport": join.transport(inv)},
                         "enrolled": (device / "cert.pem").exists(), "needs_passphrase": not (device / "cert.pem").exists() or encrypted(device / "key.pem")}
             except ValueError as e:
                 out["error"] = str(e)
@@ -85,8 +86,9 @@ class App:
             if not self.invitation:
                 raise ValueError("open the invitation file your administrator sent first")
             inv, device = join.read(self.invitation), join.device_for(self.invitation)
+            kind = join.transport(inv)
             if self.apply:
-                join.preflight("acxelin-qvpn app")
+                join.preflight("acxelin-qvpn app", kind)
             secret = passphrase.encode() if passphrase else None
             if join.must_enroll(inv, device):
                 if not secret or repeat is None or passphrase != repeat:
@@ -98,8 +100,12 @@ class App:
                     load_pem_private_key((device / "key.pem").read_bytes(), secret)
                 except (TypeError, ValueError):
                     raise ValueError("that passphrase does not unlock this device's key; try again") from None
-            self.client = Client(inv["gateway"], device, self.interface, inv.get("server_name"), self.apply, key_passphrase=secret,
-                                 keep_minutes=join.keep_minutes(inv))
+            if kind == "openvpn":
+                from . import openvpn
+                self.client = openvpn.Client(inv["gateway_name"], inv["gateway"], device, apply=self.apply, key_passphrase=secret)
+            else:
+                self.client = Client(inv["gateway"], device, self.interface, inv.get("server_name"), self.apply, key_passphrase=secret,
+                                     keep_minutes=join.keep_minutes(inv))
             self.thread = threading.Thread(target=self.client.run, daemon=True)
             self.thread.start()
         return self.state()

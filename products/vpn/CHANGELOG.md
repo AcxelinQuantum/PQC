@@ -18,8 +18,11 @@ CNSA 2.0 first, without locking anyone out:
 - `ca issue` makes ML-DSA-87 certificates by default (was ML-DSA-65); existing certificates keep working.
 - Invitations accept the CA's SHA-384 fingerprint (core 2.0) as well as the SHA-256 one in 1.x invitations.
 - The gateway image includes OpenVPN. Requires acxelin-core 2.0.
-- Not yet: the desktop app (tray and VPN window) still connects over WireGuard; on Windows and macOS, OpenVPN runs through
-  OpenVPN GUI or Tunnelblick with the profile `join` writes.
+- The desktop app (tray and VPN window) connects with OpenVPN when the invitation is an OpenVPN one: it runs this computer's
+  OpenVPN (the OpenVPN installer on Windows, Tunnelblick or Homebrew on macOS, the distribution's on Linux), restarts it when
+  it stops, shows the key exchange, certificate and whether the connection is CNSA 2.0, and says so when the gateway refuses
+  the computer (revoked, not allowed). Full-tunnel connections keep the kill switch on Linux and macOS. WireGuard invitations
+  still connect over WireGuard.
 
 ## 1.4.0
 

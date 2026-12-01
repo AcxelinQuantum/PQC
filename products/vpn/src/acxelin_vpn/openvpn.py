@@ -42,6 +42,7 @@ INTERFACE = re.compile(r"^(tun[0-9]{1,3}|null)$")
 HANDSHAKE = re.compile(r"(?:^|\s)(?:[a-z]+[46]?(?:-server)?:)?(?:\[(?P<ip6>[0-9a-fA-F:]+)\]|(?P<ip>[0-9.]+)):(?P<port>\d+) "
                        r"Control Channel: .*peer certificate: \d+ bits (?P<cert>[A-Za-z0-9-]+), signature: (?P<sig>[A-Za-z0-9-]+).*"
                        r"peer temporary key: \d+ bits (?P<kex>[A-Za-z0-9-]+)")
+KEM = {"MLKEM1024": "ML-KEM-1024", "MLKEM768": "ML-KEM-768", "MLKEM512": "ML-KEM-512"}  # OpenSSL logs both spellings
 LIVE = {"users", "routes", "dns", "access", "full_tunnel"}  # sites also change kernel routes: restart
 
 
@@ -147,8 +148,6 @@ def server_config(cfg, password_file):
              "auth-user-pass-optional", "keepalive 10 60", "persist-key", "verb 3"]
     if host not in ("0.0.0.0", "::"):
         lines.append(f"local {host}")
-    if cfg.crl:
-        lines.append(f'crl-verify "{posix(cfg.crl)}"')
     lines += [f"route {n.network_address} {n.netmask}" for n in (ipaddress.ip_network(s) for v in cfg.sites.values() for s in v)]
     return "\n".join(lines) + "\n"
 
@@ -235,7 +234,8 @@ class Gateway:
         m = HANDSHAKE.search(line)
         if m:
             source = f"{m['ip'] or m['ip6']}:{m['port']}"
-            seen = (m["cert"] if m["sig"] == "id-ml-dsa-87" or m["cert"] != "ML-DSA-87" else f"{m['cert']} (signed {m['sig']})", m["kex"])
+            seen = (m["cert"] if m["sig"] == "id-ml-dsa-87" or m["cert"] != "ML-DSA-87" else f"{m['cert']} (signed {m['sig']})",
+                    KEM.get(m["kex"], m["kex"]))
             with self.lock:
                 self.handshakes[source] = seen
                 while len(self.handshakes) > 4096:
@@ -264,7 +264,7 @@ class Gateway:
         self.counts["refused"] += 1
         log.warning("refused %s from %s: %s", cn or "unknown", source, why)
         self.event("refused", cn or "unknown", source=source, reason=why)
-        self.send(f'client-deny {cid} {kid} "{why}"')
+        self.send(f'client-deny {cid} {kid} "{why}" "{why}"')  # the second copy is what the computer sees (AUTH_FAILED,why)
 
     def decide(self, kind, cid, kid, env):
         try:
@@ -499,3 +499,157 @@ class Gateway:
                  f'acxelin_vpn_openvpn_clients{{cnsa2="false"}} {sum(not c["cnsa2"] for c in clients)}']
         lines += [f'acxelin_vpn_openvpn_events_total{{event="{k}"}} {v}' for k, v in self.counts.items()]
         return "\n".join(lines) + "\n"
+
+
+def find_openvpn():
+    """OpenVPN on this computer: ACXELIN_OPENVPN, then PATH, then where the official installers and Tunnelblick put it."""
+    import os
+    import shutil
+    if os.environ.get("ACXELIN_OPENVPN"):
+        return os.environ["ACXELIN_OPENVPN"]
+    found = shutil.which("openvpn")
+    if found:
+        return found
+    places = [Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "OpenVPN" / "bin" / "openvpn.exe",
+              Path("/opt/homebrew/sbin/openvpn"), Path("/usr/local/sbin/openvpn"),
+              Path("/Applications/Tunnelblick.app/Contents/Resources/openvpn/default")]
+    return next((str(p) for p in places if p.is_file()), None)
+
+
+CHANNEL = re.compile(r"Control Channel: .*peer certificate: \d+ bits (?P<cert>[A-Za-z0-9-]+), signature: (?P<sig>[A-Za-z0-9-]+).*"
+                     r"(?:key agreement|peer temporary key: \d+ bits)[: ]+(?P<kex>[A-Za-z0-9-]+)")
+PUSHED = re.compile(r"PUSH_REPLY,(?P<options>[^']*)")
+DEVICE = re.compile(r"(?:TUN/TAP device|Opened utun device) (?P<dev>[A-Za-z0-9]+)")
+REFUSED = {"revoked": "this computer's certificate has been revoked: ask your administrator for a new invitation",
+           "not allowed": "the gateway does not admit this certificate: ask your administrator to add you",
+           "revocation list unusable": "the gateway cannot read its revocation list, so it lets no one in: tell your administrator"}
+
+
+class Client:
+    """This computer's OpenVPN tunnel for the VPN window and tray: runs OpenVPN, follows its log, restarts it when it stops, and
+    reports the same states as the WireGuard client (connecting, protected, not_protected, disconnected). A refusal from the
+    gateway (revoked, not allowed) stops it until the person acts."""
+
+    def __init__(self, gateway_name, endpoint, folder, apply=True, key_passphrase=None, on_status=None, status_file=None, kill_switch=None):
+        self.gateway_name, self.endpoint, self.folder = gateway_name, plain(endpoint, "endpoint"), Path(folder)
+        self.host, self.port = hostport(endpoint)
+        self.name = common_name(x509.load_pem_x509_certificate((self.folder / "cert.pem").read_bytes()))
+        self.apply, self.passphrase, self.on_status, self.status_file = apply, key_passphrase, on_status, status_file
+        if apply and kill_switch is None:
+            from .platforms import this_machine
+            _, kill_switch = this_machine("qvpn")
+        self.kill_switch = kill_switch
+        self.stop, self.process, self.lock = threading.Event(), None, threading.Lock()
+        self.state, self.error, self.refused, self.since = "connecting", None, False, None
+        self.address = self.device = None
+        self.routes, self.full_tunnel, self.details, self.reported = [], False, {}, None
+
+    def command(self, profile, askpass=None):
+        command = [find_openvpn() or "openvpn", "--config", str(profile), "--auth-nocache"]
+        if not self.apply:
+            command += ["--dev", "null"]
+        if askpass:
+            command += ["--askpass", str(askpass)]
+        return command
+
+    def feed(self, line):
+        """One line of OpenVPN's log."""
+        with self.lock:
+            if m := CHANNEL.search(line):
+                cert = m["cert"] if m["sig"] == "id-ml-dsa-87" or m["cert"] != "ML-DSA-87" else f"{m['cert']} (signed {m['sig']})"
+                kex = KEM.get(m["kex"], m["kex"])
+                self.details = {"transport": "openvpn", "tls_group": kex, "gateway_certificate": cert, "gateway": self.gateway_name,
+                                "post_quantum": "MLKEM" in kex.upper().replace("-", ""),
+                                "cnsa2": (cert, kex) == ("ML-DSA-87", "ML-KEM-1024")}
+            elif m := PUSHED.search(line):
+                options = [o.strip().split(" ") for o in m["options"].split(",")]
+                for o in options:
+                    if o[0] == "ifconfig" and len(o) == 3:
+                        self.address = str(ipaddress.ip_interface(f"{o[1]}/{o[2]}"))
+                self.routes = [str(ipaddress.ip_network(f"{o[1]}/{o[2]}")) for o in options if o[0] == "route" and len(o) >= 3]
+                self.full_tunnel = any(o[0] == "redirect-gateway" for o in options)
+            elif m := DEVICE.search(line):
+                self.device = m["dev"]
+            elif "Initialization Sequence Completed" in line:
+                self.state, self.error, self.since = "protected", None, self.since or time.time()
+            elif "AUTH_FAILED" in line:
+                reason = line.split("AUTH_FAILED", 1)[1].lstrip(",: ").strip()
+                self.state, self.refused, self.since = "not_protected", True, None
+                self.error = REFUSED.get(reason, "the gateway refused this computer: ask your administrator")
+            elif "process restarting" in line or "Inactivity timeout" in line:
+                self.state, self.since = ("not_protected" if self.refused else "connecting"), None
+            elif "TLS Error: TLS handshake failed" in line or "VERIFY ERROR" in line:
+                self.error = "the gateway could not be verified, or it refused this computer's certificate"
+        if self.state == "protected" and self.apply and self.kill_switch:
+            if self.full_tunnel and self.device:
+                pinned = tuple(sorted({a[4][0] for a in socket.getaddrinfo(self.host, self.port)}))
+                self.kill_switch.on(self.device, (pinned, self.port), (pinned, self.port))
+            elif not self.full_tunnel:
+                self.kill_switch.off()
+        self.report()
+
+    def run(self):
+        import os
+        import tempfile
+        backoff = 2
+        with tempfile.TemporaryDirectory(prefix="qvpn-") as temp:
+            profile, askpass = Path(temp) / "qvpn.ovpn", None
+            write(profile, client_profile(self.gateway_name, self.endpoint, self.folder).encode(), secret=True)
+            if self.passphrase:
+                askpass = Path(temp) / "askpass"
+                write(askpass, self.passphrase if isinstance(self.passphrase, bytes) else self.passphrase.encode(), secret=True)
+            while not self.stop.is_set() and not self.refused:
+                self.process = subprocess.Popen(self.command(profile, askpass), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                                errors="replace", env=os.environ.copy())
+                for line in self.process.stdout:
+                    self.feed(line)
+                    if self.stop.is_set():
+                        break
+                self.process.wait()
+                if not self.stop.is_set() and not self.refused:
+                    with self.lock:
+                        self.state, self.since = "connecting", None
+                        self.error = self.error or "OpenVPN stopped; starting it again"
+                    self.report()
+                    self.stop.wait(backoff)
+                    backoff = min(backoff * 2, 60)
+            self.stop.wait()
+
+    def close(self):
+        self.stop.set()
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+        if self.apply and self.kill_switch:
+            self.kill_switch.off()
+        with self.lock:
+            self.state, self.since = "disconnected", None
+        self.report()
+
+    def status(self):
+        with self.lock:
+            s = {"state": self.state, "gateway": self.endpoint, "device": self.name, "error": self.error, "updated": time.time(),
+                 "full_tunnel": self.full_tunnel, "routes": self.routes, "address": self.address}
+            if self.refused:
+                s["revoked"] = "revoked" in (self.error or "")
+            if self.since:
+                s["connected_since"] = self.since
+            if self.details:
+                s["key_agreement"] = dict(self.details)
+            return s
+
+    def report(self):
+        s = self.status()
+        if self.status_file:
+            try:
+                write(Path(self.status_file), json.dumps(s).encode())
+            except OSError as e:
+                log.debug("status file not written: %s", e)
+        key = (s["state"], s.get("error"), s.get("address"))
+        if key != self.reported:
+            self.reported = key
+            if self.on_status:
+                self.on_status(s)

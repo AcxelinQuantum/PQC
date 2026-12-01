@@ -335,3 +335,117 @@ def test_the_cbom_lists_what_an_openvpn_gateway_admits(tmp_path, pki, cnsa2_only
     assert ("algorithm/X25519MLKEM768" in refs) is not cnsa2_only and ("algorithm/ML-DSA-65" in refs) is not cnsa2_only
     assert not refs & {"algorithm/X25519", "algorithm/ChaCha20-Poly1305", "algorithm/BLAKE2s", "algorithm/AES-128-GCM"}
     assert {"name": "acxelin:cnsa2-only", "value": "yes" if cnsa2_only else "no"} in tunnel["properties"]
+
+
+def a_client(tmp_path, pki, **kw):
+    ca, _ = pki
+    me, _ = computer(ca, "alice", tmp_path / "alice")
+    return openvpn.Client("vpn.acme", "vpn.acme:1194", me, apply=False, **kw)
+
+
+PUSH = ("2026-12-01 10:00:01 PUSH: Received control message: 'PUSH_REPLY,route 10.20.0.0 255.255.0.0,dhcp-option DNS 10.20.0.53,"
+        "ifconfig 10.8.0.10 255.255.255.0,peer-id 0,cipher AES-256-GCM'")
+CHANNEL = ("2026-12-01 10:00:00 Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, peer certificate: 20736 bits ML-DSA-87, "
+           "signature: id-ml-dsa-87, peer signing digest/type: mldsa87 id-ml-dsa-87, key agreement: ML-KEM-1024")
+
+
+def test_the_client_reports_protected_with_what_it_negotiated(tmp_path, pki):
+    c = a_client(tmp_path, pki)
+    assert c.status()["state"] == "connecting"
+    for line in (CHANNEL, PUSH, "2026-12-01 10:00:01 Initialization Sequence Completed"):
+        c.feed(line)
+    s = c.status()
+    assert (s["state"], s["address"], s["routes"], s["full_tunnel"]) == ("protected", "10.8.0.10/24", ["10.20.0.0/16"], False)
+    assert s["key_agreement"] | {} == {"transport": "openvpn", "tls_group": "ML-KEM-1024", "gateway_certificate": "ML-DSA-87",
+                                       "gateway": "vpn.acme", "post_quantum": True, "cnsa2": True}
+    c.feed("2026-12-01 10:05:00 SIGUSR1[soft,ping-restart] received, process restarting")
+    assert c.status()["state"] == "connecting"
+
+
+def test_a_full_tunnel_and_a_hybrid_gateway_are_reported_as_they_are(tmp_path, pki):
+    c = a_client(tmp_path, pki)
+    spelled = a_client(tmp_path / "x", pki)
+    spelled.feed(CHANNEL.replace("ML-KEM-1024", "MLKEM1024"))  # how OpenSSL spells it in the client's log
+    assert spelled.status()["key_agreement"]["cnsa2"] is True
+    c.feed(CHANNEL.replace("ML-KEM-1024", "X25519MLKEM768").replace("20736 bits ML-DSA-87", "15616 bits ML-DSA-65"))
+    c.feed(PUSH.replace("route 10.20.0.0 255.255.0.0", "redirect-gateway def1"))
+    c.feed("Initialization Sequence Completed")
+    s = c.status()
+    assert s["full_tunnel"] is True and s["key_agreement"]["cnsa2"] is False and s["key_agreement"]["post_quantum"] is True
+
+
+def test_a_refusal_stops_the_client_with_words(tmp_path, pki):
+    c = a_client(tmp_path, pki)
+    c.feed("2026-12-01 10:00:02 AUTH: Received control message: AUTH_FAILED,revoked")
+    s = c.status()
+    assert s["state"] == "not_protected" and "revoked" in s["error"] and c.refused
+
+
+def test_the_client_finds_openvpn_and_keeps_the_passphrase_off_the_command_line(tmp_path, pki, monkeypatch):
+    monkeypatch.setenv("ACXELIN_OPENVPN", str(tmp_path / "openvpn-custom"))
+    assert openvpn.find_openvpn() == str(tmp_path / "openvpn-custom")
+    c = a_client(tmp_path, pki, key_passphrase=b"correct horse")
+    command = c.command(tmp_path / "p.ovpn", tmp_path / "askpass")
+    assert command[:3] == [str(tmp_path / "openvpn-custom"), "--config", str(tmp_path / "p.ovpn")]
+    assert "--askpass" in command and "correct horse" not in " ".join(command)
+    assert command[command.index("--dev") + 1] == "null"  # apply=False: no tunnel device
+
+
+def test_the_window_connects_an_openvpn_invitation_with_the_openvpn_client(tmp_path, pki, monkeypatch):
+    import json
+    from acxelin_vpn import app as app_module, join
+    ca, _ = pki
+    started = []
+
+    class Fake:
+        def __init__(self, *a, **kw):
+            started.append((a, kw))
+            self.stop = __import__("threading").Event()
+
+        def run(self):
+            pass
+
+        def status(self):
+            return {"state": "connecting"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(openvpn, "Client", Fake)
+    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", transport="openvpn", gateway_name="vpn.acme")
+    inv = json.loads(data)
+    del inv["token"]
+    folder = tmp_path / "home"
+    folder.mkdir()
+    (folder / "alice.acxinvite").write_text(json.dumps(inv), encoding="utf-8")
+    computer(ca, "alice", folder / "alice")
+    window = app_module.App(folder / "alice.acxinvite", folder, apply=False)
+    window.connect("")
+    (args, kwargs), = started
+    assert args[:3] == ("vpn.acme", "vpn.acme:1194", folder / "alice") and kwargs["apply"] is False
+    assert window.state()["invitation"]["transport"] == "openvpn"
+
+
+@real
+def test_the_desktop_client_connects_and_learns_it_was_revoked(tmp_path, pki):
+    import threading
+    ca, _ = pki
+    me, rec = computer(ca, "alice", tmp_path / "alice")
+    ca.crl()
+    port = free_port()
+    cfg = config(tmp_path, pki, listen=f"127.0.0.1:{port}", endpoint=f"127.0.0.1:{port}", interface="null", openvpn=OPENVPN,
+                 management=f"127.0.0.1:{free_port(socket.SOCK_STREAM)}", crl=str(ca.root / "crl.pem"), crl_every=5)
+    gw = openvpn.Gateway(cfg).start()
+    c = openvpn.Client("vpn.acme", cfg.endpoint, me, apply=False)
+    threading.Thread(target=c.run, daemon=True).start()
+    try:
+        assert wait_for(lambda: c.status()["state"] == "protected", 20), c.status()
+        s = c.status()
+        assert s.get("key_agreement", {}).get("cnsa2") is True and s["address"].startswith("10.8.0."), (s.get("key_agreement"), s["address"])
+        ca.revoke(rec.serial)
+        ca.crl()
+        assert wait_for(lambda: c.status()["state"] == "not_protected" and c.status().get("revoked"), 40), c.status()
+    finally:
+        c.close()
+        gw.shutdown()
+    assert c.status()["state"] == "disconnected"

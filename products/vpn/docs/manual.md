@@ -140,7 +140,9 @@ changes nothing unless you add `--force`, and never replaces the certificate aut
 The gateway is OpenVPN 2.7 or newer with OpenSSL 3.5 or newer, on Linux, as root (it creates `tun0`). Invite people with
 `--transport openvpn --gateway-name NAME`, as `setup` prints. On Linux, `acxelin-qvpn join alice.acxinvite` enrols and then
 runs OpenVPN; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
-GUI or Tunnelblick. `acxelin-qvpn openvpn-profile` writes the same profile for a computer enrolled earlier.
+GUI or Tunnelblick. The desktop app does it all in its window instead: open the OpenVPN invitation, choose a passphrase, and it
+runs the computer's OpenVPN, showing the key exchange, the gateway's certificate and whether the connection is CNSA 2.0.
+`acxelin-qvpn openvpn-profile` writes the profile for a computer enrolled earlier.
 
 What the gateway admits:
 

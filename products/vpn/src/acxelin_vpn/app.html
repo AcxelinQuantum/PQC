@@ -289,7 +289,7 @@ function ring(fraction) {
 
 function tick() {
   const st = last?.status, k = st?.key_agreement;
-  if (!k || !clock || !["protected", "agreed"].includes(st.state)) return;
+  if (!k || !clock || !k.psk_rotation_s || !["protected", "agreed"].includes(st.state)) return;
   const left = Math.max(0, Math.round(clock.next - (Date.now() - clock.at) / 1000));
   ring(left / k.psk_rotation_s);
   $("renew").textContent = mmss(left);
@@ -308,7 +308,8 @@ function render(s) {
   $("line").textContent = {
     none: s.error ? "That invitation could not be used. Open the file your administrator sent." : "Open the invitation file your administrator sent to get started.",
     protected: scope,
-    connecting: "Keys are agreed with the gateway. Waiting for the tunnel's first handshake.",
+    connecting: st.key_agreement?.transport === "openvpn" || inv?.transport === "openvpn" ? "Connecting to the gateway with OpenVPN." + (st.error ? " " + st.error + "." : "")
+      : "Keys are agreed with the gateway. Waiting for the tunnel's first handshake.",
     degraded: "Key renewal is failing (" + (st.error || "the gateway cannot be reached") + "), but the tunnel still works, so it stays on the last key for at most " +
       Math.max(0, Math.round((st.degraded_left_s || 0) / 60)) + " more minutes, then stops. Retrying automatically.",
     agreed: "Keys were agreed, but no tunnel is configured (started with --no-apply), so this computer is not protected.",
@@ -323,9 +324,12 @@ function render(s) {
   if (k && ["protected", "agreed"].includes(st.state)) {
     clock = {next: st.next_key_s, at: Date.now()};
     const chip = document.createElement("span");
-    chip.className = "chip" + (k.post_quantum ? "" : " no"); chip.textContent = k.post_quantum ? "Post-quantum" : "Not post-quantum";
+    chip.className = "chip" + (k.post_quantum ? "" : " no");
+    chip.textContent = k.cnsa2 ? "CNSA 2.0" : k.post_quantum ? "Post-quantum" : "Not post-quantum";
     const group = document.createElement("b"); group.textContent = k.tls_group;
-    const renew = document.createElement("span"); renew.innerHTML = 'new key in <b id="renew"></b>';
+    const renew = document.createElement("span");
+    if (k.psk_rotation_s) renew.innerHTML = 'new key in <b id="renew"></b>';
+    else renew.textContent = k.transport === "openvpn" ? "OpenVPN" : "";
     $("pq").replaceChildren(chip, group, renew);
     $("pq").hidden = false;
     tick();
@@ -341,9 +345,13 @@ function render(s) {
   $("more").hidden = !k;
   if (k) {
     const pq = document.createElement("span"), tag = document.createElement("span");
-    tag.className = "pill" + (k.post_quantum ? "" : " no"); tag.textContent = k.post_quantum ? "Post-quantum" : "Not post-quantum";
+    tag.className = "pill" + (k.post_quantum ? "" : " no"); tag.textContent = k.cnsa2 ? "CNSA 2.0" : k.post_quantum ? "Post-quantum" : "Not post-quantum";
     pq.append(tag, k.tls_group);
-    rows($("details"), [
+    rows($("details"), k.transport === "openvpn" ? [
+      ["Tunnel", "OpenVPN, TLS 1.3"], ["Key agreement", pq], ["Gateway certificate", k.gateway_certificate], ["Gateway name", k.gateway],
+      ["CNSA 2.0", k.cnsa2 ? "Yes: ML-KEM-1024, ML-DSA-87, AES-256" : "No: quantum-safe, but not the CNSA 2.0 suite"],
+      ["Routes", (st.routes || []).join(", "), "mono"], ["Device", st.device],
+    ] : [
       ["Key agreement", pq], ["Gateway certificate", k.gateway_certificate],
       ["Gateway name", k.gateway], ["Key renewed every", k.psk_rotation_s + " s"], ["Key renewed", ago(st.last_key_s)],
       ["Next key in", st.next_key_s + " s"], ["Last handshake", st.handshake_age_s == null ? "none yet" : st.handshake_age_s + " s ago"],
