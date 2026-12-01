@@ -9,6 +9,7 @@ Scripts for the repository, not shipped with any product.
 | `wheelhouse.py` | Builds a product's offline install folder | the release workflow |
 | `release_check.py` | Refuses a release tag whose version, changelog or core range does not match | the release workflow |
 | `sbom.py` | Writes the CycloneDX SBOM of a release folder | the release workflow |
+| `sign_release.py` | Makes the release key (once, by the owner) and signs each wheelhouse archive, which `acxelin-<product> update` checks | the owner; the release workflow |
 | `verify_release.py` | The customer's offline check of a release's checksums (shipped in each release folder) | customers; `documents/verify-a-release.md` |
 | `perf.py` | The performance harness (`review/performance.md`) | the performance workflow, or by hand |
 | `baselines.json` | The released commits the upgrade and rollback tests compare against | `tests/test_upgrade_rollback.py` |

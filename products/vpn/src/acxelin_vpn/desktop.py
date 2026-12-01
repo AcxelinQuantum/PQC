@@ -17,9 +17,10 @@ import threading
 import time
 from pathlib import Path
 
+from acxelin_core import update
 from acxelin_core.console import launch_page, open_in_browser
 from acxelin_core.files import write
-from . import app, platforms
+from . import __version__, app, platforms
 
 NAME = "Acxelin VPN"  # the autostart entry's name; kept so upgrades replace it instead of adding a second
 TITLE = "Acxelin QVPN"
@@ -165,6 +166,25 @@ class Tray:
         self.session_file = self.folder / f"{interface}.desktop.json"
         self.state, self.icon, self.problem, self.stop = None, None, None, threading.Event()
         self.session = self.load(self.session_file)
+        self.latest = None
+
+    def look_for_update(self):
+        """At most once a day, in the background: a newer release shows in the menu (ACXELIN_NO_UPDATE_CHECK=1 turns it off)."""
+        self.latest = update.check(folder(), "qvpn", __version__)
+        if self.latest:
+            self.show()
+            self.notify(f"Update available: {self.latest}. Choose it in the menu.")
+
+    def get_update(self, *_):
+        """The packaged app: its release page, for the new Setup. Installed with install.ps1: `update` in a window, which asks first."""
+        if getattr(sys, "frozen", False):
+            import webbrowser
+            webbrowser.open(f"https://github.com/{update.REPO}/releases/tag/qvpn-v{self.latest}")
+        elif os.name == "nt":
+            console = Path(sys.executable).with_name("python.exe")
+            subprocess.Popen([str(console), "-m", "acxelin_vpn", "update"], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        else:
+            self.notify(f"Run `acxelin-qvpn update` in a terminal to install {self.latest}.")
 
     @staticmethod
     def load(path):
@@ -272,6 +292,7 @@ class Tray:
             pystray.MenuItem("Start VPN service", self.opening, visible=lambda _: self.state is None),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Start at login", self.toggle_login, checked=lambda _: autostart()),
+            pystray.MenuItem(lambda _: f"Update available: {self.latest}", self.get_update, visible=lambda _: bool(self.latest)),
             pystray.MenuItem("Quit and disconnect", self.quit))
 
     def toggle_login(self, *_):
@@ -291,6 +312,7 @@ class Tray:
                 self.open()
             self.show()
             threading.Thread(target=self.watch, daemon=True).start()
+            threading.Thread(target=self.look_for_update, daemon=True).start()
         self.icon.run(setup)
 
 
@@ -386,7 +408,7 @@ def main(invitation=None, interface="wg0", apply=True, background=False):
     try:
         import PIL, pystray  # noqa: F401
     except ImportError:
-        raise ImportError('the desktop app needs its extra: pip install "acxelin-qvpn[desktop]" (or use `acxelin-qvpn app` for the window in your browser)') from None
+        raise ImportError('the desktop app needs its tray part: run the QVPN installer again, which includes it (or use `acxelin-qvpn app` for the window in your browser)') from None
     tray = Tray(invitation, interface, apply)
     held, _ = app.claim(tray.folder, f"{interface}.desktop")
     if not held:

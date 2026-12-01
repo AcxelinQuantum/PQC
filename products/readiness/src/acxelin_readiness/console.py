@@ -14,10 +14,11 @@ from collections import Counter
 from pathlib import Path
 
 from acxelin_core import console as core
+from acxelin_core import update
 from acxelin_core import shell
 from acxelin_core.files import write
 
-from . import cbom, compliance, endpoints, evidence, owners, pacing, pipeline, remote, workspace
+from . import __version__, cbom, compliance, endpoints, evidence, owners, pacing, pipeline, remote, workspace
 from .detectors import deps
 from .rank import Horizon
 
@@ -700,6 +701,7 @@ def build(home):
 def run(home, port=8900, open_browser=True, host="127.0.0.1"):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home)
+    app.offer(update.Notice(home, "qreadiness", __version__, "acxelin-qreadiness", "acxelin_readiness", "readiness"))
     server = core.start(app, home, port, host)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"

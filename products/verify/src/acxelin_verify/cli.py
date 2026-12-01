@@ -89,6 +89,9 @@ def main(argv=None):
     remote_parser = commands.add_parser("mcp-https")
     remote_parser.add_argument("--remote-config", type=Path, required=True)
     commands.add_parser("doctor")
+    upd = commands.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
+    upd.add_argument("--check", action="store_true", help="only say whether a newer release exists")
+    upd.add_argument("--yes", action="store_true", help="do not ask before installing")
     for command in ("challenge-cases", "challenge-run", "challenge-approve"):
         action = commands.add_parser(command)
         action.add_argument("target")
@@ -104,6 +107,9 @@ def main(argv=None):
     ui.add_argument("--no-browser", action="store_true")
     ui.add_argument("--container", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "update":
+        from acxelin_core import update
+        return update.run("qverify", version("acxelin-qverify"), args.home, "acxelin-qverify", "verify", args.check, args.yes)
     if args.command == "doctor":
         from acxelin_core import openssl
         problem = openssl.available()
@@ -151,7 +157,7 @@ def main(argv=None):
     except ModuleNotFoundError as error:
         if args.command not in {"mcp", "mcp-https"} or error.name != "mcp":
             raise
-        print("Install acxelin-qverify[mcp] to use MCP.", file=sys.stderr)
+        print("MCP is not installed here: run the QVerify installer again, which includes it.", file=sys.stderr)
         return 1
     except ValueError as error:
         print(f"QVerify: {error}", file=sys.stderr)

@@ -9,6 +9,7 @@ with us. It ships inside every release folder as `VERIFY.md`.
 | Check | Proves | Does not prove |
 |---|---|---|
 | Build attestation (`gh attestation verify`) | GitHub's release workflow in the Acxelin repository built this exact file from a tagged commit | That the code has no bugs, or that the repository itself is trustworthy |
+| Acxelin's release signature (`.sig`) | The archive is the one Acxelin's release key signed, under its own name and version | Anything the key's holder did not intend: keep it offline |
 | Checksums (`verify_release.py`) | Every file in the folder is byte for byte what was attested, and nothing was added | Anything about a file that is not listed |
 | The SBOM (`acxelin-<product>-<version>.cdx.json`) | Which third-party wheels are inside, with the SHA-256 of each | That those packages are free of vulnerabilities: feed the SBOM to your own scanner |
 | Container image digest | The image you pulled is the one the workflow pushed | Anything about images you built yourself |
@@ -19,7 +20,9 @@ not covered on this page.
 
 ## 1. Download
 
-From the release page, get `acxelin-<product>-<version>-wheelhouse.tar.gz`, `SHA256SUMS` and `acxelin-<product>-<version>.cdx.json`.
+From the release page, get `acxelin-<product>-<version>-wheelhouse.tar.gz`, its signature `acxelin-<product>-<version>-wheelhouse.tar.gz.sig`, `SHA256SUMS` and `acxelin-<product>-<version>.cdx.json`.
+
+Already have the product installed? `acxelin-<product> update` does steps 1 to 3 for you: it downloads the newest release over HTTPS, checks the ML-DSA-87 signature in `.sig` with Acxelin's release key (which ships inside the installed product) in place of step 2, checks every file against `SHA256SUMS` as step 3 does, and only then runs the release's installer. It refuses a release without a signature, or with one that does not match, and installs nothing.
 
 ## 2. Check that Acxelin's workflow built them
 

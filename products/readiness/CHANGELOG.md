@@ -2,6 +2,12 @@
 
 ## 2.0.0 (unreleased)
 
+- `acxelin-qreadiness update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. The console shows "Update available" with an Update button, after looking at most once a day (one GET to api.github.com, cached in its home folder); `ACXELIN_NO_UPDATE_CHECK=1` turns that off.
+  Upgrade: the first update to this version is made from its release folder as before; later ones can use `update`.
+- Installing: double-click `install.cmd` on Windows (no execution-policy step). The installer picks the newest Python from 3.11 to 3.14 and gives the one `winget` command when there is none, checks that the environment was made (on Linux, says which `python3.X-venv` package to add), installs the same optional parts from a checkout as from a release folder, closes a running console before replacing it, and adds QReadiness Console to the Start menu (the application list on Linux). Uninstalling removes them, and takes the bin folder off PATH once it is empty. The command wrappers name `%LOCALAPPDATA%` instead of a fixed path, so user names outside the console's code page work.
+- Windows: the release folder brings OpenSSL 3.5, and the installer puts it next to the product; nothing to set.
+- Messages that said `pip install "acxelin-qreadiness[...]"` now say to run the installer again, which includes those parts.
+
 - MCP: findings carry `threat`, `quantum_vulnerable`, `why`, `fix` and `fix_first`; `finding` adds the example, effort and
   uncertainty; `findings` adds `test_only_by_severity`; `scan` reports `instructions_to_ai` (path and line only); refusals
   carry a fixed `reason`.

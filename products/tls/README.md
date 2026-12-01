@@ -12,14 +12,18 @@ It gives one command, `acxelin-qguard`, and three parts:
 
 ## Install
 
-You need Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and macOS with `brew install openssl@3` have it; on Windows, run `choco install openssl -y`. QGuard installs for your user only, without internet access, on Linux (x86-64, ARM), Windows (x64) and Apple-silicon Macs:
+You need Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and macOS with `brew install openssl@3` have it; on Windows the release folder brings it. QGuard installs for your user only, without internet access, on Linux (x86-64, ARM), Windows (x64) and Apple-silicon Macs:
 
 1. Download `acxelin-qguard-1.4.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qguard-v1.4.0).
 2. Check the download: `sha256sum -c SHA256SUMS --ignore-missing` should print `OK` (on Windows, compare `Get-FileHash` with the file; the manual shows how).
 3. Unpack it, `tar xzf acxelin-qguard-1.4.0-wheelhouse.tar.gz`, and open a terminal in the folder.
-4. Install: `sh install.sh`. On Windows: `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1`.
+4. Install: `sh install.sh`. On Windows, double-click `install.cmd` (it needs no PowerShell settings; in a terminal, `.\install.cmd`).
 
-The installer checks your Python and OpenSSL, puts `acxelin-qguard` on your PATH and runs `acxelin-qguard doctor`. `sh install.sh --uninstall` (or `-Uninstall`) removes it.
+The installer picks your newest Python from 3.11 to 3.14, checks OpenSSL, puts `acxelin-qguard` on your PATH, adds QGuard Console to the Start menu (the application list on Linux) and runs `acxelin-qguard doctor`. Run it again to repair or upgrade; it closes a running console first. `sh install.sh --uninstall` (or `install.cmd -Uninstall`) removes it.
+
+## Update
+
+`acxelin-qguard update` installs the newest release: it downloads it from GitHub, checks Acxelin's ML-DSA-87 signature and every file's SHA-256, and runs its installer; it refuses anything it cannot verify. `--check` only says whether there is one. A QGuard edge keeps running on the old version until you restart it. Without internet access, download the new release folder and run its installer as above; your settings and data stay. The console looks for a newer release at most once a day (one request to api.github.com) and shows "Update available" in its corner; set `ACXELIN_NO_UPDATE_CHECK=1` to turn that off.
 
 ## Use it
 

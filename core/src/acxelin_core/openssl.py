@@ -11,6 +11,7 @@ import platform
 import re
 import select
 import socket
+import sys
 import logging
 import time
 from pathlib import Path
@@ -131,6 +132,34 @@ def available():
     return None
 
 
+def windows_folders():
+    """Where Windows builds are looked for, in order: ACXELIN_OPENSSL, the copy the installer put in this program's own folder,
+    PATH, then the usual installers' folders (winget's or choco's ShiningLight build)."""
+    own = [os.path.join(sys.prefix, "openssl")] + ([os.path.dirname(sys.executable)] if getattr(sys, "frozen", False) else [])
+    usual = [os.path.join(os.environ.get(v) or "", "OpenSSL-Win64", "bin") for v in ("ProgramFiles", "ProgramW6432") if os.environ.get(v)]
+    seen, out = set(), []
+    for f in ([folder_setting()] if folder_setting() else []) + own + os.environ.get("PATH", "").split(os.pathsep) + usual:
+        if f and os.path.normcase(f) not in seen:
+            seen.add(os.path.normcase(f))
+            out.append(f)
+    return out
+
+
+def _dll_version(path):
+    """(major, minor) from a Windows DLL's version resource, or None when it has none; read without loading the DLL."""
+    try:
+        api = ctypes.WinDLL("version")
+        size = api.GetFileVersionInfoSizeW(str(path), None)
+        buf = ctypes.create_string_buffer(size)
+        info, n = ctypes.c_void_p(), ctypes.c_uint()
+        if not size or not api.GetFileVersionInfoW(str(path), 0, size, buf) or not api.VerQueryValueW(buf, "\\", ctypes.byref(info), ctypes.byref(n)):
+            return None
+        ms = ctypes.cast(info, ctypes.POINTER(ctypes.c_uint32))[2]  # VS_FIXEDFILEINFO.dwFileVersionMS
+        return ms >> 16, ms & 0xFFFF
+    except (AttributeError, OSError):
+        return None
+
+
 def _names(stem):
     """Library file names to try, newest first. ACXELIN_OPENSSL points at a directory holding a specific build."""
     system = platform.system()
@@ -139,11 +168,13 @@ def _names(stem):
     if system == "Windows":
         rx = re.compile(rf"^lib{stem}-(\d+)(?:-x64)?\.dll$", re.I)
         found = []
-        for folder in folders + os.environ.get("PATH", "").split(os.pathsep):
+        for folder in windows_folders():
             if os.path.isdir(folder):
                 matches = [(int(m.group(1)), os.path.join(folder, f)) for f in os.listdir(folder) if (m := rx.match(f))]
                 found.extend(f for _, f in sorted(matches, reverse=True))
-        return found
+        # a build that says it is older than 3.5 (Git's, an old installer's) is passed over: loading it first would bind every later
+        # libssl to it, since Windows reuses a loaded DLL of the same name
+        return [f for f in found if (_dll_version(f) or (99, 0)) >= (3, 5)] or found
     name = f"lib{stem}.3.dylib" if system == "Darwin" else f"lib{stem}.so.3"
     return [os.path.join(f, name) for f in folders] + [name]
 
@@ -153,8 +184,8 @@ def not_found(names, folder, system=None):
     system = system or platform.system()
     tried = f"tried {', '.join(names)}" if names else "no libcrypto was found" + (f" in {folder} (ACXELIN_OPENSSL) or" if folder else "") + " on PATH"
     if system == "Windows":
-        fix = ("Install it with `choco install openssl -y` (or `winget install ShiningLight.OpenSSL.Light`) in an administrator terminal, "
-               "then set ACXELIN_OPENSSL to its bin folder, such as C:\\Program Files\\OpenSSL-Win64\\bin, and open a new terminal.")
+        fix = ("Run the product's installer again, which brings it, or install it with `winget install ShiningLight.OpenSSL.Light` "
+               "and start the program again; it is found in C:\\Program Files\\OpenSSL-Win64\\bin without any setting.")
     elif system == "Darwin":
         fix = "Install it with `brew install openssl@3` and set ACXELIN_OPENSSL to its lib folder ($(brew --prefix openssl@3)/lib)."
     else:

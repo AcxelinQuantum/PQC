@@ -15,9 +15,13 @@ Python 3.11 to 3.14, on Linux, Windows or macOS. It installs for your user only,
 1. Download `acxelin-qreadiness-1.5.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qreadiness-v1.5.0).
 2. Check the download: `sha256sum -c SHA256SUMS --ignore-missing` should print `OK` (on macOS and Windows, compare the fingerprint by hand; the manual shows how).
 3. Unpack it: `tar xzf acxelin-qreadiness-1.5.0-wheelhouse.tar.gz`, then `cd acxelin-qreadiness-1.5.0-wheelhouse`.
-4. Install: `sh install.sh`, which puts `acxelin-qreadiness` on your PATH. On Windows, `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1`.
+4. Install: `sh install.sh`, which puts `acxelin-qreadiness` on your PATH. On Windows, double-click `install.cmd` (it needs no PowerShell settings; in a terminal, `.\install.cmd`).
 
-The installer checks your Python, finds OpenSSL 3.5, runs `acxelin-qreadiness doctor` and says what to do next. `sh install.sh --uninstall` (or `-Uninstall`) removes it.
+The installer picks your newest Python from 3.11 to 3.14 (and says how to get one if there is none), brings OpenSSL 3.5 on Windows, adds QReadiness Console to the Start menu (the application list on Linux), runs `acxelin-qreadiness doctor` and says what to do next. Run it again to repair or upgrade; it closes a running console first. `sh install.sh --uninstall` (or `install.cmd -Uninstall`) removes it.
+
+## Update
+
+`acxelin-qreadiness update` installs the newest release: it downloads it from GitHub, checks Acxelin's ML-DSA-87 signature and every file's SHA-256, and runs its installer; it refuses anything it cannot verify. `--check` only says whether there is one. Without internet access, download the new release folder and run its installer as above; your settings and data stay. The console looks for a newer release at most once a day (one request to api.github.com) and shows "Update available" in its corner; set `ACXELIN_NO_UPDATE_CHECK=1` to turn that off.
 
 For a virtual environment of your own: `pip install ./core ./products/readiness`.
 

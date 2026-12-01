@@ -162,10 +162,10 @@ def prerequisites(role=None):
     else:
         add("ipsec", "warn", "This machine is not set up as an IPsec gateway (fine for a laptop)",
             "Gateways run on Linux: the gateway image, or the manual's section 3" if frozen else
-            'Gateways need Linux with strongSwan 6.0.2+, iproute2 and pip install "acxelin-qvpn[vpn]"; laptops use `acxelin-qvpn join` or the app')
+            'Gateways need Linux with strongSwan 6.0.2+ and iproute2 (the QVPN installer adds the rest); laptops use `acxelin-qvpn join` or the app')
     if not shutil.which("wg"):
         add("wireguard", "warn", "The WireGuard command was not found on PATH", "Install the official WireGuard tools for this platform before joining")
     if role != "gateway" and not frozen and not all(_have(m) for m in ("pystray", "PIL")):
         add("desktop", "warn", "The desktop app (tray icon) is not installed; `acxelin-qvpn app` opens the VPN window in a browser instead",
-            'pip install "acxelin-qvpn[desktop]", or use the desktop installer')
+            'run the QVPN installer again, which includes it, or use the desktop installer')
     return rows

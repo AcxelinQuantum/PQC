@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from acxelin_core import console as core
+from acxelin_core import update
 from acxelin_core import shell, tls
 from acxelin_core.files import append, write
 from acxelin_core.http import explain, hostport
@@ -810,6 +811,7 @@ def build(home, ca_dir=None, settings=None):
 def run(home, port=8900, open_browser=True, ca_dir=None, host="127.0.0.1", settings=None):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home, ca_dir, settings)
+    app.offer(update.Notice(home, "qguard", __version__, "acxelin-qguard", "acxelin_tls", "tls"))
     server = core.start(app, home, port, host)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"

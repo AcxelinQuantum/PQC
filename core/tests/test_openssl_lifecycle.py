@@ -1,3 +1,4 @@
+import os
 import socket
 import subprocess
 import sys
@@ -215,3 +216,33 @@ def test_chain_loads_without_a_writable_temporary_directory_and_still_leaves_out
                 assert conn.recv() == b'ok'
         finally:
             server.stop(1)
+
+
+def test_windows_finds_the_installers_copy_and_the_usual_folder_with_no_setting(tmp_path, monkeypatch):
+    from acxelin_core import openssl
+
+    own, usual = tmp_path / 'env' / 'openssl', tmp_path / 'pf' / 'OpenSSL-Win64' / 'bin'
+    for folder in (own, usual):
+        folder.mkdir(parents=True)
+        (folder / 'libssl-3-x64.dll').touch()
+    monkeypatch.delenv('ACXELIN_OPENSSL', raising=False)
+    monkeypatch.setenv('PATH', '')
+    monkeypatch.setenv('ProgramFiles', str(tmp_path / 'pf'))
+    monkeypatch.delenv('ProgramW6432', raising=False)
+    monkeypatch.setattr(openssl.sys, 'prefix', str(tmp_path / 'env'))
+    monkeypatch.setattr(openssl.platform, 'system', lambda: 'Windows')
+    assert _names('ssl') == [str(own / 'libssl-3-x64.dll'), str(usual / 'libssl-3-x64.dll')]
+
+
+def test_windows_passes_over_a_build_that_says_it_is_older_than_3_5(tmp_path, monkeypatch):
+    from acxelin_core import openssl
+
+    old, new = tmp_path / 'git', tmp_path / 'new'
+    for folder in (old, new):
+        folder.mkdir()
+        (folder / 'libssl-3-x64.dll').touch()
+    monkeypatch.setenv('PATH', os.pathsep.join([str(old), str(new)]))
+    monkeypatch.delenv('ACXELIN_OPENSSL', raising=False)
+    monkeypatch.setattr(openssl.platform, 'system', lambda: 'Windows')
+    monkeypatch.setattr(openssl, '_dll_version', lambda f: (3, 2) if str(old) in f else (3, 5))
+    assert _names('ssl')[0] == str(new / 'libssl-3-x64.dll')

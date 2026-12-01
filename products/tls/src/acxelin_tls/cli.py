@@ -161,6 +161,10 @@ def parser():
     p.add_argument("--url", default="http://127.0.0.1:9100", help="the edge's --metrics address (default: http://127.0.0.1:9100)")
     p.add_argument("--json", action="store_true")
     p.add_argument("--timeout", type=float, default=5.0)
+    p = sub.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
+    p.set_defaults(func=cmd_update)
+    p.add_argument("--check", action="store_true", help="only say whether a newer release exists")
+    p.add_argument("--yes", action="store_true", help="do not ask before installing")
     edge_commands.add(sub)
     evidence_commands.add(sub)
     ca_commands.add(sub, common)
@@ -168,6 +172,11 @@ def parser():
     console.add(sub)
     explain_options(ap, HELP)
     return ap
+
+
+def cmd_update(a):
+    from acxelin_core import update
+    return update.run("qguard", __version__, Path.home() / ".acxelin-tls", NAME, "tls", a.check, a.yes)
 
 
 def main(argv=None):

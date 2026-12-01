@@ -153,6 +153,9 @@ def main(argv=None):
     r.add_argument("--config", metavar="FILE", help="settings file: rate, workers and aggressive apply")
     pacing_flags(r)
     sub.add_parser("doctor", help="check what this machine can scan")
+    u = sub.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
+    u.add_argument("--check", action="store_true", help="only say whether a newer release exists")
+    u.add_argument("--yes", action="store_true", help="do not ask before installing")
     k = sub.add_parser("console", help="open the console in your browser; `console link` prints a fresh launch address for a console already running")
     k.add_argument("action", nargs="?", choices=["link"])
     k.add_argument("--port", type=int, default=8900)
@@ -182,6 +185,9 @@ def main(argv=None):
         return report_command(a)
     if a.cmd == "doctor":
         return doctor()
+    if a.cmd == "update":
+        from acxelin_core import update
+        return update.run("qreadiness", __version__, Path.home() / ".acxelin-readiness", "acxelin-qreadiness", "readiness", a.check, a.yes)
     if a.cmd == "console":
         return console(a)
     if a.cmd in {"mcp", "mcp-https"}:
@@ -193,7 +199,7 @@ def main(argv=None):
             return readiness_mcp.run(Path(a.home or os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness").expanduser(), a.endpoint)
         except ModuleNotFoundError as error:
             if error.name == "mcp":
-                sys.exit("Install acxelin-qreadiness[mcp] to start the MCP server.")
+                sys.exit("The MCP server is not installed here: run the QReadiness installer again, which includes it.")
             raise
         except ValueError as error:
             sys.exit(str(error))
@@ -483,7 +489,7 @@ def doctor():
         import tree_sitter  # noqa: F401
         print("JavaScript, TypeScript, Java and Go relationships: available")
     except ImportError:
-        print('JavaScript, TypeScript, Java and Go relationships: not available: pip install "acxelin-qreadiness[crawler]"')
+        print('JavaScript, TypeScript, Java and Go relationships: not available: run the QReadiness installer again, which includes them')
     return 0
 
 

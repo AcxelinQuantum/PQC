@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from acxelin_core import console as core
+from acxelin_core import update
 from acxelin_core import shell
 from acxelin_core.files import locked, write
 from acxelin_core.http import explain
@@ -344,6 +345,7 @@ def build(home, ca_dir=None):
 def run(home, port=8900, open_browser=True, ca_dir=None, host="127.0.0.1"):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home, ca_dir)
+    app.offer(update.Notice(home, "qvpn", __version__, "acxelin-qvpn", "acxelin_vpn", "vpn"))
     server = core.start(app, home, port, host)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"

@@ -582,6 +582,10 @@ def parser():
                                  "post-quantum keys agreed with the other sites' key servers")
     p.add_argument("--config", required=True, help="TOML with a [kme] section (see config/kme.toml)")
     p.set_defaults(func=cmd_kme)
+    p = v.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
+    p.set_defaults(func=cmd_update)
+    p.add_argument("--check", action="store_true", help="only say whether a newer release exists")
+    p.add_argument("--yes", action="store_true", help="do not ask before installing")
     ca_commands.add(v, common)
     from . import console
     console.add(v)
@@ -590,6 +594,11 @@ def parser():
             sub.choices[a.dest].description = sub.choices[a.dest].description or a.help
     explain_options(ap, HELP)
     return ap
+
+
+def cmd_update(a):
+    from acxelin_core import update
+    return update.run("qvpn", __version__, Path.home() / ".acxelin-vpn", NAME, "vpn", a.check, a.yes)
 
 
 def main(argv=None):
