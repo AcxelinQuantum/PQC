@@ -39,13 +39,13 @@ def options(text):
 
 
 def test_the_server_puts_cnsa_first_and_never_offers_classical_key_exchange(tmp_path, pki):
-    o = options(openvpn.server_config(config(tmp_path, pki)))
+    o = options(openvpn.server_config(config(tmp_path, pki), tmp_path / "pw"))
     assert o["tls-groups"].split(":")[0] == "MLKEM1024" and "X25519MLKEM768" in o["tls-groups"]
     assert not any(g in o["tls-groups"].split(":") for g in ("X25519", "secp256r1", "secp384r1", "X448"))
     assert (o["tls-version-min"], o["tls-ciphersuites"], o["data-ciphers"]) == ("1.3", "TLS_AES_256_GCM_SHA384", "AES-256-GCM")
     assert "management-client-auth" in o and o["management"].startswith("127.0.0.1 ")
     strict = config(tmp_path, pki, cnsa2_only=True)
-    assert options(openvpn.server_config(strict))["tls-groups"] == "MLKEM1024"
+    assert options(openvpn.server_config(strict, tmp_path / "pw"))["tls-groups"] == "MLKEM1024"
     env = openvpn.environment(strict, tmp_path)
     assert "SignatureAlgorithms = mldsa87" in Path(env["OPENSSL_CONF"]).read_text() and "OPENSSL_CONF" not in openvpn.environment(config(tmp_path, pki), tmp_path)
 
@@ -226,3 +226,92 @@ def test_a_real_gateway_cuts_off_a_revoked_computer(tmp_path, pki):
         p.terminate()
         p.wait()
         gw.shutdown()
+
+
+def test_invitations_carry_the_transport_and_accept_both_fingerprint_forms(tmp_path, pki):
+    import json
+    from acxelin_vpn import join
+    ca, _ = pki
+    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", transport="openvpn", gateway_name="vpn.acme")
+    inv = join.parse(data.decode())
+    assert inv["transport"] == "openvpn" and inv["gateway_name"] == "vpn.acme" and len(inv["ca_fingerprint"]) == 96
+    old = json.loads(data) | {"ca_fingerprint": "ab" * 32}
+    del old["transport"], old["gateway_name"]
+    assert join.transport(join.parse(json.dumps(old))) == "wireguard"  # a 1.x invitation still joins over WireGuard
+    for bad in ({"ca_fingerprint": "ab" * 40}, {"transport": "ipsec"}, {"gateway_name": "vpn.acme\nscript-security 2"}):
+        with pytest.raises(ValueError):
+            join.parse(json.dumps(json.loads(data) | bad))
+
+
+def test_setup_writes_a_checked_openvpn_gateway(tmp_path):
+    from acxelin_vpn import setup
+    conf = setup.gateway(tmp_path / "gw", "vpn.acme.example", routes=["10.20.0.0/24"])
+    cfg = openvpn.load_gateway(conf)
+    assert cfg.endpoint == "vpn.acme.example:1194" and cfg.routes == ["10.20.0.0/24"] and not cfg.cnsa2_only
+    steps = setup.next_steps(conf, "vpn.acme.example")
+    assert "--transport openvpn" in steps and "1194" in steps and "51820" not in steps
+
+
+def test_the_profile_command_writes_an_owner_only_cnsa_first_profile(tmp_path, pki):
+    from acxelin_vpn import cli
+    ca, _ = pki
+    me, _ = computer(ca, "alice", tmp_path / "alice")
+    out = tmp_path / "alice.ovpn"
+    with pytest.raises(SystemExit) as done:
+        cli.main(["openvpn-profile", "--cert-dir", str(me), "--gateway-name", "vpn.acme", "--endpoint", "vpn.acme:1194", "--out", str(out)])
+    assert done.value.code == 0
+    assert options(out.read_text(encoding="utf-8"))["tls-groups"].startswith("MLKEM1024")
+    if os.name != "nt":
+        assert out.stat().st_mode & 0o077 == 0
+
+
+def test_the_management_interface_needs_a_password_only_the_gateway_knows(tmp_path, pki):
+    cfg = config(tmp_path, pki)
+    gw = openvpn.Gateway(cfg)
+    line = next(line for line in openvpn.server_config(cfg, gw.password_file(tmp_path)).splitlines() if line.startswith("management "))
+    host, port, secret = line.split(" ")[1:]
+    assert host == "127.0.0.1" and Path(secret.strip('"')).read_text(encoding="utf-8").strip() == gw.password and len(gw.password) >= 32
+    if os.name != "nt":
+        assert Path(secret.strip('"')).stat().st_mode & 0o077 == 0
+
+
+def test_adding_access_rules_while_running_without_a_packet_filter_needs_a_restart(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki, users=["bob"], manage_interface=True))
+    assert gw.firewall is None
+    assert gw.reconfigure(config(tmp_path, pki, users=["bob"], routes=["10.20.0.0/16"], access={"bob": ["10.20.5.0/24"]}, manage_interface=True)) is False
+
+
+def test_changing_sites_needs_a_restart(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki))
+    assert gw.reconfigure(config(tmp_path, pki, sites={"branch": ["10.50.0.0/16"]})) is False
+
+
+@pytest.mark.parametrize("field,value", [("routes", ["2001:db8::/32"]), ("sites", {"branch": ["2001:db8:5::/48"]})])
+def test_ipv6_networks_are_refused_rather_than_written_wrongly(tmp_path, pki, field, value):
+    with pytest.raises(ValueError, match="IPv4"):
+        config(tmp_path, pki, **{field: value})
+
+
+def test_cnsa2_needs_ml_dsa_87_signatures_on_both_sides(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki))
+    wire = Wire(gw)
+    gw.log_line("udp4:203.0.113.5:50000 Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, peer certificate: 20736 bits "
+                "ML-DSA-87, signature: id-ml-dsa-65, peer temporary key: 1024 bits ML-KEM-1024")
+    wire.connect(0, "alice", 1, ip="203.0.113.5", port=50000)
+    assert gw.status()["alice"]["cnsa2"] is False
+    old_ca = CA.init(tmp_path / "old", "1.x Root", algorithm="ML-DSA-65")
+    gw65, _ = old_ca.issue("vpn.acme", "server", ["vpn.acme"], algorithm="ML-DSA-65", out=tmp_path / "gw65")
+    old = openvpn.Gateway(config(tmp_path, (old_ca, gw65)))
+    wire = Wire(old)
+    old.log_line("udp4:203.0.113.6:50001 Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, peer certificate: 20736 bits "
+                 "ML-DSA-87, signature: id-ml-dsa-87, peer temporary key: 1024 bits ML-KEM-1024")
+    wire.connect(0, "alice", 1, ip="203.0.113.6", port=50001)
+    assert old.status()["alice"]["cnsa2"] is False, "a gateway whose own chain is ML-DSA-65 cannot offer CNSA 2.0"
+
+
+def test_an_unexpected_failure_while_deciding_refuses_instead_of_leaving_the_computer_waiting(tmp_path, pki):
+    class Broken:
+        def apply(self, text):
+            raise OSError("nft vanished")
+    gw = openvpn.Gateway(config(tmp_path, pki, users=["bob"], routes=["10.20.0.0/16"], access={"bob": ["10.20.5.0/24"]}), firewall=Broken())
+    assert Wire(gw).connect(0, "bob", 1).startswith("client-deny 0 1")

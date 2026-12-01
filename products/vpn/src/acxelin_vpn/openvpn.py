@@ -8,6 +8,7 @@ a hybrid ML-KEM group, still connects and is reported as not CNSA 2.0, unless `c
 The gateway runs OpenVPN with its management interface on loopback and decides every connection there: who may connect, a
 stable address for each person, the networks they reach, and cutting off a revoked certificate within `crl_every` seconds."""
 import ipaddress
+import secrets
 import json
 import logging
 import re
@@ -39,8 +40,9 @@ DATA = "AES-256-GCM"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 INTERFACE = re.compile(r"^(tun[0-9]{1,3}|null)$")
 HANDSHAKE = re.compile(r"(?:^|\s)(?:[a-z]+[46]?(?:-server)?:)?(?:\[(?P<ip6>[0-9a-fA-F:]+)\]|(?P<ip>[0-9.]+)):(?P<port>\d+) "
-                       r"Control Channel: .*peer certificate: \d+ bits (?P<cert>[A-Za-z0-9-]+).*peer temporary key: \d+ bits (?P<kex>[A-Za-z0-9-]+)")
-LIVE = {"users", "routes", "dns", "sites", "access", "full_tunnel"}
+                       r"Control Channel: .*peer certificate: \d+ bits (?P<cert>[A-Za-z0-9-]+), signature: (?P<sig>[A-Za-z0-9-]+).*"
+                       r"peer temporary key: \d+ bits (?P<kex>[A-Za-z0-9-]+)")
+LIVE = {"users", "routes", "dns", "access", "full_tunnel"}  # sites also change kernel routes: restart
 
 
 def posix(path):
@@ -98,6 +100,8 @@ class GatewayConfig:
         if net.version != 4 or net.num_addresses < 4:
             raise ValueError("pool must be an IPv4 network with room for clients, such as 10.8.0.0/24")
         for r in self.routes + [n for v in self.sites.values() for n in v]:
+            if ipaddress.ip_network(r).version != 4:
+                raise ValueError(f"{r}: routes and sites take IPv4 networks only")
             if ipaddress.ip_network(r).prefixlen == 0:
                 raise ValueError("list the networks behind the gateway in routes; for all traffic set full_tunnel = true")
         for d in self.dns:
@@ -127,8 +131,9 @@ def load_gateway(path):
     return build(GatewayConfig, d, "[openvpn]").validate()
 
 
-def server_config(cfg):
-    """The OpenVPN server configuration. Who gets which address and routes is decided per connection, over management."""
+def server_config(cfg, password_file):
+    """The OpenVPN server configuration. Who gets which address and routes is decided per connection, over management, which
+    answers only to the password in `password_file` (another local process must not decide who gets in)."""
     host, port = hostport(cfg.listen)
     mhost, mport = hostport(cfg.management)
     net, gw = cfg.network, cfg.address
@@ -138,7 +143,7 @@ def server_config(cfg):
              f"ifconfig-pool {hosts[len(hosts) // 2]} {hosts[-1]} {net.netmask}",
              "tls-version-min 1.3", f"tls-groups {CNSA_GROUPS if cfg.cnsa2_only else GROUPS}", f"tls-ciphersuites {SUITE}",
              f"data-ciphers {DATA}", "tls-cert-profile preferred", f'ca "{posix(cfg.ca)}"', f'cert "{posix(cfg.cert)}"', f'key "{posix(cfg.key)}"',
-             "dh none", "remote-cert-tls client", f"management {mhost} {mport}", "management-client-auth",
+             "dh none", "remote-cert-tls client", f'management {mhost} {mport} "{posix(str(password_file))}"', "management-client-auth",
              "auth-user-pass-optional", "keepalive 10 60", "persist-key", "verb 3"]
     if host not in ("0.0.0.0", "::"):
         lines.append(f"local {host}")
@@ -188,6 +193,22 @@ class Gateway:
         self.leases = json.loads(Path(cfg.state).read_text()) if Path(cfg.state).exists() else {}
         self.process = self.mgmt = self.crl_follow = self.revocation = None
         self.started = time.time()
+        self.password = secrets.token_urlsafe(32)
+        self.own_chain = self.chain_algorithms()
+
+    def chain_algorithms(self):
+        """True when the gateway's own certificate chain and CA are ML-DSA-87, without which no connection is CNSA 2.0."""
+        from acxelin_core.pki import algorithm_of
+        try:
+            certs = x509.load_pem_x509_certificates(Path(self.cfg.cert).read_bytes()) + x509.load_pem_x509_certificates(Path(self.cfg.ca).read_bytes())
+        except (OSError, ValueError):
+            return False
+        return all(algorithm_of(c.public_key()) == "ML-DSA-87" for c in certs)
+
+    def password_file(self, folder):
+        path = Path(folder) / "management.pw"
+        write(path, (self.password + "\n").encode(), secret=True)
+        return path
 
     def event(self, action, cn, **detail):
         try:
@@ -213,14 +234,15 @@ class Gateway:
         """OpenVPN's own log: which certificate and key exchange each handshake used, keyed by the peer's address."""
         m = HANDSHAKE.search(line)
         if m:
-            source, seen = f"{m['ip'] or m['ip6']}:{m['port']}", (m["cert"], m["kex"])
+            source = f"{m['ip'] or m['ip6']}:{m['port']}"
+            seen = (m["cert"] if m["sig"] == "id-ml-dsa-87" or m["cert"] != "ML-DSA-87" else f"{m['cert']} (signed {m['sig']})", m["kex"])
             with self.lock:
                 self.handshakes[source] = seen
                 while len(self.handshakes) > 4096:
                     self.handshakes.pop(next(iter(self.handshakes)))
                 for c in self.clients.values():  # the log line can arrive after the connection was decided
                     if c["source"] == source:
-                        c.update(certificate_algorithm=seen[0], key_exchange=seen[1], cnsa2=seen == ("ML-DSA-87", "ML-KEM-1024"))
+                        c.update(certificate_algorithm=seen[0], key_exchange=seen[1], cnsa2=self.own_chain and seen == ("ML-DSA-87", "ML-KEM-1024"))
 
     def handle(self, line):
         """One line from the management interface."""
@@ -245,6 +267,14 @@ class Gateway:
         self.send(f'client-deny {cid} {kid} "{why}"')
 
     def decide(self, kind, cid, kid, env):
+        try:
+            self.verdict(kind, cid, kid, env)
+        except Exception:  # noqa: BLE001  a computer must hear no rather than wait out its handshake
+            log.exception("deciding a connection failed; refusing it")
+            if kind in ("CONNECT", "REAUTH"):
+                self.send(f'client-deny {cid} {kid} "gateway error"')
+
+    def verdict(self, kind, cid, kid, env):
         if kind == "DISCONNECT":
             with self.lock:
                 gone = self.clients.pop(cid, None)
@@ -266,7 +296,7 @@ class Gateway:
                 self.counts["revoked_refused" if verdict == "revoked" else "refused"] += 1
                 return self.deny(cid, kid, cn, source, "revoked" if verdict == "revoked" else "revocation list unusable")
         cert, kex = self.handshakes.get(source, (None, None))
-        cnsa2 = cert == "ML-DSA-87" and kex == "ML-KEM-1024"
+        cnsa2 = self.own_chain and cert == "ML-DSA-87" and kex == "ML-KEM-1024"
         with self.lock:
             try:
                 ip = self.lease(cn)
@@ -275,7 +305,7 @@ class Gateway:
             if cn in self.cfg.access:
                 try:
                     self.enforce(self.cfg)
-                except access.AccessError as e:
+                except (access.AccessError, OSError) as e:
                     log.error("%s: %s", cn, e)
                     return self.deny(cid, kid, cn, source, "access rules could not be applied")
             for other, c in list(self.clients.items()):
@@ -339,7 +369,7 @@ class Gateway:
         folder = Path(c.state).resolve().parent
         folder.mkdir(parents=True, exist_ok=True)
         conf = folder / "openvpn-server.conf"
-        write(conf, server_config(c).encode(), secret=True)
+        write(conf, server_config(c, self.password_file(folder)).encode(), secret=True)
         if self.firewall is not None:
             self.enforce(c)
         self.start_revocation()
@@ -356,7 +386,7 @@ class Gateway:
                 if self.process.poll() is not None or time.time() > deadline:
                     raise RuntimeError(f"OpenVPN did not start ({c.openvpn}); its log is above") from None
                 time.sleep(0.2)
-        self.mgmt.settimeout(None)
+        self.login()
         self.send = lambda text: self.mgmt.sendall((text + "\n").encode())
         threading.Thread(target=self.read_management, daemon=True, name="openvpn-management").start()
 
@@ -370,6 +400,26 @@ class Gateway:
         threading.Thread(target=watch, daemon=True, name="revocation").start()
         return self
 
+    def login(self):
+        """Answer OpenVPN's password prompt; anything else means another process holds the interface, so refuse to run."""
+        self.mgmt.settimeout(10)
+        seen = b""
+        try:
+            while b"ENTER PASSWORD:" not in seen:
+                seen += self.mgmt.recv(4096) or b"\0"
+                if seen.endswith(b"\0") or len(seen) > 4096:
+                    raise OSError("closed")
+            self.mgmt.sendall((self.password + "\n").encode())
+            while b"SUCCESS: password is correct" not in seen:
+                data = self.mgmt.recv(4096)
+                if not data:
+                    raise OSError("closed")
+                seen += data
+        except OSError:
+            self.shutdown()
+            raise RuntimeError("could not take OpenVPN's management interface: another process may hold its port; stop it and start again") from None
+        self.mgmt.settimeout(None)
+
     def read_log(self):
         for line in self.process.stdout:
             self.log_line(line)
@@ -381,8 +431,11 @@ class Gateway:
             try:
                 data = self.mgmt.recv(65536)
             except OSError:
-                return
+                data = b""
             if not data:
+                if not self.stop.is_set():
+                    log.error("OpenVPN's management interface closed: stopping, so the service restarts the gateway")
+                    self.shutdown()
                 return
             buf += data
             while b"\n" in buf:
@@ -413,9 +466,11 @@ class Gateway:
         if any(getattr(self.cfg, k) != v for k, v in vars(new).items() if k not in LIVE):
             return False
         if new.access != self.cfg.access:
+            if self.firewall is None and new.access and new.manage_interface:
+                return False  # no packet filter was set up at start: restart so access rules are enforced, not just advised
             try:
                 self.enforce(new)
-            except access.AccessError as e:
+            except (access.AccessError, OSError) as e:
                 log.error("the new access rules could not be applied (%s); keeping the old configuration", e)
                 return False
         self.cfg = new

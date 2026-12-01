@@ -15,7 +15,7 @@ NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-
 
 def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), full_tunnel=False, passphrase=None, force=False):
     """Set up a gateway called `name` in `folder`; returns the configuration file's path."""
-    from .wireguard import load_gateway
+    from .openvpn import load_gateway
     if not NAME.match(name) or len(name) > 253:
         raise ValueError(f"{name!r} is not a host name: use the name laptops reach the gateway by, such as vpn.acme.example")
     if address:
@@ -35,11 +35,12 @@ def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), 
     ca.issue(name, "server", [name] + ([address] if address else []), out=folder / "gateway", replace=force)
     ca.crl()
     q = lambda p: '"' + str(p).replace("\\", "\\\\") + '"'
-    lines = ["# written by `acxelin-qvpn setup`; every setting is explained in config/gateway.toml", "[wireguard]",
-             f"name = {q(name)}", f"endpoint = {q(f'{address or name}:51820')}", 'keyring_listen = "0.0.0.0:7444"', f"pool = {q(pool)}",
+    lines = ["# written by `acxelin-qvpn setup`; every setting is explained in config/gateway.toml", "[openvpn]",
+             f"name = {q(name)}", f"endpoint = {q(f'{address or name}:1194')}", f"pool = {q(pool)}",
              f"routes = [{', '.join(q(r) for r in routes)}]", f"dns = [{', '.join(q(d) for d in dns)}]", f"full_tunnel = {'true' if full_tunnel else 'false'}",
              f"cert = {q(folder / 'gateway' / 'chain.pem')}", f"key = {q(folder / 'gateway' / 'key.pem')}", f"ca = {q(pki / 'ca.crt')}",
-             f"crl = {q(pki / 'crl.pem')}", f"private_key = {q(folder / 'wireguard.key')}", f"state = {q(folder / 'state' / 'leases.json')}",
+             f"crl = {q(pki / 'crl.pem')}", f"state = {q(folder / 'state' / 'leases.json')}",
+             "cnsa2_only = false  # true admits only ML-KEM-1024 and ML-DSA-87; computers enrolled by 1.x then need new certificates",
              'metrics = "127.0.0.1:9102"']
     (folder / "state").mkdir(parents=True, exist_ok=True)
     write(conf, ("\n".join(lines) + "\n").encode())
@@ -64,9 +65,10 @@ def next_steps(conf, name):
             f"Next, on this machine:\n"
             f"  1. Enrollment, where invitations are redeemed (port 9443):\n"
             f"     acxelin-qvpn ca serve --dir {_arg(d / 'pki')} --cert {_arg(d / 'gateway' / 'chain.pem')} --key {_arg(d / 'gateway' / 'key.pem')}\n"
-            f"  2. The gateway (as root, with WireGuard installed):\n"
+            f"  2. The gateway (as root, with OpenVPN 2.7 and OpenSSL 3.5 installed):\n"
             f"     acxelin-qvpn gateway --config {_arg(conf)}\n"
             f"  3. Invite someone, and send them the file:\n"
-            f"     acxelin-qvpn invite alice --dir {_arg(d / 'pki')} --enroll https://{name}:9443 --gateway {name}:7444\n"
-            f"Laptops need to reach UDP 51820 and TCP 7444 and 9443. `acxelin-qvpn console --ca {_arg(d / 'pki')}` shows who is connected once\n"
+            f"     acxelin-qvpn invite alice --dir {_arg(d / 'pki')} --enroll https://{name}:9443 --gateway {name}:1194 "
+            f"--transport openvpn --gateway-name {name}\n"
+            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qvpn console --ca {_arg(d / 'pki')}` shows who is connected once\n"
             f"you add the gateway's status address, http://127.0.0.1:9102.")

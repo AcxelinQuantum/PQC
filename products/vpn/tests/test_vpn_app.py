@@ -50,7 +50,7 @@ class WindowServerTest(unittest.TestCase):
         page = r.read()
         csp = r.getheader("Content-Security-Policy")
         self.assertIn("frame-ancestors 'none'", csp)
-        self.assertIn("script-src 'sha256-", csp)
+        self.assertIn("script-src 'sha384-", csp)
         self.assertEqual(page.count(b"<script>"), 1)
         self.assertNotIn(self.window.token.encode(), page)
 

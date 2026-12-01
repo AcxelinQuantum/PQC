@@ -1,5 +1,5 @@
-"""`acxelin-qvpn setup`: one command leaves a gateway that starts and agrees keys with a laptop; running it again does not overwrite
-anything unless asked, and never replaces the certificate authority."""
+"""`acxelin-qvpn setup`: one command leaves an OpenVPN gateway that admits a laptop with the right routes; running it again does not
+overwrite anything unless asked, and never replaces the certificate authority."""
 import subprocess
 import sys
 import tempfile
@@ -8,9 +8,8 @@ from pathlib import Path
 
 from acxelin_core.pki import CA
 from acxelin_vpn import setup
-from acxelin_vpn.wireguard import Client, Gateway, load_gateway
+from acxelin_vpn.openvpn import Gateway, load_gateway
 from support_vpn import REASON
-from test_wireguard import FakeWG
 
 
 @unittest.skipIf(REASON, REASON)
@@ -29,23 +28,24 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("acxelin-qvpn invite alice", r.stdout)
         cfg = load_gateway(self.d / "gateway.toml")
-        self.assertEqual((cfg.routes, cfg.dns, cfg.name), (["192.168.10.0/24"], ["192.168.10.53"], "localhost"))
-        cfg.keyring_listen, cfg.manage_interface = "127.0.0.1:0", False
-        gw = Gateway(cfg, FakeWG()).start()
-        self.addCleanup(gw.shutdown)
-        ca = CA(self.d / "pki")
-        ca.issue("alice", "client", out=self.d / "alice")
-        (self.d / "alice" / "ca.crt").write_bytes((self.d / "pki" / "ca.crt").read_bytes())
-        reply, _ = Client(f"127.0.0.1:{gw.server.port}", self.d / "alice", server_name="localhost", apply=False).agree()
-        self.assertEqual(reply["routes"], ["10.99.0.0/24", "192.168.10.0/24"])
+        self.assertEqual((cfg.routes, cfg.dns, cfg.name, cfg.cnsa2_only), (["192.168.10.0/24"], ["192.168.10.53"], "localhost", False))
+        self.assertTrue(Gateway(cfg).own_chain, "setup makes an ML-DSA-87 CA and gateway certificate")
+        sent = []
+        gw = Gateway(cfg, send=sent.append)
+        _, rec = CA(self.d / "pki").issue("alice", "client", out=self.d / "alice")
+        for line in (">CLIENT:CONNECT,0,1", ">CLIENT:ENV,common_name=alice", f">CLIENT:ENV,tls_serial_0={int(rec.serial, 16)}", ">CLIENT:ENV,END"):
+            gw.handle(line)
+        self.assertTrue(sent[-1].startswith("client-auth 0 1"), sent)
+        self.assertIn('push "route 192.168.10.0 255.255.255.0"', sent[-1])
+        self.assertIn('push "dhcp-option DNS 192.168.10.53"', sent[-1])
 
     def test_the_gateway_uses_the_remote_access_ports_so_it_can_share_a_machine_with_a_site(self):
         r = self.run_cli()
         self.assertEqual(r.returncode, 0, r.stderr)
         cfg = load_gateway(self.d / "gateway.toml")
-        self.assertEqual((cfg.keyring_listen, cfg.metrics), ("0.0.0.0:7444", "127.0.0.1:9102"))
-        self.assertIn("--gateway localhost:7444", r.stdout)
-        self.assertIn("TCP 7444 and 9443", r.stdout)
+        self.assertEqual((cfg.endpoint, cfg.listen, cfg.metrics), ("localhost:1194", "0.0.0.0:1194", "127.0.0.1:9102"))
+        self.assertIn("--gateway localhost:1194 --transport openvpn --gateway-name localhost", r.stdout)
+        self.assertIn("UDP 1194 and TCP 9443", r.stdout)
         self.assertIn("http://127.0.0.1:9102", r.stdout)
         self.assertNotIn("7443", r.stdout)
 

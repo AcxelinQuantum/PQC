@@ -110,6 +110,7 @@ def _files(where, d, names):
 def config(path):
     """Load a site or gateway configuration, then look for settings that work but weaken the deployment."""
     from . import load_config
+    from .openvpn import load_gateway as load_openvpn
     from .wireguard import load_gateway
     fix = "Correct the configuration (config/ in the release has every setting explained), then run doctor again"
     try:
@@ -118,11 +119,11 @@ def config(path):
         return [Check("fail", f"{path}: {e.strerror or e}", "Check the path")]
     except ValueError as e:
         return [Check("fail", str(e), fix)]
-    kind = next((k for k in ("site", "wireguard") if k in doc), None)
+    kind = next((k for k in ("site", "openvpn", "wireguard") if k in doc), None)
     if not kind:
-        return [Check("fail", f"{path}: no [site] or [wireguard] section", fix)]
+        return [Check("fail", f"{path}: no [site], [openvpn] or [wireguard] section", fix)]
     try:
-        {"site": load_config, "wireguard": load_gateway}[kind](path)
+        {"site": load_config, "openvpn": load_openvpn, "wireguard": load_gateway}[kind](path)
     except (OSError, ValueError, CAError) as e:
         return [Check("fail", f"{path}: {e}", fix)]
     s = doc[kind]
@@ -131,6 +132,12 @@ def config(path):
         out.append(Check("fail", f"{path} [{kind}]: no crl, so revoked peers keep getting keys", "Set crl to the CA's crl.pem (and crl_url to fetch it)"))
     elif not s.get("crl_url"):
         out.append(Check("warn", f"{path} [{kind}]: the CRL is a local file", "Set crl_url, unless this machine is the CA"))
+    if kind == "wireguard":
+        out.append(Check("warn", f"{path}: WireGuard remote access is deprecated and cannot meet CNSA 2.0",
+                         "Move to an [openvpn] gateway (acxelin-qvpn setup writes one); see the manual's migration steps"))
+    elif kind == "openvpn" and not shutil.which(s.get("openvpn", "openvpn")):  # gateways run on Linux; elsewhere this only prepares one
+        out.append(Check("fail" if sys.platform.startswith("linux") else "warn", f"{path}: OpenVPN was not found on this machine",
+                         "Install OpenVPN 2.7 or newer, built with OpenSSL 3.5 or newer, on the Linux machine that runs the gateway"))
     return out
 
 

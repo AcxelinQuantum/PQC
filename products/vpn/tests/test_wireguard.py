@@ -329,7 +329,7 @@ class GatewayTest(unittest.TestCase):
 
         status, page, r = call("GET", "/", token=None)
         self.assertEqual(status, 200)
-        self.assertIn("script-src 'sha256-", r.getheader("Content-Security-Policy"))
+        self.assertIn("script-src 'sha384-", r.getheader("Content-Security-Policy"))
         self.assertNotIn(window.token.encode(), page, "the page itself carries no key; it comes from the address")
         self.assertEqual(call("GET", "/api/state", host=f"attacker.example:{port}")[0], 421, "DNS rebinding is refused")
         self.assertEqual(call("GET", "/api/state", token=None)[0], 401)

@@ -44,7 +44,7 @@ def test_a_site_cannot_mix_strict_and_ordinary_peers():
 
 def test_a_certificate_that_is_not_ml_dsa_87_is_refused_before_any_connection(tmp_path):
     ca = CA.init(tmp_path / "ca", "VPN Root")
-    ca.issue("hq.acme", "site", ["127.0.0.1"], out=tmp_path / "hq")  # ML-DSA-65, the default
+    ca.issue("hq.acme", "site", ["127.0.0.1"], algorithm="ML-DSA-65", out=tmp_path / "hq")  # a certificate from 1.x
     with pytest.raises(tls.TLSError, match="ML-DSA-87"):
         agreement.dial(("127.0.0.1", 9), tmp_path / "ca/ca.crt", tmp_path / "hq/chain.pem", tmp_path / "hq/key.pem", policy=CNSA2)
     with pytest.raises(tls.TLSError, match="ML-DSA-87"):
