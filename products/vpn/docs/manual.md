@@ -137,6 +137,36 @@ that follow: start the enrollment service, start the gateway, and invite the fir
 laptops' traffic through the gateway; `--address` gives its public IP when laptops should not use the name. Running it again
 changes nothing unless you add `--force`, and never replaces the certificate authority.
 
+The gateway is OpenVPN 2.7 or newer with OpenSSL 3.5 or newer, on Linux, as root (it creates `tun0`). Invite people with
+`--transport openvpn --gateway-name NAME`, as `setup` prints. On Linux, `acxelin-qvpn join alice.acxinvite` enrols and then
+runs OpenVPN; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
+GUI or Tunnelblick. `acxelin-qvpn openvpn-profile` writes the same profile for a computer enrolled earlier.
+
+What the gateway admits:
+
+| Setting | Key exchange | Certificates | Cipher |
+|---|---|---|---|
+| default | ML-KEM-1024 first; hybrid ML-KEM (X25519MLKEM768 and others) for older clients | ML-DSA-87 first; ML-DSA-65 and -44 from 1.x | TLS_AES_256_GCM_SHA384, AES-256-GCM data |
+| `cnsa2_only = true` | ML-KEM-1024 only | ML-DSA-87 only | the same |
+
+Every connection appears in the console's status and in `/metrics` as CNSA 2.0 or not (`acxelin_vpn_openvpn_clients`), so you
+can see who still needs a new certificate or a newer OpenVPN before you turn `cnsa2_only` on. The gateway decides every
+connection over OpenVPN's management interface on 127.0.0.1, protected by a password it makes at each start; a revoked
+certificate is refused at connection and cut off within `crl_every` seconds.
+
+### Moving from WireGuard (1.x) to OpenVPN
+
+WireGuard remote access cannot meet CNSA 2.0 and is deprecated; it keeps working through 2.x.
+
+1. Run `acxelin-qvpn setup` again with `--force` into a new folder, or add an `[openvpn]` gateway next to the `[wireguard]`
+   one in another file (`config/openvpn-gateway.toml` explains every setting). Use the same certificate authority, so people
+   keep their certificates; open UDP 1194.
+2. Start the OpenVPN gateway beside the WireGuard one. Send people new invitations with `--transport openvpn`, or, for a
+   computer already enrolled, `acxelin-qvpn openvpn-profile --cert-dir DEVICE --gateway-name NAME --endpoint NAME:1194`.
+3. Watch the console: computers enrolled by 1.x connect with ML-DSA-65 and show as not CNSA 2.0. Renew them with
+   `ca issue` (ML-DSA-87 by default now) or a new invitation.
+4. When everyone is on OpenVPN, stop the WireGuard gateway; when everyone shows CNSA 2.0, set `cnsa2_only = true`.
+
 The rest of this section sets up two sites as well, step by step.
 
 ## 4b. Two sites and a laptop in fifteen minutes

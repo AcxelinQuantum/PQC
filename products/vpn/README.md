@@ -1,11 +1,13 @@
 # Acxelin QVPN
 
-Post-quantum site-to-site IPsec and WireGuard remote access, with a desktop app. Each tunnel's keys are agreed over TLS 1.3 with
-hybrid ML-KEM and ML-DSA certificates from your own certificate authority, and rotated; a gateway cuts off a revoked site or
-person within 15 seconds of having the new revocation list.
+Post-quantum site-to-site IPsec and OpenVPN remote access, CNSA 2.0 first. Certificates come from your own certificate
+authority (ML-DSA-87 by default), keys are agreed with ML-KEM-1024 when both ends run 2.0, and a gateway cuts off a revoked
+site or person within 15 seconds of having the new revocation list. Computers and gateways set up with 1.x keep working on
+hybrid ML-KEM and are reported as not CNSA 2.0 until they are upgraded; `cnsa2_only` refuses them.
 
-- **Sites:** strongSwan between Linux gateways, hybrid ML-KEM in IKE plus a post-quantum PPK.
-- **People:** a WireGuard gateway, an invitation file per person, and the desktop app for Windows, macOS and Linux.
+- **Sites:** strongSwan between Linux gateways, P-384 then ML-KEM-1024 in IKE (`cnsa2-rfc9370`) plus a post-quantum PPK.
+- **People:** an OpenVPN gateway (TLS 1.3, ML-KEM-1024, ML-DSA-87, AES-256-GCM) and an invitation file per person; OpenVPN
+  GUI on Windows, Tunnelblick on macOS, OpenVPN on Linux. WireGuard remote access still works through 2.x, deprecated.
 - **Administrators:** the certificate authority, a local console, health checks and a CBOM of what the VPN uses.
 
 ## Install
@@ -36,7 +38,13 @@ The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, 
 
 ## Limits
 
-- WireGuard's own handshake is classical; the post-quantum part is the pre-shared key mixed into it.
+- CNSA 2.0 here is the algorithms. Use in National Security Systems also needs validated products (NIAP or CSfC, FIPS 140-3),
+  which QVPN is not.
+- The desktop app (tray and VPN window) still connects over WireGuard. For OpenVPN on Windows and macOS, import the profile
+  `join` writes into OpenVPN GUI or Tunnelblick; both need OpenVPN 2.7 with OpenSSL 3.5 or newer, which has been tested here on
+  Linux only.
+- WireGuard (deprecated) cannot meet CNSA 2.0: its handshake is Curve25519 and its data is ChaCha20 and BLAKE2s; the
+  post-quantum part is the pre-shared key mixed into it.
 - IKE authenticates with a PSK and a PPK derived from ML-DSA mutual TLS, not with ML-DSA certificates: strongSwan 6.1 cannot load them.
 - Phones are not supported. The desktop installers are not code-signed yet.
 - **macOS: the tray cannot start the VPN service from the Applications folder**, because any administrator account can replace an
@@ -47,7 +55,7 @@ The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, 
 
 | In this folder | |
 |---|---|
-| `config/` | a headquarters site, a branch site and a WireGuard gateway, every setting explained |
+| `config/` | a headquarters site, a branch site, an OpenVPN gateway and a WireGuard gateway, every setting explained |
 | `deploy/` | the gateway image's Dockerfile and the systemd units |
 | `packaging/` | how the desktop installers are built |
 
