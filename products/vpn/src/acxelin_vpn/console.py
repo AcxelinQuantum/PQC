@@ -194,7 +194,7 @@ class VPNConsole:
                 raise ValueError("not a status object")
             return data, None
         except (OSError, ValueError) as e:
-            return None, f"cannot read {url}/status ({explain(e) if isinstance(e, OSError) else e}); is it running with metrics on?"
+            return None, f"Cannot read {url}/status: {explain(e) if isinstance(e, OSError) else e}."
 
 
     @task

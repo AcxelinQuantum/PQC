@@ -97,7 +97,7 @@ function twoStep(label, aria, confirmText, run) {
 // ---- first run, unlock and sign-in
 
 const FIRST = ["Create your certificate authority", "Protect your first service", "Start QGuard and check it"];
-const firstSteps = (now) => h("ol", {class: "steps", "aria-label": "Getting started"}, FIRST.map((t, i) => h("li", {class: i < now ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null}, t)));
+const firstSteps = (now) => h("ol", {class: "steps", "aria-label": "Getting started"}, FIRST.map((t, i) => h("li", {class: i < now ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null}, t, i < now ? h("span", {class: "sr"}, " (done)") : "")));
 
 function signedOut() {
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "This link has expired"),
@@ -109,16 +109,17 @@ function createCa() {
   const name = h("input", {type: "text", id: "ca-name", autocomplete: "off", placeholder: "Acme Corp Root CA"});
   const pass = h("input", {type: "password", id: "ca-pass", autocomplete: "new-password"});
   const again = h("input", {type: "password", id: "ca-pass2", autocomplete: "new-password"});
+  const msg = alertBox();
   const go = async () => {
-    if (pass.value !== again.value) { say("The two passphrases are different. Type the same passphrase in both boxes."); again.select(); return; }
-    try { await call("ca/create", {name: name.value, passphrase: pass.value || null}); state.first = true; await load(); } catch (e) {}
+    if (pass.value !== again.value) { msg.textContent = "The two passphrases are different. Type the same passphrase in both boxes."; again.select(); return; }
+    try { await call("ca/create", {name: name.value, passphrase: pass.value || null}, msg); state.first = true; await load(); } catch (e) { name.focus(); }
   };
   $("#app").replaceChildren(h("div", {class: "narrow"}, firstSteps(0), h("h1", {}, "Create your certificate authority"),
     h("p", {class: "lede"}, "QCertificate is your own certificate authority. It issues the quantum-safe certificates your services and partners use, and nobody outside your organisation holds its key. Next, you tell QGuard which service to protect."),
     ...field("ca-name", "Name", name, "Shown in every certificate it issues, so choose one your team will recognise, such as your company's name and \"Root CA\". It cannot be changed later.", "Required"),
-    ...field("ca-pass", "Passphrase (recommended)", pass, "Protects the authority's key. Keep it in your password manager: without it, nobody can issue or revoke certificates. The console keeps it in memory only, so you type it again after a restart. Left empty, the key file is stored unencrypted.", "Optional"),
+    ...field("ca-pass", "Passphrase (recommended)", pass, "Protects the authority's key. Keep it in your password manager: without it, nobody can issue or revoke certificates. The console keeps it in memory only, so you type it again after a restart. Left empty, the key file is stored unencrypted."),
     ...field("ca-pass2", "Repeat passphrase", again, "", "Needed with a passphrase"),
-    h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Create certificate authority")),
+    h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Create certificate authority")), msg,
     h("details", {style: "margin-top:22px"}, h("summary", {}, "Technical details"), h("p", {class: "legend"}, "The authority signs with ML-DSA-87 (FIPS 204), a post-quantum signature. Its files live in the console's data folder (Settings shows where)."))));
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   name.focus();
@@ -126,10 +127,11 @@ function createCa() {
 
 function unlock() {
   const pass = h("input", {type: "password", id: "unlock-pass", autocomplete: "current-password"});
-  const go = async () => { try { await call("ca/unlock", {passphrase: pass.value}); await load(); } catch (e) { pass.select(); } };
+  const msg = alertBox();
+  const go = async () => { try { await call("ca/unlock", {passphrase: pass.value}, msg); await load(); } catch (e) { pass.select(); } };
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "Unlock the certificate authority"),
     h("p", {class: "lede"}, "The key of " + state.status.name + " is protected by a passphrase. Type it to issue, renew and revoke certificates and to protect services."),
-    ...field("unlock-pass", "Passphrase", pass, "The one chosen when the authority was created. The console keeps it in memory until it stops; it is never written down."), h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Unlock"))));
+    ...field("unlock-pass", "Passphrase", pass, "The one chosen when the authority was created. The console keeps it in memory until it stops; it is never written down."), h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Unlock")), msg));
   pass.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   pass.focus();
 }
@@ -214,7 +216,7 @@ async function servicesView() {
   const items = svc.services.map((s) => serviceItem(s, svc.running));
   // Until QGuard runs, starting it is the next step, so it comes before the list.
   panel.replaceChildren(...top, startNext ? guardSection(svc) : "", showForm ? serviceForm(state.editing ? svc.services.find((s) => s.name === state.editing) : null, first) : "",
-    items.length ? h("div", {class: "section"}, ...items) : "", startNext ? "" : guardSection(svc));
+    items.length ? h("div", {class: "section"}, ...items) : "", startNext || first ? "" : guardSection(svc));
 }
 
 function serviceItem(s, running) {
@@ -255,8 +257,8 @@ function serviceForm(editing, first) {
   const watch = h("input", {type: "checkbox", id: "s-watch", checked: editing ? editing.shadow : true});
   const publicBox = h("div", {}, h(first ? "h2" : "h3", {style: "margin-top:22px"}, "Public certificate for browsers"),
     h("p", {class: "legend"}, "Browsers only trust public authorities, and these do not issue quantum-safe certificates yet. With an ordinary public certificate here, browsers connect normally and the key exchange is still quantum-safe. Without one, visitors see \"Your connection is not private\"."),
-    ...field("s-pub", "Full chain file (optional)", pub, "The certificate your website uses today, as a PEM file on this computer. With Let's Encrypt (certbot) it is fullchain.pem in /etc/letsencrypt/live/YOUR-NAME/.", "Optional"),
-    ...field("s-pubkey", "Its key file", pubKey, "The private key that goes with it, such as privkey.pem in the same folder. QGuard reads it where it is; it is not copied.", "Needed with a full chain file"));
+    ...field("s-pub", "Full chain file (optional)", pub, "The certificate your website uses today, as a PEM file on this computer. With Let's Encrypt (certbot) it is fullchain.pem in /etc/letsencrypt/live/YOUR-NAME/."),
+    ...field("s-pubkey", "Its key file", pubKey, "The private key that goes with it, such as privkey.pem in the same folder. QGuard reads it where it is; it is not copied.", "Needed with a full chain"));
   const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching (recommended): serve everyone as today and report who would be refused. Turn on enforcement when nobody would be.")));
   const tech = h("p", {class: "legend"});
   const EXAMPLE = {website: "shop.example.com", app: "api.example.com", partner: "partners.example.com", tcp: "db.example.com"};
@@ -293,7 +295,7 @@ function guardSection(svc) {
   if (!svc.running && svc.services.length) acts.append(h("button", {class: "btn", type: "button", onclick: start}, "Start QGuard on this computer"));
   if (svc.started_here) acts.append(h("button", {class: "btn quiet", type: "button", onclick: stop}, "Stop QGuard"));
   acts.append(h("button", {class: "btn quiet", type: "button", onclick: () => servicesView()}, "Refresh"));
-  return h("section", {class: svc.running || !svc.services.length ? "section" : "", "aria-labelledby": "guard-h"}, h("h2", {id: "guard-h"}, "QGuard on this computer"),
+  return h("section", {class: "section", "aria-labelledby": "guard-h"}, h("h2", {id: "guard-h"}, "QGuard on this computer"),
     h("p", {style: "margin:0"}, svc.running ? (svc.started_here ? "QGuard is running, started from this console. It keeps running when you close the console." : "QGuard is running (as a system service, or from a terminal).")
       : svc.services.length ? "QGuard is not running, so nothing is protected yet. Start it here to try it now; then use Check connection on a service to see a quantum-safe connection." : "QGuard is not running."),
     h("p", {class: "legend"}, "QGuard reads its settings from ", h("span", {class: "path"}, svc.settings), " and applies every change you save here within seconds. For a server, run it as a system service so it starts with the computer: the manual's \"Running it in production\" section shows how on Linux and Windows."),
@@ -337,7 +339,7 @@ async function caView() {
       h("p", {class: "legend", style: "margin-top:0"}, "Protecting a service in Services issues its certificate for you. Issue one here for a server that does its own TLS, or for a person, device or partner who must prove who they are."),
       ...field("kind", "Certificate for", kind, "A service proves its address to clients; a person, device or partner proves who they are to a service that asks for a client certificate."),
       ...field("cn", "Name", cn, "For a service, its address, such as web.example.com. For a person, device or partner, a name you will recognise in the list and in the service's logs.", "Required"),
-      ...field("names", "Other addresses (one per line, optional)", names, "Other names or IP addresses clients use to reach the same service. Leave empty for a person, device or partner.", "Optional"),
+      ...field("names", "Other addresses (one per line, optional)", names, "Other names or IP addresses clients use to reach the same service. Leave empty for a person, device or partner."),
       ...field("days", "Valid for (days)", days, "397 days (about 13 months) is the usual limit for a server certificate; Renew what expires soon replaces it before then. At most 3650.", "Default 397"),
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Issue certificate")), issueMsg, result),
     h("div", {id: "cert-list", class: "section"}),

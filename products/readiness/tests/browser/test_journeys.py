@@ -837,3 +837,24 @@ def test_times_are_the_viewers_own_with_utc_on_hover(browser, console, repos):
         assert "UTC" not in page.locator("#pj-result").inner_text()
     finally:
         ctx.close()
+
+
+def test_a_first_time_customer_scans_a_repository_in_one_click_and_sees_what_to_do_first(page, console, repos):
+    """From an empty home: the folder field says what to enter, each repository found is one click from a scan, the scan says
+    which step it is on, and the first actions come before the detail."""
+    open_console(page, console)
+    folder = page.get_by_label("Folder path")
+    assert folder.get_attribute("aria-required") == "true" and "file manager" in page.locator("#dir-hint").inner_text()
+    fill_setup(page, repos)
+    page.get_by_role("heading", name="Add your first repository").wait_for()
+    assert page.get_by_role("list", name="Repositories in this folder").get_by_role("button").all_inner_texts() == ["Scan api", "Scan shop"]
+    page.get_by_role("button", name="Scan shop").click()
+    page.get_by_text(re.compile(r"Step \d of 3")).or_(page.get_by_role("button", name="Scan repository")).first.wait_for()
+    page.get_by_role("button", name="Scan repository").wait_for(timeout=60000)
+    glance = page.locator("#pj-result .glance")
+    first = glance.get_by_role("group", name="Start here")
+    first.wait_for()
+    assert "ML-KEM" in first.inner_text() or "ML-DSA" in first.inner_text(), first.inner_text()
+    assert first.bounding_box()["y"] < page.get_by_role("heading", name="What we found").bounding_box()["y"]
+    page.get_by_role("button", name="What the priorities mean").click()
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'pj-diagnostic'")

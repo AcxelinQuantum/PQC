@@ -118,9 +118,9 @@ details.track summary{color:var(--muted);font-size:13px;font-weight:400}details.
 .labelrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:18px 0 6px}.labelrow label{margin:0}
 .mark{font-weight:400;font-size:12px;color:var(--muted)}.mark.req{color:var(--ink);font-weight:500}
 .hint{color:var(--muted);font-size:13px;margin:0 0 6px;max-width:62ch}.hint code{font-size:12px}
-/* Steps a first-time customer walks: done, the one to do now, and the ones after it. */
-ol.steps{list-style:none;counter-reset:step;margin:6px 0 22px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
-ol.steps li{counter-increment:step;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--pane);color:var(--muted);font-size:13.5px}
-ol.steps li::before{content:counter(step);display:inline-grid;place-items:center;width:22px;height:22px;margin-right:8px;border-radius:50%;border:1px solid var(--rule-strong);font:500 12px/1 var(--mono);color:var(--ink)}
-ol.steps li.done{color:var(--body)}ol.steps li.done::before{content:"✓";background:var(--ok-ground);color:var(--ok);border-color:var(--ok)}
-ol.steps li.now{border-color:var(--ink);color:var(--ink);font-weight:500}ol.steps li.now::before{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+/* Steps a first-time customer walks: a rail under the tabs, ink up to the step to do now. Not cards: one line of progress. */
+ol.steps{list-style:none;counter-reset:step;margin:0 0 26px;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0 14px;max-width:760px}
+ol.steps li{counter-increment:step;padding-top:9px;border-top:2px solid var(--rule);color:var(--muted);font-size:13px;line-height:1.35}
+ol.steps li::before{content:counter(step) "  ";font:500 12px/1 var(--mono);color:var(--muted);white-space:pre}
+ol.steps li.done{border-top-color:var(--ok);color:var(--body)}ol.steps li.done::before{color:var(--ok)}
+ol.steps li.now{border-top-color:var(--ink);color:var(--ink);font-weight:500}ol.steps li.now::before{color:var(--ink)}

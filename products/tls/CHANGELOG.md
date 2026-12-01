@@ -28,6 +28,11 @@ CNSA 2.0 by default, without locking out existing customers. Needs acxelin-core 
 - Fixed: `connect --policy cnsa2` to a server without ML-KEM-1024 or ML-DSA-87 says so, instead of blaming the CA.
 - Fixed: the console with a relative `--home` writes settings whose paths resolve; **Start QGuard** works when the settings have
   no `[metrics]` (it gives QGuard a loopback status address; `edge --metrics` now applies with `--config` when the file names none).
+- The console walks a first-time customer through three steps (create the certificate authority, protect a service, start
+  QGuard), with the step to do now marked. Every form says what to enter, where to find it and why, marks what is required,
+  optional or defaulted, and shows only the settings that apply to the kind of service. Overview puts **Needs attention**
+  first; QGuard on this computer, with nothing to start, no longer shows before a service exists. Errors on the first screens
+  appear next to the button, not at the top of the page. No setting or capability was removed.
 - Fixed: `console link` exits non-zero when it prints no address, and `console --no-browser` without a terminal prints where
   the console runs and how to get a sign-in address (the ticket itself is still printed only to a terminal).
 

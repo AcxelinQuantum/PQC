@@ -11,7 +11,7 @@
 .tunnel dl.kv{grid-template-columns:9.5rem minmax(0,1fr)}.tunnel dl.kv dd{font-family:var(--mono);font-size:13px}
 @media (max-width:860px){.split>:last-child{order:-1}}
 .lede code,.legend code,.hint code,p.bad code,.outlook code{overflow-wrap:anywhere}
-.section{margin-top:34px}fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:600;color:var(--ink);padding:0}
+.section{margin-top:34px}.nw{white-space:nowrap}.form{max-width:640px}fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:600;color:var(--ink);padding:0}
 .sites fieldset{padding:4px 16px 16px;border:1px solid var(--rule);border-radius:8px;background:var(--pane)}.sites legend{padding:0 6px;margin-left:-6px}
 @media (max-width:760px){.grid2.sites{grid-template-columns:minmax(0,1fr)}}
 .outlook{margin:8px 0 0;padding-left:20px;max-width:80ch}.outlook li{margin:0 0 10px}
@@ -96,7 +96,7 @@ function serviceForm(kind, label, hint, after, heading = label) {
   const name = h("input", {type: "text", id: id + "-name", autocomplete: "off", placeholder: kind === "site" ? "Headquarters" : "Remote access"});
   const url = h("input", {type: "text", id: id + "-url", autocomplete: "off", spellcheck: "false", placeholder: "http://127.0.0.1:" + port});
   const add = async () => { try { await call("services/add", {kind, name: name.value, url: url.value}); name.value = url.value = ""; await after(); } catch (e) {} };
-  return h("div", {}, h("h2", {}, heading), h("p", {class: "lede"}, ...acxText(hint)),
+  return h("div", {class: "form"}, h("h2", {}, heading), h("p", {class: "lede"}, ...acxText(hint)),
     ...field(id + "-name", "Name", name, "How this console lists it, such as Headquarters.", "Required"),
     ...field(id + "-url", "Status address", url, "http:// and its `metrics` address. On the gateway itself that is http://127.0.0.1:" + port + ". From another computer, forward it first (`ssh -L " + port + ":127.0.0.1:" + port + " GATEWAY`) and use the same address; the status has no password, so never open it to the internet.", "Required"),
     h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn", onclick: add}, label)));
@@ -127,7 +127,7 @@ async function sitesView() {
   const kit = kitForm(), add = h("section", {class: "section"}, serviceForm("site", "Add a site",
     "Once a gateway runs `acxelin-qvpn up`, add it here by its status address to see its tunnels, their algorithms, the last key rotation and the other site's certificate.", paintSites, "Add a running gateway"));
   $("#panel").replaceChildren(h("h1", {}, "Sites"),
-    h("p", {class: "lede"}, "A site is a gateway in front of one office's network. Two connected sites carry traffic between their networks in an IPsec tunnel, with keys agreed over post-quantum ML-KEM and ML-DSA and renewed every hour by default."),
+    h("p", {class: "lede"}, "A site is a gateway in front of one office's network. Two connected sites carry traffic between their networks in an IPsec tunnel, with keys agreed over post-quantum ", h("span", {class: "nw"}, "ML-KEM"), " and ", h("span", {class: "nw"}, "ML-DSA"), " and renewed every hour by default."),
     h("div", {id: "site-steps"}),
     ...(started ? [h("div", {id: "site-list"}), add, h("details", {class: "section"}, h("summary", {}, "Connect two more offices"), kit)]
       : [kit, startSteps(), add, h("div", {id: "site-list", class: "section"})]));
@@ -137,6 +137,7 @@ function siteSteps(d) {
   const done = [d.certificates.some((c) => c.status === "valid") || d.sites.length > 0, d.sites.some((s) => !s.error),
     d.sites.some((s) => s.tunnels.some((t) => t.protected))];
   const now = done.indexOf(false);
+  if (now < 0) return "";  // every step done: the list below says the rest
   return h("ol", {class: "steps", "aria-label": "Connecting two sites"}, ["Prepare both gateways", "Start them and add them here", "See the tunnel protected"].map((t, i) =>
     h("li", {class: done[i] ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null}, t, done[i] ? h("span", {class: "sr"}, " (done)") : "")));
 }
@@ -151,16 +152,16 @@ function startSteps() {
 function kitForm() {
   const out = h("div", {"aria-live": "polite"});
   const box = (id, placeholder) => h("input", {type: "text", id, autocomplete: "off", spellcheck: "false", placeholder});
-  const end = (key, legend, ex) => {
+  const end = (key, legend, ex, hints = true) => {
     const name = box(key + "-sname", ex[0]), address = box(key + "-saddress", ex[1]), subnets = box(key + "-snets", ex[2]);
     return {read: () => ({name: name.value.trim(), address: address.value.trim(), subnets: subnets.value}),
       el: h("fieldset", {}, h("legend", {}, legend),
-        ...field(key + "-sname", "Site name", name, "The name its certificate carries, such as hq.acme.example: letters, digits, dots and hyphens.", "Required"),
-        ...field(key + "-saddress", "Public address", address, "The address the other site reaches this gateway at: an IP address or a host name, without a port.", "Required"),
-        ...field(key + "-snets", "Network behind it", subnets, "The office network this gateway connects, such as 10.1.0.0/16. Separate several with commas.", "Required"))};
+        ...field(key + "-sname", "Site name", name, hints && "The name its certificate carries, such as hq.acme.example: letters, digits, dots and hyphens.", "Required"),
+        ...field(key + "-saddress", "Public address", address, hints && "The address the other site reaches this gateway at: an IP address or a host name, without a port.", "Required"),
+        ...field(key + "-snets", "Network behind it", subnets, hints && "The office network behind this gateway, such as 10.1.0.0/16. Separate several with commas.", "Required"))};
   };
   const a = end("a", "The site that waits (often headquarters)", ["hq.acme.example", "203.0.113.10", "10.1.0.0/16"]);
-  const b = end("b", "The site that connects to it (often a branch)", ["branch1.acme.example", "198.51.100.7", "10.2.0.0/16"]);
+  const b = end("b", "The site that connects to it (often a branch)", ["branch1.acme.example", "198.51.100.7", "10.2.0.0/16"], false);
   const profile = h("select", {id: "s-profile"}, h("option", {value: "cnsa2-rfc9370"}, "CNSA 2.0: P-384, then ML-KEM-1024"), h("option", {value: "standard"}, "Standard: X25519 + ML-KEM-768"));
   const go = async (ev) => {
     ev.preventDefault();
@@ -196,7 +197,7 @@ async function paintSites(d) {
       t.quantum_safe === false ? h("p", {class: "bad", style: "margin:0 0 6px"}, "Classical fallback" + (t.tier === "classical+ppk" ? " with an RFC 8784 PPK" : ", no PPK") +
         ": this partner could not do hybrid ML-KEM. Traffic recorded now could be read by a future quantum computer.") : "",
       kv([["Key exchange", t.key_exchange], ["Encryption", t.encryption], ["Post-quantum PPK", t.ppk == null ? null : t.ppk ? "yes" : "no"], ["Classical fallback", t.classical_fallback ? "allowed for this peer" : null],
-          ["Last key rotation", ago(t.last_rotation_s)], ["Traffic", t.protected ? t.bytes_in + " B in, " + t.bytes_out + " B out" : null],
+          ["Last key rotation", ago(t.last_rotation_s)], ["Traffic", t.protected ? bytes(t.bytes_in) + " in, " + bytes(t.bytes_out) + " out" : null],
           ["Peer certificate", t.certificate ? t.certificate.common_name + " · " + t.certificate.status + " · until " + day(t.certificate.not_after) : "not seen yet"]]),
       t.certificate && t.certificate.status === "valid" ? revokeSite(t) : "")))
       : h("p", {class: "empty"}, "This site reports no peers."))));
