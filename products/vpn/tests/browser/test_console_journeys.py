@@ -111,10 +111,9 @@ def test_an_unconfirmed_revoke_says_so_when_it_times_out(browser, console):
 def test_an_administrator_invites_someone_downloads_the_file_and_revokes_alice_in_two_steps(browser, console, tmp_path):
     c, page = opened(browser, console)
     page.get_by_role("tab", name="People").click()
-    page.get_by_label("Enrollment service").fill("https://ca.example:9443")
-    page.get_by_label("Gateway key agreement address").fill("vpn.example:7443")
+    page.get_by_label("Your VPN gateway's name").fill("vpn.example")
     page.get_by_role("button", name="Save", exact=True).click()
-    page.get_by_text("Saved.").wait_for()
+    page.get_by_text("They connect to vpn.example:1194 with OpenVPN").wait_for()
     page.get_by_label("Their name").fill("bob")
     with page.expect_download() as d:
         page.get_by_role("button", name="Download invitation").click()
@@ -160,9 +159,10 @@ def test_a_connected_person_s_row_fits_with_its_revoke_button_in_view(browser, c
     try:
         c, page = opened(browser, console)
         page.get_by_role("tab", name="People").click()
+        page.get_by_text("See who is connected", exact=True).click()
         page.get_by_label("Name", exact=True).fill("Remote access")
         page.get_by_label("Status address").fill(f"http://127.0.0.1:{gw.server_address[1]}")
-        page.get_by_role("button", name="Add a gateway").click()
+        page.get_by_role("button", name="Add the gateway").click()
         page.get_by_text("Connected", exact=True).first.wait_for()
         region = page.get_by_role("region", name="People, scrolls sideways")
         for armed in (False, True):
@@ -240,13 +240,10 @@ def test_a_new_administrator_creates_the_certificate_authority_in_the_console(br
         page.get_by_role("heading", name="Sites").wait_for()
         assert CA(home / "ca").cert.subject.rfc4514_string() == "CN=Example VPN Root"
         page.get_by_role("tab", name="People").click()
-        first = page.get_by_role("heading", name="First, say where invitations point")
-        first.wait_for()
-        assert first.bounding_box()["y"] < page.get_by_role("heading", name="Invite someone").bounding_box()["y"]
-        gateway = page.get_by_label("Gateway key agreement address")
-        assert gateway.get_attribute("placeholder") == "vpn.example.com:7444", "V3: the person gateway's port, not the site port"
-        page.get_by_text("7444 by default").wait_for()
-        page.get_by_text("Use Invite someone to add the first person.").wait_for()
+        page.get_by_role("heading", name="Where is your VPN gateway?").wait_for()
+        assert not page.get_by_role("heading", name="Invite someone").count(), "one question first: inviting needs the gateway's name"
+        assert page.get_by_label("Your VPN gateway's name").get_attribute("placeholder") == "vpn.acme.example"
+        page.get_by_text("Invitations tell people's computers where to connect.").wait_for()
         assert "on the left" not in page.content()
     finally:
         c.close()

@@ -221,6 +221,7 @@ main[data-state="none"] + footer { display: none; }
       <button class="go quiet" id="disconnect" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>Disconnect</button>
     </section>
 
+    <p id="needs" role="status" hidden></p>
     <p id="error" role="alert"></p>
     <p id="warn" role="status" hidden></p>
 
@@ -371,6 +372,11 @@ function render(s) {
   $("pass-min").hidden = s.enrolled;
   $("pass-min").textContent = "At least " + s.min_passphrase + " characters.";
   if (!busy) $("error").textContent = problem || s.error || "";
+  const need = s.openvpn_missing && !running;
+  $("needs").hidden = !need;
+  if (need) $("needs").replaceChildren("This computer needs OpenVPN 2.7 before it can connect. Download it from ",
+    Object.assign(document.createElement("a"), {href: s.openvpn_download, target: "_blank", rel: "noopener", textContent: "openvpn.net"}),
+    ", install it, then press Connect.");
   $("warn").hidden = !st.overdue;
   $("warn").textContent = st.overdue ? "This computer's key has not been renewed for " + Math.floor(st.last_key_s / 60) + " min (it should be every " +
     Math.round(k.psk_rotation_s / 60) + " min). The last key still protects this computer; if this lasts, tell your administrator." : "";

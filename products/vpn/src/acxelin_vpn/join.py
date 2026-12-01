@@ -77,10 +77,9 @@ def preflight(command, kind="wireguard"):
         raise ValueError(f"connecting changes this machine's network, which needs administrator rights. Open an administrator terminal "
                          f"(Windows: Run as administrator; Linux/macOS: sudo) and run: {command}")
     if kind == "openvpn":
-        from .openvpn import find_openvpn
+        from .openvpn import find_openvpn, install_hint
         if not find_openvpn():
-            raise ValueError("OpenVPN 2.7 or newer is not installed: on Windows install OpenVPN (openvpn.net/community-downloads), "
-                             "on macOS Tunnelblick or `brew install openvpn`, on Linux your distribution's openvpn; then run this again")
+            raise ValueError(f"OpenVPN 2.7 or newer is not installed on this computer. {install_hint(platforms.system())}: {command}")
         return
     if not shutil.which(platforms.find("wg")):
         raise ValueError(f"WireGuard is not installed: {platforms.INSTALL.get(platforms.system(), 'install wireguard-tools')}, then run this again")

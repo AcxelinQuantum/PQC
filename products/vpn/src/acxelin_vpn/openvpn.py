@@ -504,6 +504,26 @@ class Gateway:
         return "\n".join(lines) + "\n"
 
 
+DOWNLOAD = "https://openvpn.net/community-downloads/"
+
+
+def install_hint(system):
+    """The one step that gets OpenVPN 2.7 on this kind of computer."""
+    return {"Windows": f"Install OpenVPN 2.7 from {DOWNLOAD} (the Windows installer), then try again",
+            "Darwin": "Install OpenVPN 2.7: `brew install openvpn`, or Tunnelblick, then try again"}.get(
+        system, "Install OpenVPN 2.7: `sudo apt install openvpn` (or your distribution's package), then try again")
+
+
+def version(path):
+    """OpenVPN's (major, minor) from its banner, or None when it can't be run."""
+    try:
+        out = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"OpenVPN (\d+)\.(\d+)", out or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
 def find_openvpn():
     """OpenVPN on this computer: ACXELIN_OPENVPN, then PATH, then where the official installers and Tunnelblick put it."""
     import os

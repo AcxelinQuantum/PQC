@@ -19,7 +19,7 @@ from acxelin_core.http import HTTP_IDLE, explain
 from acxelin_core.console import Backoff, Handler, LoopbackServer, policy, with_tour
 from acxelin_core.pki import encrypted
 from acxelin_core.files import write
-from . import join
+from . import join, openvpn
 from .wireguard import Client
 
 
@@ -28,7 +28,7 @@ class App:
         self.folder = Path(folder) if folder else Path.home() / ".acxelin-vpn"
         self.invitation = Path(invitation) if invitation else self.newest()
         self.interface, self.apply = interface, apply
-        self.client = self.thread = self.on_quit = None
+        self.client = self.thread = self.on_quit = self.checked = None
         self.lock, self.token, self.tickets = threading.Lock(), secrets.token_urlsafe(24), {}
 
     def ticket(self, ttl=300):
@@ -57,11 +57,24 @@ class App:
                 out |= {"invitation": {"file": self.invitation.name, "name": inv["name"], "gateway": inv["gateway"], "expires": inv.get("expires"),
                                        "transport": join.transport(inv)},
                         "enrolled": (device / "cert.pem").exists(), "needs_passphrase": not (device / "cert.pem").exists() or encrypted(device / "key.pem")}
+                if join.transport(inv) == "openvpn":
+                    out |= {"openvpn_missing": self.openvpn_missing(), "openvpn_download": openvpn.DOWNLOAD}
+                else:
+                    out["deprecated"] = ("This is a WireGuard invitation. WireGuard remote access is deprecated; "
+                                         "ask your administrator for an OpenVPN invitation.")
             except ValueError as e:
                 out["error"] = str(e)
         client = self.client
         out["status"] = client.status() if client else {"state": "disconnected"}
         return out
+
+    def openvpn_missing(self):
+        """Whether this computer lacks OpenVPN 2.7, checked once per window (OpenVPN's banner takes a moment)."""
+        if self.checked is None:
+            path = openvpn.find_openvpn()
+            found = openvpn.version(path) if path else None
+            self.checked = not path or bool(found and found < (2, 7))
+        return self.checked
 
     def load(self, name, text):
         """Keep an invitation the person opened in the page next to the device folder it will create."""

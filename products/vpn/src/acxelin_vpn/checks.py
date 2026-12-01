@@ -141,7 +141,28 @@ def config(path):
     return out
 
 
-def prerequisites(role=None):
+def wireguard_in_use(configs, folder=None):
+    """True when this computer still has a WireGuard gateway setting or a WireGuard invitation (1.x)."""
+    import json
+    import tomllib
+    from .join import transport
+    for c in configs:
+        try:
+            if "wireguard" in tomllib.loads(Path(c).read_text(encoding="utf-8")):
+                return True
+        except (OSError, ValueError):
+            continue
+    folder = Path(folder) if folder else Path.home() / ".acxelin-vpn"
+    for f in (folder.glob("*.acxinvite") if folder.is_dir() else []):
+        try:
+            if transport(json.loads(f.read_text(encoding="utf-8"))) == "wireguard":
+                return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def prerequisites(role=None, wireguard=None):
     """What this machine needs to run Acxelin QVPN, as rows with product, level (ok, warn or fail), message and action. `role`
     fits the advice to the machine: "admin" (the CA and the console: only key agreement matters), "gateway", or None (any)."""
     from acxelin_core import openssl
@@ -163,9 +184,21 @@ def prerequisites(role=None):
         add("ipsec", "warn", "This machine is not set up as an IPsec gateway (fine for a laptop)",
             "Gateways run on Linux: the gateway image, or the manual's section 3" if frozen else
             'Gateways need Linux with strongSwan 6.0.2+, iproute2 and pip install "acxelin-qvpn[vpn]"; laptops use `acxelin-qvpn join` or the app')
-    if not shutil.which("wg"):
-        add("wireguard", "warn", "The WireGuard command was not found on PATH", "Install the official WireGuard tools for this platform before joining")
+    if role != "gateway":
+        from . import openvpn, platforms
+        path = openvpn.find_openvpn()
+        found = openvpn.version(path) if path else None
+        hint = openvpn.install_hint(platforms.system())
+        if not path:
+            add("openvpn", "warn", "OpenVPN 2.7 is not installed; this computer needs it to connect", hint)
+        elif found and found < (2, 7):
+            add("openvpn", "warn", f"OpenVPN {found[0]}.{found[1]} is too old; QVPN needs OpenVPN 2.7 or newer", hint)
+        else:
+            add("openvpn", "ok", f"OpenVPN {found[0]}.{found[1]} can connect this computer" if found else f"OpenVPN found at {path}")
+    if wireguard if wireguard is not None else wireguard_in_use([]):
+        add("wireguard", "warn", "This computer still has a WireGuard invitation; WireGuard remote access is deprecated and can't meet CNSA 2.0",
+            "Ask your administrator for an OpenVPN invitation" + ("" if shutil.which("wg") else "; until then the WireGuard tools are needed"))
     if role != "gateway" and not frozen and not all(_have(m) for m in ("pystray", "PIL")):
         add("desktop", "warn", "The desktop app (tray icon) is not installed; `acxelin-qvpn app` opens the VPN window in a browser instead",
-            'pip install "acxelin-qvpn[desktop]", or use the desktop installer')
+            "Run the QVPN installer again (it includes the desktop app), or use the desktop installer")
     return rows
