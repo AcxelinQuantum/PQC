@@ -183,7 +183,7 @@ def qverify(browser, tmp):
     def answer(raw):
         try:
             with context.wrap(raw, timeout=4) as conn:
-                conn.recv(timeout=2)
+                conn.recv(timeout=5)  # longer than QVerify waits for a refusal after the handshake
         except (OSError, openssl.TLSError):
             pass
 

@@ -81,6 +81,9 @@ def main(argv=None):
     if Path(sys.argv[0]).stem == "acxelin-readiness":
         print("acxelin-readiness is now acxelin-qreadiness; the old name works through 1.x.", file=sys.stderr)
     stop_cleanly()
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)
     ap = argparse.ArgumentParser(prog="acxelin-qreadiness", description="Cryptographic inventory (CycloneDX 1.6 CBOM) and quantum migration planner")
     ap.add_argument("--version", action="version", version=f"acxelin-qreadiness {__version__}")
@@ -187,7 +190,7 @@ def main(argv=None):
         try:
             if a.cmd == "mcp-https":
                 return readiness_mcp.remote(a.remote_config)
-            return readiness_mcp.run(Path(a.home).expanduser() if a.home else Path.home() / ".acxelin-readiness", a.endpoint)
+            return readiness_mcp.run(Path(a.home or os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness").expanduser(), a.endpoint)
         except ModuleNotFoundError as error:
             if error.name == "mcp":
                 sys.exit("Install acxelin-qreadiness[mcp] to start the MCP server.")
@@ -334,7 +337,10 @@ def watch(a):
                   f"{len(new)} new and {len(gone)} gone since the last scan" + "".join(f"\n  new: {n} at {p}" for n, p in new[:20])
                   + "".join(f"\n  gone: {n} at {p}" for n, p in gone[:20])))
             if (new or gone) and a.on_change:
-                subprocess.run(a.on_change if os.name == "nt" else shlex.split(a.on_change), env=os.environ | {"ACXELIN_READINESS_CHANGES": str(changes)}, check=False)
+                try:
+                    subprocess.run(a.on_change if os.name == "nt" else shlex.split(a.on_change), env=os.environ | {"ACXELIN_READINESS_CHANGES": str(changes)}, check=False)
+                except OSError as e:
+                    print(f"acxelin-qreadiness: could not run {a.on_change!r}: {e}; still watching", file=sys.stderr)
             if a.once:
                 return 0
             time.sleep(a.every * 3600)

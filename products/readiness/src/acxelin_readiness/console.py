@@ -521,7 +521,7 @@ class Readiness:
     @staticmethod
     def targets(body):
         raw = body.get("targets", "")
-        if not isinstance(raw, (str, list)):
+        if not isinstance(raw, (str, list)) or isinstance(raw, list) and not all(isinstance(t, str) for t in raw):
             raise ValueError("Targets must be text with one per line")
         items = raw if isinstance(raw, list) else re.split(r"[\n,]", raw)
         found = [str(t).strip() for t in items if str(t).strip()]

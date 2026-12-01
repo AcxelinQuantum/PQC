@@ -1,4 +1,5 @@
 """A project workspace: scans with limits and cancellation, summaries kept per project, finding tracking, and migration evidence."""
+import copy
 import json
 import base64
 import zlib
@@ -86,7 +87,7 @@ def read_settings(f):
     """A repository's .acxelin-readiness.toml as a dict; ValueError when it cannot be read or holds an unknown or mistyped key."""
     import tomllib
     try:
-        cfg = tomllib.loads(Path(f).read_text(encoding="utf-8"))
+        cfg = tomllib.loads(Path(f).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise SettingsError(f"cannot read {Path(f).name}: {e}") from None
     for k, v in cfg.items():
@@ -115,7 +116,7 @@ def line_of(value):
     """A line number from another tool's CBOM, which may write "12-14" or "7.0"; 0 when it gives none."""
     try:
         return max(0, int(float(str(value).split("-")[0])))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -177,7 +178,7 @@ def scan(path, out=None, history=None, progress=None, exclude=(), cancel=None, m
                   "libraries": [{"name": x.name, "ecosystem": x.ecosystem, "version": x.version, "pq": x.pq, "note": x.note} for x in result.libraries][:500]}
     if collect_exports:
         exports = {
-            "compliance": {framework: compliance.evaluate(result.assets, result.endpoints, {"profiles": [framework]})
+            "compliance": {framework: compliance.evaluate([copy.copy(a) for a in result.assets], result.endpoints, {"profiles": [framework]})
                            for framework in compliance.PROFILES},
             "cbom": cbom.build(assessment["project"], result.assets, result.artifacts, result.libraries, result.endpoints),
         }

@@ -2,25 +2,25 @@
 from .catalog import CATALOG, LEGACY, SHOR, GROVER, classical_bits
 
 KEX = {
-    "java": "JDK 24+: ML-KEM through `KEM.getInstance(\"ML-KEM\")` and `KeyPairGenerator.getInstance(\"ML-KEM-768\")`; on older JDKs, BouncyCastle's ML-KEM",
-    "go": "Go 1.24+: `crypto/mlkem` (`mlkem.GenerateKey768()`); `crypto/tls` already offers X25519MLKEM768 by default",
-    "python": "liboqs-python: `oqs.KeyEncapsulation(\"ML-KEM-768\")`, combined with X25519 in a hybrid",
-    "js": "`@noble/post-quantum` (`ml_kem768`), or Node.js built with OpenSSL 3.5+",
-    "c": "OpenSSL 3.5+: `EVP_PKEY_CTX_new_from_name(NULL, \"ML-KEM-768\", NULL)`, or the X25519MLKEM768 group for TLS",
-    "csharp": ".NET 10: `MLKem.GenerateKey(MLKemAlgorithm.MLKem768)`",
-    "rust": "the `ml-kem` crate (RustCrypto), or rustls with aws-lc-rs, which offers X25519MLKEM768",
+    "java": "JDK 24+: ML-KEM through `KEM.getInstance(\"ML-KEM\")` and `KeyPairGenerator.getInstance(\"ML-KEM-1024\")`; on older JDKs, BouncyCastle's ML-KEM",
+    "go": "Go 1.24+: `crypto/mlkem` (`mlkem.GenerateKey1024()`); `crypto/tls` offers X25519MLKEM768 by default (quantum-safe, not CNSA 2.0)",
+    "python": "pyca/cryptography: `mlkem.MLKEM1024PrivateKey.generate()`, or liboqs-python `oqs.KeyEncapsulation(\"ML-KEM-1024\")`",
+    "js": "`@noble/post-quantum` (`ml_kem1024`), or Node.js built with OpenSSL 3.5+",
+    "c": "OpenSSL 3.5+: `EVP_PKEY_CTX_new_from_name(NULL, \"ML-KEM-1024\", NULL)`; for TLS the MLKEM1024 group, or X25519MLKEM768 for browsers (quantum-safe, not CNSA 2.0)",
+    "csharp": ".NET 10: `MLKem.GenerateKey(MLKemAlgorithm.MLKem1024)`",
+    "rust": "the `ml-kem` crate (RustCrypto) with `MlKem1024`; rustls with aws-lc-rs offers X25519MLKEM768 (quantum-safe, not CNSA 2.0)",
 }
 SIG = {
-    "java": "JDK 24+: `KeyPairGenerator.getInstance(\"ML-DSA-65\")` and `Signature.getInstance(\"ML-DSA\")`; on older JDKs, BouncyCastle's ML-DSA",
-    "go": "Cloudflare CIRCL `sign/mldsa/mldsa65` (Go's standard library has no ML-DSA yet)",
-    "python": "liboqs-python: `oqs.Signature(\"ML-DSA-65\")`",
-    "js": "`@noble/post-quantum` (`ml_dsa65`)",
-    "c": "OpenSSL 3.5+: `EVP_PKEY_Q_keygen(NULL, NULL, \"ML-DSA-65\")`, or `openssl genpkey -algorithm ML-DSA-65`",
-    "csharp": ".NET 10: `MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65)`",
-    "rust": "the `ml-dsa` crate (RustCrypto)",
+    "java": "JDK 24+: `KeyPairGenerator.getInstance(\"ML-DSA-87\")` and `Signature.getInstance(\"ML-DSA\")`; on older JDKs, BouncyCastle's ML-DSA",
+    "go": "Cloudflare CIRCL `sign/mldsa/mldsa87` (Go's standard library has no ML-DSA yet)",
+    "python": "liboqs-python: `oqs.Signature(\"ML-DSA-87\")`, or pyca/cryptography `mldsa.MLDSA87PrivateKey.generate()`",
+    "js": "`@noble/post-quantum` (`ml_dsa87`)",
+    "c": "OpenSSL 3.5+: `EVP_PKEY_Q_keygen(NULL, NULL, \"ML-DSA-87\")`, or `openssl genpkey -algorithm ML-DSA-87`",
+    "csharp": ".NET 10: `MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa87)`",
+    "rust": "the `ml-dsa` crate (RustCrypto) with `MlDsa87`",
 }
-HASH = {"java": "`MessageDigest.getInstance(\"SHA-256\")`", "go": "`crypto/sha256`", "python": "`hashlib.sha256()`",
-        "js": "`crypto.createHash(\"sha256\")`", "c": "`EVP_sha256()`", "csharp": "`SHA256.HashData(...)`", "rust": "`sha2::Sha256`"}
+HASH = {"java": "`MessageDigest.getInstance(\"SHA-384\")`", "go": "`sha512.Sum384`", "python": "`hashlib.sha384()`",
+        "js": "`crypto.createHash(\"sha384\")`", "c": "`EVP_sha384()`", "csharp": "`SHA384.HashData(...)`", "rust": "`sha2::Sha384`"}
 AEAD = {"java": "`Cipher.getInstance(\"AES/GCM/NoPadding\")` with a 256-bit key", "go": "`cipher.NewGCM(aes.NewCipher(key32))`",
         "python": "`AESGCM(AESGCM.generate_key(bit_length=256))` from pyca/cryptography", "js": "`crypto.createCipheriv(\"aes-256-gcm\", key, iv)`",
         "c": "`EVP_aes_256_gcm()`", "csharp": "`new AesGcm(key32, tagSizeInBytes: 16)`", "rust": "`aes_gcm::Aes256Gcm`"}
@@ -29,13 +29,13 @@ PROTO = {"java": "`sslSocket.setEnabledProtocols(new String[] {\"TLSv1.3\", \"TL
          "c": "`SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION)`", "csharp": "`SslProtocols.Tls12 | SslProtocols.Tls13`",
          "rust": "rustls (TLS 1.2 and 1.3 only)"}
 CONFIG = {
-    "nginx": {"kex": "`ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` (nginx built with OpenSSL 3.5+)",
+    "nginx": {"kex": "`ssl_ecdh_curve MLKEM1024:X25519MLKEM768:X25519;` (nginx built with OpenSSL 3.5+): ML-KEM-1024 for CNSA 2.0, X25519MLKEM768 for browsers (quantum-safe, not CNSA 2.0)",
               "proto": "`ssl_protocols TLSv1.2 TLSv1.3;`"},
-    "apache": {"kex": "`SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519` (OpenSSL 3.5+)", "proto": "`SSLProtocol -all +TLSv1.2 +TLSv1.3`"},
-    "haproxy": {"kex": "`ssl-default-bind-curves X25519MLKEM768:X25519` (OpenSSL 3.5+)", "proto": "`ssl-min-ver TLSv1.2`"},
-    "sshd": {"kex": "`KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256` (OpenSSH 9.9+; the default from 10.0)",
+    "apache": {"kex": "`SSLOpenSSLConfCmd Groups MLKEM1024:X25519MLKEM768:X25519` (OpenSSL 3.5+): ML-KEM-1024 for CNSA 2.0, X25519MLKEM768 for browsers (quantum-safe, not CNSA 2.0)", "proto": "`SSLProtocol -all +TLSv1.2 +TLSv1.3`"},
+    "haproxy": {"kex": "`ssl-default-bind-curves MLKEM1024:X25519MLKEM768:X25519` (OpenSSL 3.5+): ML-KEM-1024 for CNSA 2.0, X25519MLKEM768 for browsers (quantum-safe, not CNSA 2.0)", "proto": "`ssl-min-ver TLSv1.2`"},
+    "sshd": {"kex": "`KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256` (OpenSSH 9.9+; the default from 10.0): quantum-safe, not CNSA 2.0, as OpenSSH has no ML-KEM-1024 exchange yet",
              "proto": ""},
-    "cloud": {"kex": "a load-balancer TLS policy with hybrid PQ key exchange, where the provider offers one", "proto": "a TLS 1.2+ policy, preferably TLS 1.3"},
+    "cloud": {"kex": "a load-balancer TLS policy with ML-KEM key exchange (ML-KEM-1024 for CNSA 2.0), where the provider offers one", "proto": "a TLS 1.2+ policy, preferably TLS 1.3"},
 }
 
 
@@ -86,7 +86,7 @@ def remedies(a):
         if k in ("sig", "pke", "weak-key"):
             out.append((lang, SIG[lang]))
         if k == "legacy-hash":
-            out.append((lang, f"use SHA-256 or stronger: {HASH[lang]}"))
+            out.append((lang, f"use SHA-384 or SHA-512 (CNSA 2.0): {HASH[lang]}"))
         if k in ("legacy-cipher", "ecb", "aes"):
             out.append((lang, f"use AES-256-GCM: {AEAD[lang]}"))
         if k == "proto":
@@ -96,13 +96,13 @@ def remedies(a):
         if key and CONFIG[cfg][key]:
             out.append((cfg, CONFIG[cfg][key]))
         if k in ("legacy-cipher", "legacy-hash") and cfg != "sshd":
-            out.append((cfg, f"remove {a.variant} from the cipher list; keep AES-GCM and ChaCha20-Poly1305 suites"))
+            out.append((cfg, f"remove {a.variant} from the cipher list; keep AES-256-GCM with SHA-384 (CNSA 2.0)"))
     if "live-tls" in where and k in ("kex", "pke", "proto", "weak-key"):
-        out.append(("live endpoint", "enable X25519MLKEM768 on the server (OpenSSL 3.5+, Go 1.24+, rustls with aws-lc-rs) and turn off TLS below 1.2"))
+        out.append(("live endpoint", "offer ML-KEM-1024 key exchange for CNSA 2.0 and X25519MLKEM768 for browsers (quantum-safe, not CNSA 2.0) with OpenSSL 3.5+, and turn off TLS below 1.2"))
     if "live-ssh" in where and k in ("kex", "pke"):
         out.append(("live endpoint", CONFIG["sshd"]["kex"]))
     if "certificate" in where and k in ("sig", "pke", "weak-key", "legacy-hash"):
-        out.append(("certificate", "reissue from a CA that signs with ML-DSA (or a hybrid chain during the transition)"))
+        out.append(("certificate", "reissue from a CA that signs with ML-DSA-87 (CNSA 2.0), or a hybrid chain during the transition"))
     if k == "legacy-hash":
         return out
     return out

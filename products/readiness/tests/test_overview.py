@@ -72,13 +72,13 @@ def test_a_finding_carries_a_fix_example_in_its_files_language(two):
     r("POST", "/api/projects/scan", {"project": 0})
     wait(r)
     md5 = next(a for a in r("GET", "/api/projects/status")["last"]["assets"] if a["name"] == "MD5")
-    assert md5["example"]["language"] == "Python" and "hashlib.sha256" in md5["example"]["after"]
+    assert md5["example"]["language"] == "Python" and "hashlib.sha384" in md5["example"]["after"]
 
 
 @pytest.mark.parametrize("algorithm,name,path,before,after", [
-    ("SHA-1", "SHA-1", "A.java", 'getInstance("SHA-1")', 'getInstance("SHA-256")'),
-    ("MD5", "MD5", "x.go", "md5.Sum", "sha256.Sum256"),
-    ("ECDH", "ECDH", "k.go", "ecdh.X25519", "mlkem.GenerateKey768"),
+    ("SHA-1", "SHA-1", "A.java", 'getInstance("SHA-1")', 'getInstance("SHA-384")'),
+    ("MD5", "MD5", "x.go", "md5.Sum", "sha512.Sum384"),
+    ("ECDH", "ECDH", "k.go", "ecdh.X25519", "mlkem.GenerateKey1024"),
     ("3DES", "3DES", "C.java", "DESede", "AES/GCM/NoPadding"),
     ("TLS 1.0", "TLS 1.0", "s.go", "VersionTLS10", "VersionTLS13"),
     ("TLS 1.1", "TLS 1.1", "etc/nginx/site.conf", "TLSv1.1", "ssl_protocols TLSv1.3;"),
@@ -103,7 +103,7 @@ def test_the_python_examples_run():
         exec("import hashlib, os, ssl\n" + e["after"], {"data": data, "key": key})
     e = example({"algorithm": "X25519", "name": "X25519", "tier": "high", "locations": [["a.py", 1]]})
     from cryptography.hazmat.primitives.asymmetric import mlkem
-    peer = mlkem.MLKEM768PrivateKey.generate()
+    peer = mlkem.MLKEM1024PrivateKey.generate()
     space = {"peer_public": peer.public_key()}
     exec(e["after"], space)
     assert peer.decapsulate(space["ciphertext"]) == space["shared"]

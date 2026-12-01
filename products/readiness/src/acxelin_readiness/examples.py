@@ -50,29 +50,29 @@ def example(asset):
         py, java, go, js = HASH[algo]
         before = {"Python": f"digest = hashlib.{py}(data).hexdigest()", "Java": f"MessageDigest md = MessageDigest.getInstance(\"{java}\");",
                   "Go": f"sum := {go}(data)", "JavaScript": f"crypto.createHash(\"{js}\").update(data).digest(\"hex\")"}
-        after = {"Python": "digest = hashlib.sha256(data).hexdigest()", "Java": "MessageDigest md = MessageDigest.getInstance(\"SHA-256\");",
-                 "Go": "sum := sha256.Sum256(data)", "JavaScript": "crypto.createHash(\"sha256\").update(data).digest(\"hex\")"}
+        after = {"Python": "digest = hashlib.sha384(data).hexdigest()", "Java": "MessageDigest md = MessageDigest.getInstance(\"SHA-384\");",
+                 "Go": "sum := sha512.Sum384(data)", "JavaScript": "crypto.createHash(\"sha384\").update(data).digest(\"hex\")"}
         before["TypeScript"], after["TypeScript"] = before["JavaScript"], after["JavaScript"]
-        out = before.get(lang), after.get(lang), "For passwords, use a password hash such as Argon2 or scrypt instead."
+        out = before.get(lang), after.get(lang), "SHA-384 is the CNSA 2.0 hash. For passwords, use a password hash such as Argon2 or scrypt instead."
     elif algo in SIGN and lang in ("Python", "Java"):
         out = {"Python": ("key = rsa.generate_private_key(public_exponent=65537, key_size=3072)\n"
                           "signature = key.sign(data, padding.PKCS1v15(), hashes.SHA256())",
-                          "from cryptography.hazmat.primitives.asymmetric import mldsa\nkey = mldsa.MLDSA65PrivateKey.generate()\n"
+                          "from cryptography.hazmat.primitives.asymmetric import mldsa\nkey = mldsa.MLDSA87PrivateKey.generate()\n"
                           "signature = key.sign(data)"),
                "Java": ("Signature s = Signature.getInstance(\"SHA256withRSA\");",
-                        "KeyPairGenerator g = KeyPairGenerator.getInstance(\"ML-DSA\");\ng.initialize(NamedParameterSpec.ML_DSA_65);\n"
+                        "KeyPairGenerator g = KeyPairGenerator.getInstance(\"ML-DSA\");\ng.initialize(NamedParameterSpec.ML_DSA_87);\n"
                         "Signature s = Signature.getInstance(\"ML-DSA\");  // Java 24 or later")}[lang] + (
-            "For signatures. If the key encrypts or agrees keys instead, use ML-KEM-768.",)
+            "For signatures. If the key encrypts or agrees keys instead, use ML-KEM-1024.",)
     elif algo in AGREE and lang in ("Python", "Java", "Go"):
         out = {"Python": ("private = x25519.X25519PrivateKey.generate()\nshared = private.exchange(peer_public)",
-                          "from cryptography.hazmat.primitives.asymmetric import mlkem\nprivate = mlkem.MLKEM768PrivateKey.generate()\n"
+                          "from cryptography.hazmat.primitives.asymmetric import mlkem\nprivate = mlkem.MLKEM1024PrivateKey.generate()\n"
                           "shared, ciphertext = peer_public.encapsulate()  # the peer runs private.decapsulate(ciphertext)"),
                "Java": ("KeyAgreement ka = KeyAgreement.getInstance(\"ECDH\");",
-                        "KeyPairGenerator g = KeyPairGenerator.getInstance(\"ML-KEM\");\ng.initialize(NamedParameterSpec.ML_KEM_768);\n"
+                        "KeyPairGenerator g = KeyPairGenerator.getInstance(\"ML-KEM\");\ng.initialize(NamedParameterSpec.ML_KEM_1024);\n"
                         "KEM.Encapsulated e = KEM.getInstance(\"ML-KEM\").newEncapsulator(peerPublic).encapsulate();  // Java 24 or later"),
                "Go": ("private, _ := ecdh.X25519().GenerateKey(rand.Reader)",
-                      "dk, _ := mlkem.GenerateKey768()  // Go 1.24 or later\nshared, ciphertext := peerKey.Encapsulate()  // the peer runs dk.Decapsulate(ciphertext)")}[lang] + (
-            "In TLS, prefer the hybrid group X25519MLKEM768 over writing this yourself.",)
+                      "dk, _ := mlkem.GenerateKey1024()  // Go 1.24 or later\nshared, ciphertext := peerKey.Encapsulate()  // the peer runs dk.Decapsulate(ciphertext)")}[lang] + (
+            "In TLS, use the MLKEM1024 group (CNSA 2.0), or the hybrid X25519MLKEM768 that browsers offer (quantum-safe, not CNSA 2.0), over writing this yourself.",)
     elif (algo in CIPHER_NAMES or algo == "AES" and "ECB" in name.upper()) and lang in OLD:
         py, mode, java, go, js = CIPHER_NAMES["AES-ECB" if algo == "AES" else algo]
         out = OLD[lang].format(py=py, mode=mode, java=java, go=go, js=js), GCM[lang], "AES-256-GCM also checks that nothing was changed."

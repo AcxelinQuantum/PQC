@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (unreleased)
+
+- Requires acxelin-core 2.0 (CNSA 2.0 first; SHA-384 pins and evidence).
+
+- Changed: advice is CNSA 2.0 first: ML-KEM-1024, ML-DSA-87, AES-256-GCM and SHA-384/512 in recommendations, fixes, examples
+  and endpoint actions. X25519MLKEM768 for browsers and mlkem768x25519-sha256 for OpenSSH are still named as today's practical
+  step, marked "quantum-safe, not CNSA 2.0". ChaCha20-Poly1305 is no longer recommended. Detection, priorities and grades are
+  unchanged.
+- Fixed: CNSA 2.0 rules are overdue only after the end of the deadline year (2032 for the default 2031), as for NIST and India.
+- Fixed: the console's and MCP's saved CBOM no longer carries `acxelin:policy` tags from evaluating every compliance profile;
+  it matches the CBOM `scan` writes.
+- Fixed: `mcp` honours `ACXELIN_READINESS_HOME`, as `console` and `watch` do.
+- Fixed: on Windows, output redirected to a cp1252 file no longer crashes `scan` on non-Latin names, so `--fail-on` still runs.
+- Fixed: `watch --on-change` warns and keeps watching when the command cannot start.
+- Fixed: `.acxelin-readiness.toml` saved with a byte order mark is read; an imported CBOM line of `1e400` counts as no line.
+- Fixed: port 0 is refused as an endpoint target, and the console refuses targets that are not text.
+
 
 - Added optional local MCP access to registered repositories, saved findings, compliance, changes and CBOM,
   plus grading of operator configured TLS endpoints. MCP shares the console workspace and count logic.

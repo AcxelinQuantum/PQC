@@ -221,6 +221,6 @@ def test_scan_command_names_what_to_change_first(tmp_path, capsys):
                                               "def make():\n    return rsa.generate_private_key(public_exponent=65537, key_size=2048)\n")
     assert cli.main(["scan", str(tmp_path / "app"), "-o", str(tmp_path / "out")]) == 0
     out = capsys.readouterr().out
-    assert "high" in out and "RSA-2048" in out and "ML-DSA-65" in out
+    assert "high" in out and "RSA-2048" in out and "ML-DSA-87" in out
     assert "keys.py" in (tmp_path / "out" / "report.html").read_text()
     assert (tmp_path / "out" / "cbom.json").exists()

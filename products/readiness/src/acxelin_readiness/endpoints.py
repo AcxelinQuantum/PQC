@@ -287,6 +287,8 @@ def endpoint(target):
     host, port = (t.strip("[]"), None) if bare else hostport(t, "")
     if not host or not re.fullmatch(r"[\w.:%-]+", host):
         raise ValueError(f"expected host, host:port or ssh://host, got {target!r}")
+    if port == 0:
+        raise ValueError(f"port 0 cannot be probed: give the service's port, in {target!r}")
     return ("ssh" if ssh else "tls"), host, port or (22 if ssh else scheme_port(target, 443))
 
 
@@ -443,13 +445,13 @@ def outlook(results, today=None):
                         "impersonate the server. Unlike recorded traffic, this risk only starts once such a computer exists."),
     ]
     actions = [
-        (weak, "Switch off RC4, 3DES and Diffie-Hellman under 2048 bits in the server's cipher list; keep ECDHE with AES-GCM or ChaCha20-Poly1305."),
+        (weak, "Switch off RC4, 3DES and Diffie-Hellman under 2048 bits in the server's cipher list; keep AES-256-GCM with SHA-384, the CNSA 2.0 suite."),
         (expired + soon, "Renew the certificate before it expires, and automate renewal (ACME)."),
         (over + squeezed, "Automate certificate renewal (ACME) so each certificate is replaced well within the shorter lifetimes, and replace any "
                           "certificate that already lasts longer than its issue date allows."),
-        (tls_c, "Enable TLS 1.3 with hybrid X25519MLKEM768 key exchange alongside the current groups (OpenSSL 3.5 or later, or a TLS front end that has it). "
-                "Clients without it keep working on classical key exchange."),
-        (ssh_c, "Add mlkem768x25519-sha256 (OpenSSH 9.9 or later) or sntrup761x25519-sha512 (OpenSSH 9.0 or later) to KexAlgorithms."),
+        (tls_c, "Enable TLS 1.3 with ML-KEM-1024 key exchange (CNSA 2.0) and the hybrid X25519MLKEM768 that browsers offer today (quantum-safe, not CNSA 2.0), "
+                "alongside the current groups (OpenSSL 3.5 or later, or a TLS front end that has them). Clients without them keep working on classical key exchange."),
+        (ssh_c, "Add mlkem768x25519-sha256 (OpenSSH 9.9 or later) or sntrup761x25519-sha512 (OpenSSH 9.0 or later) to KexAlgorithms: quantum-safe, not CNSA 2.0, as OpenSSH has no ML-KEM-1024 key exchange yet."),
         (legacy, "Switch off TLS 1.0 and 1.1: set the minimum version to TLS 1.2."),
         (intercepted, "Check again from a network without TLS inspection, and ask who runs the issuer these hosts share."),
         (untrusted, "Open each address in a browser or check it from another computer. If they accept it, update this computer's trusted root "
@@ -457,7 +459,7 @@ def outlook(results, today=None):
         (down, "Check the host name, port and firewall, then check again."),
         (hybrid, "Once your clients all offer post-quantum key exchange, stop accepting classical groups to reach grade A. Check client support "
                  "first: clients without it would be locked out."),
-        (classical_key, "Plan ML-DSA certificates for when your CA and clients support them. Key exchange comes first: recorded traffic is the risk that starts today."),
+        (classical_key, "Plan ML-DSA-87 certificates (CNSA 2.0) for when your CA and clients support them. Key exchange comes first: recorded traffic is the risk that starts today."),
     ]
     out = {"risks": [{"targets": names(rows), "text": t} for rows, t in risks if rows],
            "actions": [{"targets": names(rows), "text": t} for rows, t in actions if rows]}

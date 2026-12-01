@@ -130,11 +130,11 @@ public-key findings already quantum-safe: 1 of 6   hybrid post-quantum key excha
 coverage: 6 of 6 source and configuration files analysed (100%)
 
 6 things to fix now (3 critical, 3 high), of 17 findings.
-  critical TLS 1.1                          deployed configuration       1 place                TLS 1.3 with X25519MLKEM768
+  critical TLS 1.1                          deployed configuration       1 place                TLS 1.3 with ML-KEM-1024 (X25519MLKEM768: not CNSA 2.0)
   critical AES-ECB                          application code             2 places               Switch to AES-256-GCM (authenticated, randomized)
-  critical MD5                              application code             1 place                SHA-256 or SHA3-256
-  high     RSA-2048                         deployed key or certificate  3 places               ML-KEM-768 for encryption, ML-DSA-65 for signatures
-  medium   ECDSA-P-256                      application code             2 places               ML-DSA-65 (or hybrid ECDSA+ML-DSA during transition)
+  critical MD5                              application code             1 place                SHA-384 or SHA-512
+  high     RSA-2048                         deployed key or certificate  3 places               ML-KEM-1024 for encryption, ML-DSA-87 for signatures
+  medium   ECDSA-P-256                      application code             2 places               ML-DSA-87 (or hybrid ECDSA+ML-DSA during transition)
   ok       X25519MLKEM768                   deployed configuration       1 place
 ```
 

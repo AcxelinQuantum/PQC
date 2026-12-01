@@ -154,7 +154,7 @@ class Remedy(unittest.TestCase):
     def test_fixes_match_where_each_asset_was_found(self):
         r = pipeline.run(CORPUS, "corpus")
         fix = {a.variant: a.remedies for a in r.assets}
-        self.assertIn(("python", "use SHA-256 or stronger: `hashlib.sha256()`"), fix["MD5"])
+        self.assertIn(("python", "use SHA-384 or SHA-512 (CNSA 2.0): `hashlib.sha384()`"), fix["MD5"])
         self.assertTrue(any(w == "nginx" and "X25519MLKEM768" in f for w, f in fix["ECDH"]))
         self.assertTrue(fix["AES-ECB"], "ECB mode still gets a concrete fix")
         self.assertEqual(fix.get("ML-KEM-768"), [])

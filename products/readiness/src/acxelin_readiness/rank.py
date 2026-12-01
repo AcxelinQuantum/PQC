@@ -270,7 +270,7 @@ def assess(a, h, hybrid_files):
             weak = {s.file for s in a.detections if s.params.get("hash") in ("MD5", "SHA-1")}
             a.why = f"Signature over {a.params['hash']}, which has practical collision attacks" + \
                 (f", at {len(weak)} of {len({s.file for s in a.detections})} places" if 0 < len(weak) < len({s.file for s in a.detections}) else "")
-            a.action = "Re-sign with SHA-256 or stronger now; plan ML-DSA migration"
+            a.action = "Re-sign with SHA-384 or SHA-512 now; plan ML-DSA-87 migration"
         elif bits is not None and bits < 112 and c.threat != LEGACY:
             a.why = f"About {bits}-bit classical security, below NIST's 112-bit floor"
             a.action = "Rotate to at least 3072-bit now, then migrate to " + c.replace
@@ -301,7 +301,7 @@ def assess(a, h, hybrid_files):
             else:
                 tier = "medium"
                 a.why = "Classical fallback next to a configured hybrid PQ group; keep only while peers lack hybrid support"
-                a.action = "Remove once clients support X25519MLKEM768"
+                a.action = "Remove once clients support ML-KEM key exchange (ML-KEM-1024, or X25519MLKEM768 where CNSA 2.0 does not apply)"
     elif c.threat == GROVER and (bits or 0) >= 192:
         tier = "ok"
         a.why = "At least 96-bit security even against Grover"
@@ -310,7 +310,7 @@ def assess(a, h, hybrid_files):
         tier = "low"
         a.why = "Grover halves effective strength; fine for most data, prefer 256-bit for long-lived secrets"
         if a.algo == "AES" and not a.params.get("key_size"):
-            a.why = "Key size not visible statically; AES-128 is acceptable, AES-256 preferred for long-lived data"
+            a.why = "Key size not visible statically; AES-256 is required by CNSA 2.0 and preferred for long-lived data, AES-128 is acceptable elsewhere"
     else:
         tier = "ok"
         a.why = "Quantum-safe" if c.primitive in ("kem", "signature") else "No known quantum break at this strength"
@@ -328,7 +328,7 @@ def assess(a, h, hybrid_files):
     if tier in ("critical", "high", "medium") and a.detections and all(s.params.get("purpose") == "no-collision" for s in a.detections):
         tier = "low"
         a.why = "Only inside HMAC, PBKDF2, RSA-OAEP, MGF1 or a TLS cipher suite's MAC or PRF, which need no collision resistance from it, so it is not broken there"
-        a.action = "Prefer SHA-256 in new configurations and code; both sides of an exchange must change together"
+        a.action = "Prefer SHA-384 (CNSA 2.0) in new configurations and code; both sides of an exchange must change together"
     if tier in ("critical", "high", "medium") and a.detections and all(s.params.get("purpose") == "self-signature" for s in a.detections):
         tier = "low"
         a.why = "Only the self-signature of self-signed certificates, which no client checks: trust in a root comes from the store, not this signature"
