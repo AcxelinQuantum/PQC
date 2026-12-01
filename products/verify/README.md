@@ -44,7 +44,7 @@ your machines, holds no keys of yours, and never contacts Acxelin Quantum.
 Every run starts with a positive control, a connection that should work. A refusal counts only if that control
 succeeded and the server named its refusal: a TLS alert, or, with `probe = "http"`, a refusing HTTP status for servers
 such as nginx that check client certificates after the handshake. Silence, resets and timeouts stay **inconclusive**.
-So does a certificate the server never received, because its key type was outside the server's signature list.
+So does a certificate the server never received, because its key type was outside the server's or the case's signature list.
 
 ## Safe by design
 

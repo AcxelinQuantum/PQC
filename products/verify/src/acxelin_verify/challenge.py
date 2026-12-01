@@ -44,7 +44,7 @@ FIELDS = {"host", "port", "server_name", "addresses", "policy", "ca", "cases", "
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
 COOLDOWN = 60
-SETTLE = 1.5
+SETTLE = 3.0
 
 
 @dataclass(frozen=True)
@@ -83,7 +83,7 @@ def read_scope(path):
         raw = stream.read(65537)
     if len(raw) > 65536:
         raise ValueError("The Challenge scope is limited to 64 KiB.")
-    return tomllib.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
+    return tomllib.loads(raw.decode("utf-8-sig")), hashlib.sha384(raw).hexdigest()
 
 
 def targets(path):
@@ -216,7 +216,7 @@ def offer(target, case, rules, folder):
     return rules.groups, None, target.credentials[case]
 
 
-def run(home, scope, target_id, approved=True):
+def run(home, scope, target_id, approved=True, expected=None):
     """Run every scoped case against one target. Each test is audited before it is sent; a failed audit write stops the run."""
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
@@ -224,6 +224,8 @@ def run(home, scope, target_id, approved=True):
         found, digest = targets(scope)
         if target_id not in found:
             raise ValueError("Unknown Challenge target.")
+        if expected is not None and expected != digest:
+            raise ValueError("The Challenge scope changed after it was confirmed.")
         marker = home / "challenge-last" / target_id
         if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:
             raise ValueError(f"Wait for the {COOLDOWN} second per-target cooldown.")
@@ -256,10 +258,11 @@ def run(home, scope, target_id, approved=True):
                 if decision != "ACCEPTED":
                     checks.append(check(case, "INCONCLUSIVE", "Not sent: the positive control did not complete."))
                     continue
-                result, alert = send(case, *offer(t, case, rules, folder))
-                if case in CLIENT - {"missing_client_certificate"} and alert == "certificate required":
-                    checks.append(check(case, "INCONCLUSIVE", "The certificate was not sent: the server's signature list rules out "
-                                        "its key type, so the refusal says nothing about this case.", decision="UNKNOWN"))
+                groups, schemes, credential = offer(t, case, rules, folder)
+                result, alert = send(case, groups, schemes, credential)
+                if credential and alert == "certificate required":
+                    checks.append(check(case, "INCONCLUSIVE", "The certificate was not sent: a signature list rules out its key "
+                                        "type, so the refusal says nothing about this case.", decision="UNKNOWN"))
                     continue
                 status = {"REFUSED": "PASS", "ACCEPTED": "FAIL"}.get(result, "INCONCLUSIVE")
                 reason = {"PASS": "The server refused the test with a TLS alert or a refusing HTTP status.",

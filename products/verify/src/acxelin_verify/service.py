@@ -16,6 +16,7 @@ from . import challenge, verification as verify
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
+DIGEST = re.compile(r"[0-9a-f]{96}")
 TOOLS = {
     "verify_endpoint": ("endpoint_id", "policy_id"),
     "verify_credential": ("credential_id", "policy_id"),
@@ -43,7 +44,7 @@ def load(path):
         raw = stream.read(262145)
     if len(raw) > 262144:
         raise ValueError("Inventory exceeds 256 KiB.")
-    data = tomllib.loads(raw.decode("utf-8"))
+    data = tomllib.loads(raw.decode("utf-8-sig"))
     if set(data) - {"credentials", "endpoints"}:
         raise ValueError("Unknown inventory section.")
 
@@ -94,7 +95,7 @@ def load(path):
                 raise ValueError("A bound client credential needs a key and pinned endpoint addresses.")
         endpoints[key] = verify.Endpoint(host, port, name(record.get("server_name", host)), file(record, "ca"),
                                          require, client, tuple(str(ipaddress.ip_address(v)) for v in addresses))
-    return endpoints, credentials, hashlib.sha256(raw).hexdigest()
+    return endpoints, credentials, hashlib.sha384(raw).hexdigest()
 
 
 class Service:
@@ -112,12 +113,18 @@ class Service:
                 "challenge_targets": scoped}
 
     def call(self, tool, args, human=False):
+        expected = None
+        if human and tool == "challenge_run" and isinstance(args, dict) and "scope_digest" in args:
+            args = dict(args)
+            expected = args.pop("scope_digest")
+            if not isinstance(expected, str) or not DIGEST.fullmatch(expected):
+                raise ValueError("Use the scope digest the Challenge cases returned.")
         if tool not in TOOLS or set(args) != set(TOOLS[tool]) or not all(identifier(v) for v in args.values()):
             raise ValueError("Use configured IDs and the declared tool fields.")
         if tool == "challenge_cases":
             return challenge.cases(self.challenge_scope, args["target_id"])
         if tool == "challenge_run":
-            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=human)
+            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=human, expected=expected)
         if tool == "challenge_result":
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":

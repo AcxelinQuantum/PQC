@@ -73,16 +73,18 @@ byId("verify").onsubmit = async event => {
 byId("challenge").onsubmit = async event => {
   event.preventDefault();
   const target = byId("ctarget").value;
+  let digest;
   try {
     const scope = await acx.api("challenge-cases", {target_id: target});
     const tests = scope.items.map(item => item.case_id.replaceAll("_", " ")).join(", ");
+    digest = scope.scope_digest;
     if (!confirm(`Send ${scope.items.length + 1} TLS connections to ${scope.addresses.join(", ")} port ${scope.port}? Tests: ${tests}.`)) return;
   } catch (error) {
     byId("status").textContent = error.message;
     return;
   }
   byId("crun").disabled = true;
-  await display("challenge-run", {target_id: target});
+  await display("challenge-run", {target_id: target, scope_digest: digest});
   byId("crun").disabled = false;
 };
 byId("review").onsubmit = event => {

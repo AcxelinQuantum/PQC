@@ -99,9 +99,9 @@ is about the client certificate. Each run starts with a positive control: the po
 | --- | --- |
 | A TLS alert from the server, such as `handshake failure`, `certificate required`, `unknown ca` or `certificate expired` | `PASS` |
 | With `probe = "http"`, HTTP status 400, 401, 403, 421, 495 or 496 | `PASS` |
-| The handshake completes and no refusal follows within 1.5 seconds, or HTTP answers with another status | `FAIL` |
+| The handshake completes and no refusal follows within 3 seconds, or HTTP answers with another status | `FAIL` |
 | A reset, a timeout before the handshake ends, a close without an alert, or a failed positive control | `INCONCLUSIVE` |
-| A case that presents a certificate and is answered `certificate required`: the key type is outside the server's signature list, so the certificate was never sent | `INCONCLUSIVE` |
+| A case that presents a certificate and is answered `certificate required`: the key type is outside the server's or the case's signature list, so the certificate was never sent | `INCONCLUSIVE` |
 
 Use `probe = "http"` for servers that check client certificates in HTTP rather than in TLS; nginx is one. A TLS server
 does not usually compare a client certificate's name with anything, so `wrong_client_identity` passes only where the
@@ -120,7 +120,7 @@ connection. Reports are stored under `challenge-reports`.
 ### Approval for AI-started runs
 
 The console and the command line act for the person using them; the console asks for confirmation, naming the
-addresses and tests. An MCP client needs an approval first:
+addresses and tests, and refuses the run if the scope file changed after that confirmation. An MCP client needs an approval first:
 
 ```
 acxelin-qverify challenge-approve payments --minutes 30 --runs 1
@@ -161,7 +161,7 @@ minute per home.
 
 Build an installable wheel with `python -m pip wheel --no-deps ./products/verify -w build/wheels`. Install core first. Release tags use `qverify-vX.Y.Z` when approved by the owner.
 
-The release gate requires core 1.4.1 or newer within the supported 1.x range. From a checkout, build the customer
+The release gate requires core 2.0 or newer within the supported 2.x range. From a checkout, build the customer
 folder with `python tools/wheelhouse.py verify build/qverify-wheelhouse`. The folder carries the SDK, licence,
 manual and user installers. The installers keep the inventory and reports when uninstalling QVerify.
 

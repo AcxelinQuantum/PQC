@@ -73,7 +73,7 @@ class Lab:
     def answer(self, raw):
         try:
             with self.context.wrap(raw, timeout=4) as conn:
-                request = conn.recv(timeout=2)
+                request = conn.recv(timeout=challenge.SETTLE + 2)
                 if self.http and request:
                     conn.sendall(b"HTTP/1.1 204 No Content\r\n\r\n" if conn.peer_certificate() else
                                  b"HTTP/1.1 400 Bad Request\r\n\r\nNo required SSL certificate was sent")
@@ -310,3 +310,42 @@ def test_a_certificate_the_server_never_received_is_not_counted_as_refused(tmp_p
         assert expired["verdict"] == "INCONCLUSIVE" and "not sent" in expired["reason"], report
     finally:
         lab.close()
+
+
+def test_a_signature_case_whose_certificate_was_never_sent_is_not_a_pass(tmp_path, pki):
+    """Classical-only signatures stop an ML-DSA client signing, so the server's certificate required refuses nothing tested."""
+    lab = Lab(openssl.Context(True, "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024", cert=pki / "fallback.pem",
+                              key=pki / "fallback.key", ca=pki / "ca.pem", require_client_cert=True))
+    try:
+        report = challenge.run(tmp_path / "home", scope(tmp_path / "scope.toml", pki, lab.port, ["forbidden_signature"],
+                                                        client="pqclient"), "lab")
+    finally:
+        lab.close()
+    assert report["checks"][0]["verdict"] == "PASS", report
+    signature = report["checks"][1]
+    assert signature["verdict"] == "INCONCLUSIVE" and "not sent" in signature["reason"], report
+
+
+def test_the_console_refuses_a_run_when_the_scope_changed_after_confirmation(tmp_path, pki, correct):
+    from acxelin_verify.cli import tool_specs
+    from acxelin_verify.console import build
+
+    service, _ = mcp(tmp_path, pki, correct)
+    app = build(service)
+    assert b"scope_digest" in app.html
+    confirmed = app.routes[("POST", "/api/challenge-cases")]({"target_id": "lab"})[1]
+    scope(service.challenge_scope, pki, correct.port, ["classical_only", "missing_client_certificate"])
+    stale = app.routes[("POST", "/api/challenge-run")]({"target_id": "lab", "scope_digest": confirmed["scope_digest"]})[1]
+    assert stale["verdict"] == "DENIED" and correct.connections == 0
+    current = challenge.cases(service.challenge_scope, "lab")["scope_digest"]
+    assert app.routes[("POST", "/api/challenge-run")]({"target_id": "lab", "scope_digest": current})[1]["verdict"] == "PASS"
+    assert list(tool_specs(("challenge_run",))["challenge_run"]["input_schema"]["properties"]) == ["target_id"]
+    with pytest.raises(ValueError, match="declared"):
+        service.call("challenge_run", {"target_id": "lab", "scope_digest": current})
+
+
+def test_an_approval_is_bound_to_the_scope_by_sha384(tmp_path, pki):
+    import hashlib
+    path = scope(tmp_path / "scope.toml", pki, 443)
+    record = challenge.approve(tmp_path / "home", path, "lab")
+    assert record["scope_digest"] == hashlib.sha384(path.read_bytes()).hexdigest()

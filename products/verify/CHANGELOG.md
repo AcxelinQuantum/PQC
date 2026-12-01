@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- Requires acxelin-core 2.0 or newer within 2.x.
+- Approvals and reports bind the scope and inventory by their SHA-384 digest (was SHA-256); approve again after upgrading.
+- Challenge: any case that presents a client certificate and is answered `certificate required` is now INCONCLUSIVE,
+  not PASS; `forbidden_signature` with an ML-DSA client credential was counted as a refusal it never tested.
+- Challenge: the console sends the scope digest it confirmed, and the run is refused if the scope changed since.
+- Challenge waits 3 seconds, up from 1.5, for a post-handshake refusal.
+- `challenge-cases` exits 0 on success; `challenge-approve --json` prints the approval record.
+- Scope and inventory files with a UTF-8 byte order mark are accepted.
+- `result`, `mcp` and `console` work without `verify.toml`; an invalid inventory is still refused.
+
 ## 0.1.0
 
 - Added Verify mode with standalone CLI, loopback console, versioned reports, and optional local MCP.

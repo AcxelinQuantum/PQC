@@ -93,6 +93,9 @@ def main(argv=None):
             if args.command == "challenge-approve":
                 record = challenge.approve(args.home, scope, args.target, args.minutes, args.runs)
                 listed = challenge.cases(scope, args.target)
+                if args.json:
+                    print(json.dumps(record, indent=2))
+                    return 0
                 print(f"Approved {record['runs']} MCP run(s) of {args.target} ({', '.join(listed['addresses'])} port {listed['port']}) "
                       f"for {args.minutes} minutes: {', '.join(i['case_id'] for i in listed['items'])}.")
                 return 0
@@ -103,7 +106,12 @@ def main(argv=None):
             if args.command == "console" and args.action == "link":
                 from acxelin_core.console import link_running
                 return 0 if link_running(args.port, args.home) is not None else 1
-            endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
+            try:
+                endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
+            except FileNotFoundError:
+                if args.command in ("endpoint", "credential"):
+                    raise
+                endpoints, credentials, revision = {}, {}, None
             service = Service(endpoints, credentials, args.home, revision, args.scope or args.home / "challenge-scope.toml")
             if args.command == "mcp":
                 return mcp(service)
@@ -136,4 +144,4 @@ def main(argv=None):
             print(f"{item['case_id']}: {item['description']} Expected: {item['expected']}.")
         if report.get("run_id"):
             print("Run", report["run_id"])
-    return {"PASS": 0, "FAIL": 2, "INCONCLUSIVE": 3, "NOT_APPLICABLE": 3}.get(report["verdict"], 1)
+    return {"OK": 0, "PASS": 0, "FAIL": 2, "INCONCLUSIVE": 3, "NOT_APPLICABLE": 3}.get(report["verdict"], 1)

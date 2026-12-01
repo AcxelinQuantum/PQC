@@ -63,8 +63,11 @@ def test_ordinary_hybrid_and_classical_observations(credentials):
         def serve():
             for _ in range(3):
                 raw, _ = listener.accept()
-                with ctx.wrap(raw, timeout=4):
-                    pass
+                try:
+                    with ctx.wrap(raw, timeout=4):
+                        pass
+                except openssl.TLSError:
+                    pass  # a client that hangs up after its Finished can reset the socket first on Windows
         server = pool.submit(serve)
         try:
             target = verify.Endpoint("127.0.0.1", listener.getsockname()[1], "localhost", ca, addresses=("127.0.0.1",))
@@ -347,3 +350,32 @@ def test_client_certificates_without_subject_alt_name_validate(tmp_path):
     (tmp_path / "leaf.pem").write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
     report = verify.credential_report(verify.Credential(tmp_path / "leaf.pem", tmp_path / "ca.pem", "client"), "observe")
     assert {c["check"]: c["verdict"] for c in report["checks"]}["trust"] == "PASS", report
+
+
+SCOPE = '[targets.lab]\nhost = "lab.test"\naddresses = ["127.0.0.1"]\npolicy = "strict"\ncases = ["classical_only"]\n'
+
+
+def test_cli_reads_bom_files_and_exits_zero_on_success(tmp_path, capsys):
+    from acxelin_verify import cli
+    from acxelin_verify.service import load
+
+    (tmp_path / "challenge-scope.toml").write_text(SCOPE, encoding="utf-8-sig")
+    (tmp_path / "verify.toml").write_text('[endpoints.public]\nhost = "example.com"\n', encoding="utf-8-sig")
+    assert load(tmp_path / "verify.toml")[0]["public"].host == "example.com"
+    assert cli.main(["--home", str(tmp_path), "challenge-cases", "lab"]) == 0
+    assert "classical_only" in capsys.readouterr().out
+    assert cli.main(["--home", str(tmp_path), "challenge-approve", "lab", "--runs", "2", "--json"]) == 0
+    record = json.loads(capsys.readouterr().out)
+    assert record["target"] == "lab" and record["runs"] == 2
+
+
+def test_saved_reports_open_without_an_inventory_but_not_with_a_broken_one(tmp_path, capsys):
+    from acxelin_verify import cli
+
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / ("a" * 32 + ".json")).write_text(json.dumps({"verdict": "PASS", "summary": "PASS: saved", "checks": []}))
+    assert cli.main(["--home", str(tmp_path), "result", "a" * 32]) == 0
+    assert "PASS: saved" in capsys.readouterr().out
+    assert cli.main(["--home", str(tmp_path), "endpoint", "public"]) == 1
+    (tmp_path / "verify.toml").write_text("not [toml", encoding="utf-8")
+    assert cli.main(["--home", str(tmp_path), "result", "a" * 32]) == 1
