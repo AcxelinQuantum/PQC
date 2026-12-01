@@ -11,8 +11,9 @@ from .service import TOOLS, Service, load
 def tool_specs(names):
     from mcp.types import ToolAnnotations
 
-    descriptions = {"verify_endpoint": "Check an operator-configured TLS endpoint and save the report.",
-                    "verify_credential": "Check a configured local credential and save the report.",
+    descriptions = {"verify_inventory": "Find the operator-configured endpoint IDs, credential IDs and policy IDs. Start here when the user has not supplied an ID.",
+                    "verify_endpoint": "Check and save a TLS endpoint report. Get endpoint_id and policy_id from verify_inventory.",
+                    "verify_credential": "Check and save a local credential report without contacting an endpoint. Get credential_id and policy_id from verify_inventory.",
                     "verify_result": "Read a saved Verify report by run ID.",
                     "challenge_cases": "List the negative tests the operator's scope allows for one Challenge target.",
                     "challenge_run": ("Send the scoped negative TLS tests to one operator-owned target and save the report. "
@@ -31,9 +32,17 @@ def tool_specs(names):
 
 
 def mcp(service):
-    from acxelin_core.mcp_support import run_stdio, stdio_server
+    from acxelin_core.mcp_support import run_stdio, stdio_server, verdict
 
-    run_stdio(stdio_server("QVerify", tool_specs(TOOLS), service.gated()))
+    names = ("verify_inventory", "verify_endpoint", "verify_credential", "verify_result", "challenge_cases", "challenge_result")
+    invoke = service.gated()
+
+    def call(tool, args):
+        if tool not in names:
+            return verdict("DENIED", "Unknown Verify MCP tool.")
+        return invoke(tool, args)
+
+    run_stdio(stdio_server("QVerify", tool_specs(names), call))
     return 0
 
 

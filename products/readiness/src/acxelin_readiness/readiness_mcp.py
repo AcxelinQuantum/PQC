@@ -15,10 +15,11 @@ PAGE = {"cursor": ID, "size": {"type": "integer", "minimum": 1, "maximum": 100}}
 PROJECT = {"project_id": ID}
 SNAPSHOT = PROJECT | {"snapshot_id": ID}
 FIELDS = {
-    "projects": ((), PAGE, "List registered local projects."),
+    "projects": ((), PAGE, "Start here to find registered projects and saved snapshot IDs. Use those IDs to read existing evidence without rescanning."),
     "scan": (("project_id",), PROJECT, "Scan a registered local project and save its assessment."),
     "grade": (("endpoint_id",), {"endpoint_id": ID}, "Grade one explicitly configured TLS endpoint and save its result."),
-    "findings": (tuple(SNAPSHOT), SNAPSHOT | PAGE | {"severity": ID, "detector": ID, "status": ID}, "List findings from the current snapshot."),
+    "findings": (tuple(SNAPSHOT), SNAPSHOT | PAGE | {"severity": ID, "detector": ID, "status": ID},
+                 "Read saved static findings and project-wide counts. Get IDs from projects. For the next page reuse the same filters and pass next_cursor as cursor."),
     "finding": (tuple(SNAPSHOT) + ("finding_id",), SNAPSHOT | {"finding_id": ID}, "Read one finding from the current snapshot."),
     "compliance": (tuple(SNAPSHOT) + ("framework_id",), SNAPSHOT | PAGE | {"framework_id": ID}, "Read observed compliance evidence for a supported profile."),
     "changes": (tuple(SNAPSHOT) + ("baseline_id",), SNAPSHOT | PAGE | {"baseline_id": ID}, "Compare the latest scan with its predecessor."),
@@ -136,7 +137,8 @@ class Tools:
                         and (not status or a["tracking"]["status"] == status)), key=lambda a: a["id"])
         views = [finding_view(a) for a in items]
         return self.page(views, ("findings", project_id, snapshot_id, severity, detector, status, digest(views)), size, cursor,
-                         counts=saved["summary"]["headline"])
+                         counts=saved["summary"]["headline"], counts_scope="entire snapshot",
+                         evidence_boundary="Static source evidence does not establish runtime protection or deployment.")
 
     def _finding(self, project_id, snapshot_id, finding_id):
         saved = self.assessment(project_id, snapshot_id)

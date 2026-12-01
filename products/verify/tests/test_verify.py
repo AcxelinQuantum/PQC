@@ -23,6 +23,28 @@ from acxelin_core.pki.ocsp import respond
 from acxelin_verify import verification as verify
 
 
+def test_stdio_exposes_inventory_and_blocks_unlisted_calls(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
+    from acxelin_core import mcp_support
+    from acxelin_verify import cli
+    from acxelin_verify.service import Service
+
+    service = Service({"operator-endpoint": object()}, {"operator-credential": object()}, tmp_path)
+
+    def capture(name, specs, invoke):
+        assert "challenge_run" not in specs
+        inventory = invoke("verify_inventory", {})
+        assert inventory["endpoints"] == ["operator-endpoint"]
+        assert inventory["credentials"] == ["operator-credential"]
+        assert inventory["policies"] == list(verify.POLICIES)
+        assert invoke("verify_inventory", {"host": "other.invalid"})["verdict"] == "DENIED"
+        assert invoke("challenge_run", {"target_id": "lab"})["verdict"] == "DENIED"
+
+    monkeypatch.setattr(mcp_support, "stdio_server", capture)
+    monkeypatch.setattr(mcp_support, "run_stdio", lambda _: None)
+    assert cli.mcp(service) == 0
+
+
 @pytest.fixture
 def credentials(tmp_path):
     now = dt.datetime.now(dt.timezone.utc)

@@ -146,13 +146,14 @@ args = ["mcp"]
 
 | Tool | Inputs | Annotation |
 | --- | --- | --- |
+| `verify_inventory` | none | read-only, lists configured IDs and policies |
 | `verify_endpoint` | `endpoint_id`, `policy_id` | not read-only, open world |
 | `verify_credential` | `credential_id`, `policy_id` | not read-only, local |
 | `verify_result` | `run_id` | read-only |
 | `challenge_cases` | `target_id` | read-only |
-| `challenge_run` | `target_id` | destructive, open world, needs an approval |
 | `challenge_result` | `run_id` | read-only |
 
+Start with `verify_inventory` to discover IDs. Use the console or CLI for operator-run Challenge checks.
 Tool calls accept only configured IDs; any other field is refused before a connection. The audit log
 (`verify-audit.jsonl`) records operation names and verdicts, never arguments. All tools share a budget of 12 calls a
 minute per home.

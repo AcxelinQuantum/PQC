@@ -18,6 +18,7 @@ IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
 DIGEST = re.compile(r"[0-9a-f]{96}")
 TOOLS = {
+    "verify_inventory": (),
     "verify_endpoint": ("endpoint_id", "policy_id"),
     "verify_credential": ("credential_id", "policy_id"),
     "verify_result": ("run_id",),
@@ -121,6 +122,11 @@ class Service:
                 raise ValueError("Use the scope digest the Challenge cases returned.")
         if tool not in TOOLS or set(args) != set(TOOLS[tool]) or not all(identifier(v) for v in args.values()):
             raise ValueError("Use configured IDs and the declared tool fields.")
+        if tool == "verify_inventory":
+            inventory = self.inventory()
+            return verdict("OK", "Configured Verify endpoints, credentials and policies.", **{
+                key: inventory[key] for key in ("endpoints", "credentials", "policies")
+            })
         if tool == "challenge_cases":
             return challenge.cases(self.challenge_scope, args["target_id"])
         if tool == "challenge_run":
