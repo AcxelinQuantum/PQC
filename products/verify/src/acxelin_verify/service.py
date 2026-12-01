@@ -16,7 +16,6 @@ from . import challenge, verification as verify
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
-DIGEST = re.compile(r"[0-9a-f]{96}")
 TOOLS = {
     "verify_inventory": (),
     "verify_endpoint": ("endpoint_id", "policy_id"),
@@ -105,14 +104,6 @@ class Service:
         self.home, self.revision = Path(home).resolve(), revision
         self.challenge_scope = Path(challenge_scope) if challenge_scope else self.home / "challenge-scope.toml"
 
-    def inventory(self):
-        try:
-            scoped = sorted(challenge.targets(self.challenge_scope)[0])
-        except (OSError, ValueError, TypeError):
-            scoped = []
-        return {"endpoints": sorted(self.endpoints), "credentials": sorted(self.credentials), "policies": list(verify.POLICIES),
-                "challenge_targets": scoped}
-
     def recent_runs(self, limit=10):
         """The newest saved reports, so an assistant can answer "what did the last check find?" without a run ID."""
         runs = []
@@ -127,13 +118,7 @@ class Service:
                 runs.append({k: report.get(k) for k in ("run_id", "inventory_id", "policy", "verdict", "time")})
         return runs
 
-    def call(self, tool, args, human=False):
-        expected = None
-        if human and tool == "challenge_run" and isinstance(args, dict) and "scope_digest" in args:
-            args = dict(args)
-            expected = args.pop("scope_digest")
-            if not isinstance(expected, str) or not DIGEST.fullmatch(expected):
-                raise ValueError("Use the scope digest the Challenge cases returned.")
+    def call(self, tool, args):
         if tool not in TOOLS or not isinstance(args, dict) or set(args) != set(TOOLS[tool]):
             raise Refused("malformed", expected=TOOLS.get(tool, ()))
         if not all(identifier(v) for v in args.values()):
@@ -153,7 +138,7 @@ class Service:
         if tool == "challenge_cases":
             return challenge.cases(self.challenge_scope, args["target_id"])
         if tool == "challenge_run":
-            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=human, expected=expected)
+            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=False)
         if tool == "challenge_result":
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
@@ -176,12 +161,12 @@ class Service:
             write(self.home / "reports" / (run_id + ".json"), json.dumps(report, ensure_ascii=True).encode(), secret=True)
         return report
 
-    def gated(self, human=False):
+    def gated(self):
         gate = Gate(self.home / "verify-audit.jsonl", limit=12)
 
         def invoke(tool, args):
             if tool not in TOOLS:
                 return verdict("DENIED", "Unknown Verify tool.")
-            return gate.call(tool, lambda: self.call(tool, args, human))
+            return gate.call(tool, lambda: self.call(tool, args))
 
         return invoke

@@ -11,7 +11,7 @@ QReadiness and QVerify as tools in Claude. Ask in plain words; Claude calls the 
 ## Install
 
 1. Install QReadiness and QVerify from your Acxelin release folder (`acxelin-qreadiness` and `acxelin-qverify` must be on
-   your `PATH`), and register projects and endpoints in their consoles.
+   your `PATH`). Register projects in the QReadiness console and list endpoints in QVerify's `verify.toml`.
 2. In Claude Code: `/plugin install acxelin-quantum --marketplace AcxelinQuantum/PQC`.
 
 ## Try

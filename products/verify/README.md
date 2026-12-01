@@ -14,10 +14,6 @@ client certificate, or an expired, revoked or untrusted one. Each test gets a ve
 QVerify is for security and infrastructure teams who need evidence, not assumptions, that a migration holds. It runs on
 your machines, holds no keys of yours, and never contacts Acxelin Quantum.
 
-<p align="center">
-  <img src="docs/brand/console.png" alt="The QVerify console after a Challenge run: every negative test refused by a strict mTLS server, each with the TLS alert it sent" width="880">
-</p>
-
 ## Two modes
 
 **Verify** is safe to run against production. It makes up to three ordinary TLS 1.3 handshakes to one address and checks:
@@ -57,7 +53,6 @@ So does a certificate the server never received, because its key type was outsid
 - **Bounded.** Each target has a 60 second cooldown, and each workspace allows 12 tool calls a minute.
 - **Untrusted text stays data.** Certificate names and other text from a target come back labelled as untrusted and
   capped in length. Every result carries its own one-line verdict, written by QVerify.
-- **Consoles stay local.** The console uses Acxelin's loopback sign-in. MCP has its own access and never uses console sessions.
 
 ## Use it from an AI assistant
 
@@ -82,7 +77,7 @@ PowerShell on Windows; the installers work offline from a release folder. Then:
 acxelin-qverify doctor
 acxelin-qverify endpoint payments --policy strict
 acxelin-qverify challenge-run payments
-acxelin-qverify console
+acxelin-qverify mcp
 ```
 
 The [manual](docs/manual.md) covers the inventory, the scope file, policies, verdicts and exit codes.

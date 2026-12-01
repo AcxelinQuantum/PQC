@@ -18,7 +18,6 @@ operator did not choose.
 | Repeated runs loading a host | a per-target cooldown and a per-home tool budget (`test_challenge.py::test_a_run_too_soon_after_the_last_is_refused`) |
 | A false PASS from a broken path | refusal needs a working positive control and a named TLS alert or refusing HTTP status; a certificate the server never received does not count (`test_challenge.py::test_without_a_working_positive_control_no_case_is_attributed`, `test_challenge.py::test_a_certificate_the_server_never_received_is_not_counted_as_refused`) |
 | Text from a target steering an AI assistant | certificate names come back labelled untrusted and capped; verdicts use fixed text (core `test_mcp_support`) |
-| A web page attacking the console | the console accepts only loopback host names and same-origin requests, uses no cookies, and locks out an address after ten wrong attempts (`test_verify.py::test_console_and_stdio_agree_and_enforce_separate_access`) |
 | Stolen or replayed OAuth tokens on the customer-hosted server | issuer, audience, expiry, not-before, scope and subject are checked on every call, and floods of bad tokens are limited per address (core `test_mcp_remote`) |
 
 ## What is not covered
