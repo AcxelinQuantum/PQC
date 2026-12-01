@@ -1,5 +1,5 @@
 [Unit]
-Description=Acxelin QVPN WireGuard gateway: each person's PSK agreed over ML-DSA mutual TLS, rotated, cut on revocation
+Description=Acxelin QVPN remote-access gateway: OpenVPN, CNSA 2.0 first ([openvpn]), or WireGuard, deprecated ([wireguard])
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/acxelin-vpn/gateway.toml

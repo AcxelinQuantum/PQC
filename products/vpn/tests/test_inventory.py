@@ -220,5 +220,5 @@ def test_a_missing_certificate_is_named_not_fatal(deployment):
 def test_a_file_that_is_not_a_vpn_configuration_is_refused_in_words(tmp_path):
     bad = tmp_path / "edge.toml"
     bad.write_text("[[edge]]\nname = 'x'\n")
-    with pytest.raises(ValueError, match="no \\[site\\] or \\[wireguard\\]"):
+    with pytest.raises(ValueError, match="no \\[site\\], \\[openvpn\\] or \\[wireguard\\]"):
         export([bad])

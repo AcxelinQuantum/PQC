@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 
 FROM ${BASE}
 # Apply distribution security updates even when the pinned base predates their publication.
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends iproute2 iptables libgmp10 wireguard-tools \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends iproute2 iptables libgmp10 openvpn wireguard-tools \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=strongswan /opt/strongswan /opt/strongswan
 # charon loads its plugins from strongswan.d (load_modular), so the configuration comes with it

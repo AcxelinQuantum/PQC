@@ -202,6 +202,23 @@ class Inventory:
                       endpoint=g.endpoint, pool=g.pool, full_tunnel="yes" if g.full_tunnel else "no", config=Path(path).as_posix())
 
 
+    def openvpn(self, path):
+        from . import openvpn
+        g = openvpn.load_gateway(path)
+        self.certificates(g.cert)
+        self.certificates(g.ca)
+        self.private_key(g.name, g.key, g.cert)
+        groups = openvpn.CNSA_GROUPS if g.cnsa2_only else openvpn.GROUPS
+        signatures = ["ML-DSA-87"] if g.cnsa2_only else ["ML-DSA-87", "ML-DSA-65", "ML-DSA-44"]
+        refs = [self.algorithm({"MLKEM1024": "ML-KEM-1024"}.get(x, x)) for x in groups.split(":")]
+        refs += [self.algorithm(s) for s in signatures] + [self.algorithm(a) for a in SUITES[openvpn.SUITE]]
+        self.protocol(f"openvpn/{g.name}", "OpenVPN", {"type": "tls", "version": "1.3", "cryptoRefArray": refs,
+                                                       "cipherSuites": [{"name": openvpn.SUITE, "algorithms": refs[-2:]},
+                                                                        {"name": f"data channel {openvpn.DATA}", "algorithms": [self.algorithm("AES-256-GCM")]}]},
+                      endpoint=g.endpoint, pool=g.pool, full_tunnel="yes" if g.full_tunnel else "no", cnsa2_only="yes" if g.cnsa2_only else "no",
+                      data_keys="TLS 1.3 exporter (tls-ekm)", config=Path(path).as_posix())
+
+
 def cbom(configs, name="Acxelin QVPN"):
     """The CBOM, as the text to write, for the site and gateway configurations in `configs`."""
     inv = Inventory()
@@ -209,10 +226,12 @@ def cbom(configs, name="Acxelin QVPN"):
         doc = read_toml(path)
         if "site" in doc:
             inv.site(path)
+        elif "openvpn" in doc:
+            inv.openvpn(path)
         elif "wireguard" in doc:
             inv.gateway(path)
         else:
-            raise ValueError(f"{path}: no [site] or [wireguard] section, so it is not an Acxelin QVPN configuration")
+            raise ValueError(f"{path}: no [site], [openvpn] or [wireguard] section, so it is not an Acxelin QVPN configuration")
     components = [inv.components[k] for k in sorted(inv.components)]
     body = json.dumps(components, sort_keys=True)
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.6",

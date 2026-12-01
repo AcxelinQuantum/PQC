@@ -79,3 +79,16 @@ def test_the_cbom_of_a_strict_site_lists_only_cnsa_algorithms_for_its_tunnels_an
     agreement_tls = protocols["TLS 1.3 (CNSA 2.0)"]
     algos = {named[r] for r in agreement_tls["cryptoRefArray"]} | {named[r] for s in agreement_tls["cipherSuites"] for r in s["algorithms"]}
     assert algos <= CNSA, algos
+
+
+def test_site_key_agreement_puts_cnsa_first_and_still_admits_1x_sites():
+    from acxelin_vpn.policies import POLICY
+    assert POLICY.groups.split(":")[0] == "MLKEM1024" and "X25519MLKEM768" in POLICY.groups
+    assert POLICY.sigalgs.split(":")[0] == "mldsa87" and POLICY.ciphersuites.split(":")[0] == "TLS_AES_256_GCM_SHA384"
+
+
+def test_new_certificates_from_the_vpn_ca_are_ml_dsa_87_by_default():
+    from acxelin_vpn import cli
+    issue = next(a for a in cli.parser()._subparsers._group_actions[0].choices["ca"]._subparsers._group_actions[0].choices["issue"]._actions
+                 if a.dest == "algorithm")
+    assert issue.default == "ML-DSA-87"

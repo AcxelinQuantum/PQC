@@ -315,3 +315,23 @@ def test_an_unexpected_failure_while_deciding_refuses_instead_of_leaving_the_com
             raise OSError("nft vanished")
     gw = openvpn.Gateway(config(tmp_path, pki, users=["bob"], routes=["10.20.0.0/16"], access={"bob": ["10.20.5.0/24"]}), firewall=Broken())
     assert Wire(gw).connect(0, "bob", 1).startswith("client-deny 0 1")
+
+
+@pytest.mark.parametrize("cnsa2_only", [True, False])
+def test_the_cbom_lists_what_an_openvpn_gateway_admits(tmp_path, pki, cnsa2_only):
+    import json
+    from acxelin_vpn import inventory
+    ca, gw = pki
+    conf = tmp_path / "gateway.toml"
+    conf.write_text("\n".join(["[openvpn]", 'name = "vpn.acme"', 'endpoint = "vpn.acme:1194"', 'pool = "10.8.0.0/24"',
+                               f'cert = "{(gw / "chain.pem").as_posix()}"', f'key = "{(gw / "key.pem").as_posix()}"',
+                               f'ca = "{(ca.root / "ca.crt").as_posix()}"', f'state = "{(tmp_path / "s.json").as_posix()}"',
+                               f"cnsa2_only = {'true' if cnsa2_only else 'false'}"]) + "\n", encoding="utf-8")
+    bom = json.loads(inventory.cbom([conf]))
+    tunnel = next(c for c in bom["components"] if c["bom-ref"] == "protocol/openvpn/vpn.acme")
+    refs = set(tunnel["cryptoProperties"]["protocolProperties"]["cryptoRefArray"])
+    cnsa = {"algorithm/ML-KEM-1024", "algorithm/ML-DSA-87", "algorithm/AES-256-GCM", "algorithm/SHA-384"}
+    assert cnsa <= refs
+    assert ("algorithm/X25519MLKEM768" in refs) is not cnsa2_only and ("algorithm/ML-DSA-65" in refs) is not cnsa2_only
+    assert not refs & {"algorithm/X25519", "algorithm/ChaCha20-Poly1305", "algorithm/BLAKE2s", "algorithm/AES-128-GCM"}
+    assert {"name": "acxelin:cnsa2-only", "value": "yes" if cnsa2_only else "no"} in tunnel["properties"]

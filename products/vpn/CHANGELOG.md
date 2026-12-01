@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.0
+
+CNSA 2.0 first, without locking anyone out:
+
+- OpenVPN is the remote-access gateway `setup` makes (`[openvpn]`): TLS 1.3 with ML-KEM-1024, ML-DSA-87 certificates from the
+  VPN's CA, TLS_AES_256_GCM_SHA384 and an AES-256-GCM data channel. The gateway decides every connection itself (allowed people,
+  a stable address each, routes and access rules) over OpenVPN's password-protected management interface, cuts off a revoked
+  certificate within `crl_every` seconds, and reports each connection as CNSA 2.0 or not. Computers enrolled by 1.x
+  (ML-DSA-65) still connect; `cnsa2_only = true` admits ML-KEM-1024 and ML-DSA-87 alone.
+- `invite --transport openvpn --gateway-name NAME` makes an OpenVPN invitation; `join` connects with OpenVPN on Linux and writes a
+  profile for OpenVPN GUI (Windows) or Tunnelblick (macOS) elsewhere; `openvpn-profile` writes one for an enrolled computer.
+- WireGuard remote access is deprecated: it keeps working through 2.x and cannot meet CNSA 2.0 (Curve25519, ChaCha20, BLAKE2s).
+  `gateway` and `doctor` say so. `invite` still defaults to WireGuard in 2.x so existing scripts keep working.
+- Site key agreement puts CNSA 2.0 first: two 2.0 gateways agree ML-KEM-1024, ML-DSA-87 and AES-256; a 1.x gateway still
+  agrees a hybrid ML-KEM group. Sites with a CNSA 2.0 profile on every peer keep admitting CNSA 2.0 alone.
+- `ca issue` makes ML-DSA-87 certificates by default (was ML-DSA-65); existing certificates keep working.
+- Invitations accept the CA's SHA-384 fingerprint (core 2.0) as well as the SHA-256 one in 1.x invitations.
+- The gateway image includes OpenVPN. Requires acxelin-core 2.0.
+- Not yet: the desktop app (tray and VPN window) still connects over WireGuard; on Windows and macOS, OpenVPN runs through
+  OpenVPN GUI or Tunnelblick with the profile `join` writes.
+
 ## 1.4.0
 
 - Fixed: `setup` writes the remote-access gateway on 7444 with its status on 9102, as the manual, the example settings and the

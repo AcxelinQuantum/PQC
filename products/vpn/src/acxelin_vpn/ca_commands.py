@@ -113,7 +113,7 @@ def add(sub, common):
                         "the enrollment service (ca serve); client: a person")
     p.add_argument("common_name", help="the gateway, site or person it certifies")
     p.add_argument("--san", action="append", default=[], help="DNS name or IP (repeatable)")
-    p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-65")
+    p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-87", help="ML-DSA-87 (CNSA 2.0) unless you need smaller keys")
     p.add_argument("--days", type=int, default=397)
     p.add_argument("--out", help="folder for cert.pem, chain.pem and key.pem")
     p.add_argument("--key-passphrase-env", help="encrypt the new key with the passphrase in this environment variable")
