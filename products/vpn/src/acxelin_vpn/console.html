@@ -139,29 +139,44 @@ async function paintSites() {
 
 async function peopleView() {
   const s = state.status.settings || {};
-  const enroll = h("input", {type: "text", id: "enroll", value: s.enroll || "", placeholder: "https://ca.example.com:9443", autocomplete: "off"});
-  const gateway = h("input", {type: "text", id: "gateway", value: s.gateway || "", placeholder: "vpn.example.com:7444", autocomplete: "off"});
-  const sname = h("input", {type: "text", id: "server-name", value: s.server_name || "", placeholder: "vpn.example.com", autocomplete: "off"});
-  const save = async () => { try { await call("people/settings", {enroll: enroll.value, gateway: gateway.value, server_name: sname.value || null}); state.status = await call("status"); say(""); $("#saved").textContent = "Saved."; } catch (e) {} };
-  const ready = s.enroll && s.gateway;
-  const where = () => [...field("enroll", "Enrollment service", enroll, "Where `acxelin-qvpn ca serve` runs."), ...field("gateway", "Gateway key agreement address", gateway, "Where people's computers reach the WireGuard gateway (`acxelin-qvpn gateway`): its host name and key agreement port, 7444 by default. 7443 is the site-to-site port."),
-    ...field("server-name", "Gateway certificate name (if different from its host)", sname),
-    h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn quiet", onclick: save}, "Save"), h("span", {id: "saved", class: "ok-msg", role: "status"}))];
+  const openvpn = s.transport === "openvpn", ready = Boolean(s.enroll && s.gateway);
+  const host = h("input", {type: "text", id: "gateway-name", value: openvpn ? s.gateway_name : "", placeholder: "vpn.acme.example", autocomplete: "off"});
+  const port = h("input", {type: "text", id: "gateway-port", value: openvpn ? s.gateway.split(":").pop() : "1194", inputmode: "numeric"});
+  const enroll = h("input", {type: "text", id: "enroll", value: openvpn ? s.enroll : "", placeholder: "https://vpn.acme.example:9443", autocomplete: "off"});
+  const save = async () => {
+    try { await call("people/settings", {gateway_name: host.value.trim(), port: Number(port.value || 1194), enroll: enroll.value.trim() || null}); state.status = await call("status"); say(""); await peopleView(); } catch (e) {}
+  };
+  const gatewayForm = () => h("div", {},
+    ...field("gateway-name", "Your VPN gateway's name", host, "The name people's computers use to reach it, as you gave it to `acxelin-qvpn setup`."),
+    h("details", {style: "margin-top:8px"}, h("summary", {}, "Different port or enrollment address"),
+      ...field("gateway-port", "OpenVPN port", port), ...field("enroll", "Enrollment address", enroll, "Leave empty for https://NAME:9443.")),
+    h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn", onclick: save}, "Save")));
   const who = h("input", {type: "text", id: "who", autocomplete: "off", placeholder: "alice"});
   const hours = h("input", {type: "text", id: "hours", value: "24", inputmode: "numeric"});
   const invite = async (ev) => {
     ev.preventDefault();
-    try { const f = await acx.download("people/invite", {name: who.value, hours: Number(hours.value)}); say(""); $("#invited").replaceChildren(h("p", {class: "ok-msg"}, "Downloaded " + f + ". Send it to " + who.value + " through a channel you trust; it works once.")); who.value = ""; await paintPeople(); }
+    try { const f = await acx.download("people/invite", {name: who.value, hours: Number(hours.value)}); say(""); $("#invited").replaceChildren(h("p", {class: "ok-msg"}, "Downloaded " + f + ". Send it to " + who.value + " through a channel you trust. It works once, within " + hours.value + " hours.")); who.value = ""; await paintPeople(); }
     catch (e) { say(e.status === 401 ? "This session has ended. Run the console command again to open a new one." : e.message); }
   };
-  $("#panel").replaceChildren(h("h1", {}, "People"), h("div", {class: "split"},
-    h("div", {}, ready ? "" : h("section", {style: "margin-bottom:24px"}, h("h2", {}, "First, say where invitations point"),
-        h("p", {class: "lede"}, "An invitation tells the person's computer where to enroll and which gateway to reach. Set this once."), ...where()),
-      h("form", {onsubmit: invite}, h("h2", {}, "Invite someone"), ...field("who", "Their name", who, "The name on their certificate. If the gateway lists users, add it there too."),
-        ...field("hours", "Valid for (hours)", hours), h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn", type: "submit"}, "Download invitation")), h("div", {id: "invited", "aria-live": "polite"})),
-      ready ? h("details", {style: "margin-top:24px"}, h("summary", {}, "Where invitations point"), ...where()) : "",
-      h("div", {style: "margin-top:24px"}, serviceForm("gateway", "Add a gateway", "The status address of `acxelin-qvpn gateway` with `metrics = \"HOST:PORT\"` in its `[wireguard]`.", paintPeople))),
-    h("div", {id: "people-list"})));
+  const left = [];
+  if (!ready) {
+    left.push(h("section", {}, h("h2", {}, "Where is your VPN gateway?"),
+      h("p", {class: "lede"}, "Invitations tell people's computers where to connect. You set this once."), gatewayForm()));
+  } else {
+    if (!openvpn) left.push(h("section", {style: "margin-bottom:24px;padding:12px 16px;border-left:3px solid var(--exposed);background:var(--pane)"}, h("h2", {}, "Move to OpenVPN"),
+      h("p", {class: "lede"}, "Invitations still point to a WireGuard gateway (" + s.gateway + "). WireGuard keeps working, but it is being retired and can't meet CNSA 2.0. Set up an OpenVPN gateway with `acxelin-qvpn setup`, then give its name here; people you invite after that connect with OpenVPN."), gatewayForm()));
+    left.push(h("form", {onsubmit: invite}, h("h2", {}, "Invite someone"),
+      h("p", {class: "lede"}, "You download a file and send it to them. They open it in the Acxelin QVPN app and connect."),
+      ...field("who", "Their name", who, "Shown here when they connect, and on their certificate."),
+      ...field("hours", "The file works for (hours)", hours),
+      h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn", type: "submit"}, "Download invitation")), h("div", {id: "invited", "aria-live": "polite"})));
+    if (openvpn) left.push(h("p", {class: "legend", style: "margin-top:18px"}, "They connect to " + s.gateway + " with OpenVPN (ML-KEM-1024, ML-DSA-87). ",
+      s.detected ? "Read from the gateway's settings next to this certificate authority." : h("a", {href: "#", onclick: (e) => { e.preventDefault(); $("#change-gateway").hidden = false; }}, "Change")),
+      h("div", {id: "change-gateway", hidden: true}, gatewayForm()));
+  }
+  if (!s.detected) left.push(h("details", {style: "margin-top:24px"}, h("summary", {}, "See who is connected"),
+    serviceForm("gateway", "Add the gateway", "The gateway's status address. On the gateway machine it is http://127.0.0.1:9102, as `acxelin-qvpn setup` writes it.", paintPeople)));
+  $("#panel").replaceChildren(h("h1", {}, "People"), h("div", {class: "split"}, h("div", {}, ...left), h("div", {id: "people-list"})));
   await paintPeople();
 }
 const ACTIONS = {create: "Created the certificate authority", invite: "Invited", revoke: "Revoked", enroll: "Enrolled", renew: "Renewed", "enrollment refused": "Refused an enrollment for",
@@ -177,7 +192,7 @@ async function paintPeople() {
     h("td", {}, p.connected ? pill("ok", "Connected") : p.agreed ? pill("warn", "Keys agreed, no handshake") : pill("mute", "Not connected"),
       p.connected && p.since ? h("div", {class: "legend"}, "since " + when(p.since)) : ""),
     h("td", {class: "num"}, p.agreed ? ["↓ " + bytes(p.bytes_in), h("br"), "↑ " + bytes(p.bytes_out)] : ""),
-    h("td", {class: "num", title: p.handshake_age_s == null ? "" : "last WireGuard handshake " + span(p.handshake_age_s) + " ago"}, p.key_age_s == null ? "" : span(p.key_age_s) + " ago"),
+    h("td", {class: "num", title: p.handshake_age_s == null ? "" : "last handshake " + span(p.handshake_age_s) + " ago"}, p.key_age_s == null ? "" : span(p.key_age_s) + " ago"),
     h("td", {}, p.address || ""),
     h("td", {}, p.certificate === "valid" ? pill("ok", "Valid") : p.certificate === "revoked" ? pill("bad", "Revoked") : pill("mute", "Unknown")),
     h("td", {}, p.certificate === "valid" ? revokeButton(p) : "")));
@@ -189,7 +204,7 @@ async function paintPeople() {
         try { await call("people/cancel", {id: i.id}); state.peopleNote = "Cancelled " + i.name + "'s invitation; that file no longer works."; await paintPeople(); } catch (e) {}
       }}, "Cancel"))))) : "";
   out.replaceChildren(noteLine("peopleNote"), pending, d.gateways.length ? h("p", {class: "legend", style: "margin:0 0 12px"}, d.gateways.map((g) => g.error ? g.name + ": not answering. " : g.name + (g.up_s == null ? "" : ": up " + span(g.up_s)) + ". "))
-      : h("p", {class: "legend", style: "margin:0 0 12px"}, "Who is connected now shows once you add a gateway."),
+      : h("p", {class: "legend", style: "margin:0 0 12px"}, "To see who is connected, open See who is connected on the left."),
     d.people.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "People, scrolls sideways"}, h("table", {}, h("thead", {}, h("tr", {}, ["Person", "Now", "Traffic", "Key renewed", "Address", "Certificate", "Action"].map((c) => h("th", {}, c)))), h("tbody", {}, rows)))
       : h("p", {class: "empty"}, "Nobody yet. Use Invite someone to add the first person."),
     h("h2", {style: "margin-top:26px"}, "Recent activity"),

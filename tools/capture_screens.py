@@ -110,7 +110,7 @@ def qvpn(browser, tmp):
     app = vc.build(home)
     call = lambda path, body=None: app.routes[("POST" if body is not None else "GET", path)](body or {})
     call("/api/ca/create", {"name": "Acme Corp VPN CA"})
-    call("/api/people/settings", {"enroll": "https://vpn.example.com:9443", "gateway": "vpn.example.com:7444"})
+    call("/api/people/settings", {"gateway_name": "vpn.example.com"})
     for person in ("alice", "bob"):
         call("/api/people/invite", {"name": person, "hours": 72})
     server, base = serve(app, home)

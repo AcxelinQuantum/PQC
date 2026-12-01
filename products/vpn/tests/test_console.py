@@ -321,3 +321,36 @@ def test_the_console_listens_on_loopback_and_the_page_carries_no_cookie(home):
         assert all(t in page for t in ("Sites", "People", "Health"))
     finally:
         srv.shutdown()
+
+
+def test_the_gateways_name_is_all_an_administrator_types_and_invitations_use_openvpn(app):
+    """The People tab asks one thing: the name people's computers reach the gateway by. Enrollment, port, certificate name and
+    OpenVPN follow from it, so a console invitation never points at the deprecated WireGuard gateway."""
+    unlocked(app)
+    for bad in ({"gateway_name": "vpn example"}, {"gateway_name": "https://vpn.example"}, {"gateway_name": "vpn.example", "port": 0}):
+        assert app("people/settings", bad)[0] == 400, bad
+    assert app("people/settings", {"gateway_name": "vpn.example"})[0] == 200
+    assert app("status")[1]["settings"] | {} == {"transport": "openvpn", "gateway_name": "vpn.example", "gateway": "vpn.example:1194",
+                                                 "enroll": "https://vpn.example:9443", "server_name": None}
+    inv = join.parse(app("people/invite", {"name": "alice"}, raw=True)[1])
+    assert (inv["transport"], inv["gateway"], inv["gateway_name"], inv["enroll"]) == ("openvpn", "vpn.example:1194", "vpn.example", "https://vpn.example:9443")
+
+
+def test_a_gateway_made_by_setup_needs_nothing_typed(tmp_path):
+    """`acxelin-qvpn setup` writes gateway.toml next to the CA: the console reads it, so invitations and who is connected work at once."""
+    from acxelin_vpn import setup
+    conf = setup.gateway(tmp_path / "vpn", "vpn.acme.example", passphrase=PASS.encode())
+    a = console.VPNConsole(tmp_path / "console", conf.parent / "pki")
+    a.passphrase = PASS.encode()
+    s = a.status({})[1]["settings"]
+    assert (s["transport"], s["gateway_name"], s["gateway"], s["detected"]) == ("openvpn", "vpn.acme.example", "vpn.acme.example:1194", True)
+    inv = join.parse(a.invite({"name": "bob"})[1].data)
+    assert inv["transport"] == "openvpn" and inv["gateway_name"] == "vpn.acme.example"
+    assert [g["name"] for g in a.people({})[1]["gateways"]] == ["vpn.acme.example"]
+
+
+def test_a_1x_wireguard_setup_keeps_inviting_over_wireguard_and_says_so(app):
+    unlocked(app)
+    assert app("people/settings", {"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444"})[0] == 200
+    assert app("status")[1]["settings"]["transport"] == "wireguard"
+    assert "transport" not in join.parse(app("people/invite", {"name": "carol"}, raw=True)[1])

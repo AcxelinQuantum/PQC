@@ -26,6 +26,7 @@ from . import __version__, audit, checks, join
 from .ca_commands import CA_PASS_ENV, REVOCATION, console_home
 
 NAME = re.compile(r"[A-Za-z0-9@._-]{1,128}")
+from .setup import NAME as HOST  # noqa: E402  a gateway host name, as `setup` accepts it
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 KINDS = ("site", "gateway")
 MAX_SERVICES = 50
@@ -110,7 +111,7 @@ class VPNConsole:
         ca = CA(self.ca_dir)
         return 200, {"configured": True, "name": ca.cert.subject.rfc4514_string().removeprefix("CN="), "algorithm": ca.algorithm,
                      "encrypted": encrypted(self.ca_dir / "ca.key"), "unlocked": self.passphrase is not None or not encrypted(self.ca_dir / "ca.key"),
-                     "settings": self._load("settings.json", {}), "version": __version__, "ca_dir": str(self.ca_dir)}
+                     "settings": self._settings(), "version": __version__, "ca_dir": str(self.ca_dir)}
 
     @task
     def create(self, body):
@@ -191,8 +192,6 @@ class VPNConsole:
         except (OSError, ValueError) as e:
             return None, f"cannot read {url}/status ({explain(e) if isinstance(e, OSError) else e}); is it running with metrics on?"
 
-    def _services(self, kind):
-        return [s for s in self._load("services.json", []) if s["kind"] == kind]
 
     @task
     def sites(self, body):
@@ -279,8 +278,48 @@ class VPNConsole:
         self.audit("cancel invitation", {"name": t["common_name"]})
         return 200, {"cancelled": t["common_name"]}
 
+    def _detected(self):
+        """The gateway `acxelin-qvpn setup` made next to this CA (its gateway.toml), so nothing has to be typed."""
+        import tomllib
+        try:
+            o = tomllib.loads((self.ca_dir.parent / "gateway.toml").read_text(encoding="utf-8")).get("openvpn") or {}
+            name, port = o["name"], int(str(o.get("endpoint", "")).rpartition(":")[2] or 1194)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if not (isinstance(name, str) and HOST.match(name)):
+            return None
+        return {"transport": "openvpn", "gateway_name": name, "gateway": f"{name}:{port}", "enroll": f"https://{name}:9443",
+                "server_name": None, "detected": True, "metrics": o.get("metrics")}
+
+    def _settings(self):
+        """Where invitations point. Settings saved by 1.x (enroll and gateway only) are a WireGuard gateway, kept working."""
+        saved = self._load("settings.json", {})
+        if saved:
+            return {"transport": "wireguard"} | saved
+        found = self._detected()
+        return {k: v for k, v in found.items() if k != "metrics"} if found else {}
+
+    def _services(self, kind):
+        services = [s for s in self._load("services.json", []) if s["kind"] == kind]
+        found = self._detected() if kind == "gateway" else None
+        if found and found.get("metrics") and not any(s["name"] == found["gateway_name"] for s in services):
+            services.append({"kind": "gateway", "name": found["gateway_name"], "url": "http://" + str(found["metrics"])})
+        return services
+
     @task
     def settings(self, body):
+        if "gateway_name" in body:  # 2.x: the one name people's computers reach the gateway by; the rest follows from it
+            name, port = body.get("gateway_name"), body.get("port", 1194)
+            if not (isinstance(name, str) and len(name) <= 253 and HOST.match(name)):
+                raise ValueError("Give the gateway's host name, such as vpn.acme.example")
+            if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+                raise ValueError("The gateway's port is a number from 1 to 65535 (OpenVPN uses 1194)")
+            enroll = body.get("enroll") or f"https://{name}:9443"
+            if not isinstance(enroll, str) or not enroll.startswith("https://"):
+                raise ValueError("The enrollment service is the https:// address of `acxelin-qvpn ca serve`")
+            self._save("settings.json", {"transport": "openvpn", "gateway_name": name, "gateway": f"{name}:{port}", "enroll": enroll,
+                                         "server_name": None})
+            return 200, {"saved": True}
         enroll, gateway = _text(body, "enroll", "the enrollment service address"), _text(body, "gateway", "the gateway's address")
         server_name = body.get("server_name") or None
         if not enroll.startswith("https://"):
@@ -298,10 +337,12 @@ class VPNConsole:
         hours = body.get("hours", 24)
         if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 < hours <= 24 * 30:
             raise ValueError("An invitation lasts between a few minutes and 30 days (hours)")
-        ca, s = self._ca(), self._load("settings.json", {})
+        ca, s = self._ca(), self._settings()
         if not s.get("enroll") or not s.get("gateway"):
-            raise ValueError("Set the enrollment service and the gateway's address first")
-        data, expires = join.make(ca, name, s["enroll"], s["gateway"], s.get("server_name"), hours)
+            raise ValueError("Say where invitations point first: the name people's computers reach your VPN gateway by "
+                             "(its enrollment service and port follow from it)")
+        data, expires = join.make(ca, name, s["enroll"], s["gateway"], s.get("server_name"), hours,
+                                  transport=s["transport"], gateway_name=s.get("gateway_name"))
         self.audit("invite", {"name": name, "expires": expires, "token": join.token_id(data)})
         return 200, core.Download(f"{name}.acxinvite", data, "application/json")
 
@@ -321,7 +362,7 @@ class VPNConsole:
             rows += [{"level": c[0], "message": c[1], "action": c.action} for c in checks.ca(self.ca_dir)]
         for s in self._load("services.json", []):
             _, error = self._fetch(s["url"])
-            section = "[site]" if s["kind"] == "site" else "[wireguard]"
+            section = "[site]" if s["kind"] == "site" else "[openvpn]"
             rows.append({"level": "fail" if error else "ok", "message": error or f"{s['kind']} {s['name']} answers at {s['url']}",
                          "action": f'Start it, and check that its {section} has metrics = "HOST:PORT" with this address and that this computer can reach it'
                          if error else ""})

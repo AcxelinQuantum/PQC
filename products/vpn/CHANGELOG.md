@@ -4,6 +4,9 @@
 
 CNSA 2.0 first, without locking anyone out:
 
+- The console's People tab asks one thing, the name people's computers reach the gateway by, and invites them to OpenVPN
+  (it made WireGuard invitations before). A gateway made by `setup` next to the CA is read by itself, with nothing to type.
+  Settings saved by 1.x keep inviting to WireGuard, with a note on how to move.
 - The console opens the one already running instead of failing, and moves to a free port when another program holds
   its own.
 - OpenVPN is the remote-access gateway `setup` makes (`[openvpn]`): TLS 1.3 with ML-KEM-1024, ML-DSA-87 certificates from the
