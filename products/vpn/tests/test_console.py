@@ -354,3 +354,59 @@ def test_a_1x_wireguard_setup_keeps_inviting_over_wireguard_and_says_so(app):
     assert app("people/settings", {"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444"})[0] == 200
     assert app("status")[1]["settings"]["transport"] == "wireguard"
     assert "transport" not in join.parse(app("people/invite", {"name": "carol"}, raw=True)[1])
+
+
+TWO_SITES = {"site": {"name": "hq.acme.example", "address": "203.0.113.10", "subnets": "10.1.0.0/16"},
+             "peer": {"name": "branch1.acme.example", "address": "198.51.100.7", "subnets": "10.2.0.0/16, 10.3.0.0/16"}}
+
+
+def test_connecting_two_sites_gives_each_gateway_a_certificate_and_a_configuration_it_starts_from(app, home, tmp_path):
+    import io
+    import zipfile
+    from cryptography import x509
+    from acxelin_vpn import load_config
+    code, e = app("sites/kit", TWO_SITES)
+    assert code == 400 and "locked" in e["error"]
+    unlocked(app)
+    code, data, headers = app("sites/kit", TWO_SITES, raw=True)
+    assert code == 200 and 'filename="hq.acme.example-branch1.acme.example.zip"' in headers["Content-Disposition"]
+    z = zipfile.ZipFile(io.BytesIO(data))
+    for name in ("hq.acme.example", "branch1.acme.example"):
+        assert {f"{name}/{f}" for f in ("site.toml", "chain.pem", "key.pem", "ca.crt", "crl.pem")} <= set(z.namelist())
+    assert PASS.encode() not in data
+    z.extractall(tmp_path / "kit")
+    sites = {}
+    for name in ("hq.acme.example", "branch1.acme.example"):
+        folder = tmp_path / "kit" / name
+        toml = (folder / "site.toml").read_text(encoding="utf-8").replace("/etc/acxelin-vpn/", folder.as_posix() + "/")
+        (folder / "site.toml").write_text(toml, encoding="utf-8")
+        sites[name] = s = load_config(folder / "site.toml")
+        assert x509.load_pem_x509_certificate((folder / "chain.pem").read_bytes()).subject.rfc4514_string() == "CN=" + name
+        assert s.metrics == "127.0.0.1:9101" and all(p.profile == "cnsa2-rfc9370" for p in s.peers), "CNSA 2.0 first"
+    hq, branch = sites["hq.acme.example"], sites["branch1.acme.example"]
+    assert (hq.address, hq.keyring_listen, hq.peers[0].name, hq.peers[0].initiate) == ("203.0.113.10", "0.0.0.0:7443", "branch1.acme.example", False)
+    assert hq.peers[0].local_subnets == ["10.1.0.0/16"] and hq.peers[0].remote_subnets == ["10.2.0.0/16", "10.3.0.0/16"]
+    assert (branch.peers[0].name, branch.peers[0].initiate, branch.peers[0].keyring) == ("hq.acme.example", True, "203.0.113.10:7443")
+    assert branch.peers[0].remote_subnets == ["10.1.0.0/16"]
+    issued = app("sites")[1]["certificates"]
+    assert sorted((c["name"], c["status"]) for c in issued) == [("branch1.acme.example", "valid"), ("hq.acme.example", "valid")]
+    assert [e["name"] for e in console.audit.recent(home / "ca") if e["action"] == "issue"] == ["branch1.acme.example", "hq.acme.example"]
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"site": {"name": ""}}, "this site's name"),
+    ({"site": {"name": 'hq"\n[site]'}}, "this site's name"),
+    ({"peer": {"name": "hq.acme.example"}}, "different names"),
+    ({"site": {"address": "203.0.113.10:500"}}, "public address"),
+    ({"peer": {"subnets": "10.2.0.0/33"}}, "network"),
+    ({"peer": {"subnets": ""}}, "network"),
+    ({"profile": "none"}, "profile"),
+])
+def test_connecting_two_sites_refuses_what_a_gateway_could_not_start_from_and_issues_nothing(app, home, change, words):
+    unlocked(app)
+    body = {k: dict(v) for k, v in TWO_SITES.items()}
+    for k, v in change.items():
+        body[k] = body[k] | v if isinstance(v, dict) else v
+    code, e = app("sites/kit", body)
+    assert code == 400 and words in e["error"]
+    assert CA(home / "ca").records() == []

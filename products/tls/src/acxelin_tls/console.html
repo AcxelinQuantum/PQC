@@ -71,8 +71,9 @@ const day = (t) => { if (!t) return ""; const d = new Date(t); return isNaN(d) ?
 // A field: its label with what it needs (Required, Optional or its default), then what to enter and why, then the box.
 const field = (id, label, input, hint, mark) => {
   if (mark === "Required") input.setAttribute("aria-required", "true");
-  if (hint) input.setAttribute("aria-describedby", id + "-hint");
-  return [h("label", {for: id}, label, mark ? h("span", {class: "mark" + (mark === "Required" ? " req" : ""), "aria-hidden": "true"}, mark) : ""),
+  const about = [mark ? id + "-mark" : "", hint ? id + "-hint" : ""].filter(Boolean).join(" ");
+  if (about) input.setAttribute("aria-describedby", about);
+  return [mark ? h("div", {class: "labelrow"}, h("label", {for: id}, label), h("span", {class: "mark" + (mark === "Required" ? " req" : ""), id: id + "-mark"}, mark)) : h("label", {for: id}, label),
     hint ? h("p", {class: "hint", id: id + "-hint"}, hint) : "", input];
 };
 function copyable(text, label = "Copy") {

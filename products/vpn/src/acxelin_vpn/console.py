@@ -7,6 +7,8 @@ and never written anywhere; invitations go to the browser and are never written 
 """
 import datetime as dt
 import functools
+import io
+import ipaddress
 import json
 import os
 import re
@@ -14,6 +16,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from acxelin_core import console as core
@@ -217,7 +220,53 @@ class VPNConsole:
                                 "bytes_in": sum(c.get("bytes_in", 0) for c in children), "bytes_out": sum(c.get("bytes_out", 0) for c in children),
                                 "certificate": cert})
             out.append({"name": s["name"], "url": s["url"], "error": error, "tunnels": tunnels})
-        return 200, {"sites": out}
+        issued = [{"name": r.common_name, "status": r.status, "not_after": r.not_after} for r in records if r.kind == "site"]
+        return 200, {"sites": out, "certificates": issued}
+
+    @task
+    def kit(self, body):
+        """Connect two sites: a certificate for each gateway and a folder it starts from (its site.toml, certificate, key, the CA
+        and its CRL), in one zip. The first waits for the second, which starts the key agreement; CNSA 2.0 unless asked otherwise."""
+        ends = [self._end(body.get(k), who) for k, who in (("site", "this site's"), ("peer", "the other site's"))]
+        if ends[0]["name"] == ends[1]["name"]:
+            raise ValueError("Give the two sites different names")
+        profile = body.get("profile", "cnsa2-rfc9370")
+        if profile not in ("cnsa2-rfc9370", "standard"):
+            raise ValueError("Choose the profile cnsa2-rfc9370 (CNSA 2.0) or standard")
+        ca = self._ca()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for me, other in (ends, ends[::-1]):
+                out, r = ca.issue(me["name"], "site", [me["address"]])
+                self.audit("issue", {"name": me["name"], "kind": "site", "serial": r.serial})
+                for f in ("chain.pem", "key.pem"):
+                    z.write(out / f, f"{me['name']}/{f}")
+                z.write(ca.anchor, f"{me['name']}/ca.crt")
+                if (self.ca_dir / "crl.pem").exists():
+                    z.write(self.ca_dir / "crl.pem", f"{me['name']}/crl.pem")
+                z.writestr(f"{me['name']}/site.toml", _site_toml(me, other, profile, waits=me is ends[0]))
+        return 200, core.Download(f"{ends[0]['name']}-{ends[1]['name']}.zip", buf.getvalue(), "application/zip")
+
+    @staticmethod
+    def _end(v, who):
+        v = v if isinstance(v, dict) else {}
+        name, address = v.get("name"), v.get("address")
+        if not (isinstance(name, str) and 0 < len(name) <= 253 and HOST.match(name)):
+            raise ValueError(f"Give {who} name as a host name, such as hq.acme.example: its certificate carries it")
+        if not isinstance(address, str):
+            address = ""
+        try:
+            address = str(ipaddress.ip_address(address))
+        except ValueError:
+            if not (0 < len(address) <= 253 and HOST.match(address)):
+                raise ValueError(f"Give {who} public address: the IP address or host name the other site reaches it at, without a port") from None
+        try:
+            nets = [str(ipaddress.ip_network(n.strip())) for n in str(v.get("subnets") or "").replace("\n", ",").split(",") if n.strip()]
+        except ValueError as e:
+            raise ValueError(f"{who[0].upper() + who[1:]} network is not valid ({e}): write it as 10.1.0.0/16") from None
+        if not nets:
+            raise ValueError(f"Give {who} network: the addresses behind it, such as 10.1.0.0/16")
+        return {"name": name, "address": address, "subnets": nets}
 
     @task
     def revoke_site(self, body):
@@ -370,6 +419,26 @@ class VPNConsole:
         return 200, {"checks": rows, "version": __version__, "ca_dir": str(self.ca_dir)}
 
 
+def _site_toml(me, other, profile, waits):
+    """A gateway's configuration, as in config/site-hq.toml and site-branch.toml, for the folder /etc/acxelin-vpn."""
+    nets = lambda n: "[" + ", ".join(f'"{x}"' for x in n) + "]"  # noqa: E731
+    lines = [f"# {me['name']}: made by the Acxelin QVPN console. Start with: acxelin-qvpn up --config /etc/acxelin-vpn/site.toml",
+             "[site]", f'name = "{me["name"]}"', f'address = "{me["address"]}"',
+             'cert = "/etc/acxelin-vpn/chain.pem"', 'key = "/etc/acxelin-vpn/key.pem"', 'ca = "/etc/acxelin-vpn/ca.crt"',
+             'crl = "/etc/acxelin-vpn/crl.pem"                # replace it after a revocation, or set crl_url to fetch it',
+             'vici = "unix:///var/run/charon.vici"']
+    if waits:
+        lines.append('keyring_listen = "0.0.0.0:7443"   # the other site agrees keys here (TCP 7443)')
+    lines += ['metrics = "127.0.0.1:9101"        # /status for the console; it has no password, so never an internet-facing address',
+              "", "[[peer]]", f'name = "{other["name"]}"', f'address = "{other["address"]}"',
+              f"local_subnets = {nets(me['subnets'])}", f"remote_subnets = {nets(other['subnets'])}"]
+    if not waits:
+        host = f"[{other['address']}]" if ":" in other["address"] else other["address"]
+        lines += ["initiate = true", f'keyring = "{host}:7443"']
+    lines += [f'profile = "{profile}"', "rotate_minutes = 60", ""]
+    return "\n".join(lines)
+
+
 def page():
     return shell.render((Path(__file__).parent / "console.html").read_text(encoding="utf-8"))
 
@@ -378,6 +447,7 @@ def build(home, ca_dir=None):
     c = VPNConsole(home, ca_dir)
     routes = {("GET", "/api/status"): c.status, ("POST", "/api/ca/create"): c.create, ("POST", "/api/ca/unlock"): c.unlock, ("GET", "/api/sites"): c.sites,
               ("POST", "/api/services/add"): c.add_service, ("POST", "/api/services/remove"): c.remove_service, ("POST", "/api/sites/revoke"): c.revoke_site,
+              ("POST", "/api/sites/kit"): c.kit,
               ("GET", "/api/people"): c.people, ("POST", "/api/people/settings"): c.settings, ("POST", "/api/people/invite"): c.invite,
               ("POST", "/api/people/revoke"): c.revoke, ("POST", "/api/people/cancel"): c.cancel, ("GET", "/api/health"): c.health}
     return core.App(page(), routes)
