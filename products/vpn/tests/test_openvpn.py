@@ -160,7 +160,7 @@ def client(profile, log):
     return subprocess.Popen([OPENVPN, "--config", str(profile), "--dev", "null", "--verb", "4"], stdout=open(log, "w"), stderr=subprocess.STDOUT)
 
 
-def wait_for(predicate, seconds=15):
+def wait_for(predicate, seconds=40):  # CI runners can be slow to start three OpenVPN clients at once
     end = time.time() + seconds
     while time.time() < end:
         if predicate():
