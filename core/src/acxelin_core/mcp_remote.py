@@ -161,7 +161,7 @@ class Boundary:
         await self.app(scope, receive, send)
 
 
-def build(settings, name, specs, product, lookup=None):
+def build(settings, name, specs, product, lookup=None, **server_info):
     from mcp.server.auth.middleware.auth_context import AuthContextMiddleware, get_access_token
     from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
     from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
@@ -225,7 +225,7 @@ def build(settings, name, specs, product, lookup=None):
             calls.release()
 
     oauth = {"securitySchemes": [{"type": "oauth2", "scopes": [SCOPE]}]}
-    server = stdio_server(name, {tool: spec | {"meta": oauth} for tool, spec in specs.items()}, invoke)
+    server = stdio_server(name, {tool: spec | {"meta": oauth} for tool, spec in specs.items()}, invoke, **server_info)
     manager = StreamableHTTPSessionManager(app=server, json_response=True, stateless=True)
     auth = AuthSettings(resource_server_url=settings.resource, issuer_url=settings.issuer, validate_token_resource=True)
     resource, issuer = auth.resource_server_url, auth.issuer_url
@@ -245,9 +245,9 @@ def build(settings, name, specs, product, lookup=None):
     ])
 
 
-def serve(settings, name, specs, product):
+def serve(settings, name, specs, product, **server_info):
     from uvicorn import run
 
-    app = build(settings, name, specs, product)
+    app = build(settings, name, specs, product, **server_info)
     run(app, host="127.0.0.1", port=settings.port, ssl_certfile=str(settings.certificate),
         ssl_keyfile=str(settings.key), access_log=False, proxy_headers=False)

@@ -2,6 +2,12 @@
 
 ## 0.2.0
 
+- MCP: `challenge_run` is offered over stdio again (destructive, approval required); `verify_inventory` describes each
+  policy and lists Challenge targets; a failed `group` check names the required and negotiated groups; refusals carry a
+  fixed `reason`.
+- MCP: tools have titles; an unconfigured host or unknown run ID is refused as `unknown_id`, not `malformed`;
+  `verify_inventory` lists `recent_runs` and the Challenge scope's state; the `needs_approval` refusal gives the command;
+  `transition` says it admits classical-only clients; reports name certificate keys and issuer signatures next to their OIDs.
 - Requires acxelin-core 2.0 or newer within 2.x.
 - Approvals and reports bind the scope and inventory by their SHA-384 digest (was SHA-256); approve again after upgrading.
 - Challenge: any case that presents a client certificate and is answered `certificate required` is now INCONCLUSIVE,

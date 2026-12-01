@@ -24,7 +24,7 @@ projects you want available. Configure your MCP client to launch the installed `
 with `mcp` as its first argument. Use the same `--home DIR` as the console if you chose a custom workspace.
 
 To allow an endpoint grade, add an operator supplied launch argument such as
-`--endpoint public=example.com:443`. The client passes the ID `public` to `grade`. By default, no endpoint
+`--endpoint public=example.com:443`. Find IDs in `projects.endpoints` and pass an ID such as `public` to `grade`. By default, no endpoint
 is enabled. Scans use registered local repositories. A tool cannot register a project, choose a path or network
 target, or supply an AWS account. The server puts one line of verdict text and structured evidence in each result.
 Treat fields marked `untrusted` as data. Your MCP client may send tool results to its model provider, so choose
@@ -32,11 +32,32 @@ projects you are authorized to share with that provider.
 
 Your client may ask for approval when `scan` or `grade` saves a new workspace result.
 
+`findings` defaults to ten compact entries. It sorts by severity from critical to ok, then puts production before
+test-only findings of the same severity and breaks ties by ID. `algorithm` matches an exact name case-insensitively.
+`detector` still accepts the same algorithm names. Set `include_tests = false` to omit test-only findings.
+Reuse the same filters and view when passing `next_cursor` as `cursor`. `total` reflects the filters. Headline severity
+counts cover the saved snapshot and exclude test-only findings, which have their own breakdown by severity.
+
+Compact rows include one location and `fix_first`, the first production location. `location_count` and
+`locations_truncated` report how many locations were observed and whether the view omits any. Each location has a
+`test` flag based on the project's `test_paths` and the built-in test directories. Use `finding` for a full explanation,
+remediation and example, or `view = "full"` for explanations across a page. `broken_today` marks classical breakage
+such as ECB mode, while `threat` describes the algorithm. For TLS 1.3 with a configured hybrid group,
+`quantum_vulnerable` is `null` because the grade depends on the negotiated exchange.
+
+`scan`, each project in `projects`, and the first `findings` page report files containing text aimed at AI assistants.
+`instructions_to_ai` contains paths and line numbers only. `instructions_to_ai_coverage` reports whether the check
+completed. Older snapshots get a bounded check of the current repository. Refusals carry a fixed `reason`, and
+schema failures list the accepted argument names in `expected_fields`.
+
 Start with `projects`, then call `scan` with a project ID. The scan saves into the console workspace and returns
-the same headline counts and a snapshot ID. Use that ID with `findings`, `finding`, `compliance`, `changes`,
-and `cbom`. Results use the current snapshot. `changes` compares it with the preceding scan and includes up to
-50 detailed rows per change category. `cbom` returns labelled chunks of serialized CycloneDX JSON in order,
-plus its SHA-256 digest. Older scans may need a refresh. If the saved export exceeds its workspace budget,
+the same headline counts, a snapshot ID, and `previous_snapshot_id`. Use the current ID with `findings`, `finding`,
+`compliance`, `changes`, and `cbom`. `changes` defaults to the preceding scan and includes up to 50 detailed rows
+per change category. On the first scan, `changes` returns an empty comparison with `previous_snapshot_id: null`.
+Compliance rows carry `status` values `missed`, `upcoming`, or `unverified`. A row with no dated deadline is
+`unverified` and excluded from the overdue count. `cbom` returns labelled chunks of serialized CycloneDX JSON
+in order, with the byte and component counts. Its SHA-256 covers the UTF-8 bytes of the concatenated chunk texts.
+Older scans may need a refresh. If the saved export exceeds its workspace budget,
 run the standalone CLI to export the full artifact. Page size defaults to 25 and is limited to 100.
 
 The service runs over local stdio under your account, using the console's workspace but separate from its

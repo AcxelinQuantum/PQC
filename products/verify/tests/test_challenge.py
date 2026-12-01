@@ -349,3 +349,53 @@ def test_an_approval_is_bound_to_the_scope_by_sha384(tmp_path, pki):
     path = scope(tmp_path / "scope.toml", pki, 443)
     record = challenge.approve(tmp_path / "home", path, "lab")
     assert record["scope_digest"] == hashlib.sha384(path.read_bytes()).hexdigest()
+
+
+def test_the_inventory_explains_policies_and_lists_challenge_targets(tmp_path, pki, correct):
+    service, _ = mcp(tmp_path, pki, correct)
+    out = service.gated()("verify_inventory", {})
+    assert set(out["policy_descriptions"]) == {"observe", "transition", "strict", "cnsa2"} and "ML-KEM-1024" in out["policy_descriptions"]["cnsa2"]
+    target, = out["challenge_targets"]
+    assert (target["target_id"], target["addresses"], target["port"], target["policy"]) == ("lab", ["127.0.0.1"], correct.port, "strict")
+
+
+def test_challenge_run_is_offered_over_mcp_and_refusals_say_why(tmp_path, pki, correct):
+    from acxelin_verify.cli import MCP_TOOLS, tool_specs
+    assert "challenge_run" in MCP_TOOLS and tool_specs(MCP_TOOLS)["challenge_run"]["annotations"].destructive_hint is True
+    service, home = mcp(tmp_path, pki, correct)
+    invoke = service.gated()
+    assert invoke("challenge_run", {"target_id": "lab"})["reason"] == "needs_approval"
+    assert invoke("challenge_run", {"target_id": "elsewhere"})["reason"] == "out_of_scope"
+    assert invoke("challenge_run", {"target_id": "lab", "host": "8.8.8.8"})["reason"] == "malformed"
+    assert invoke("verify_endpoint", {"endpoint_id": "nope", "policy_id": "strict"})["reason"] == "unknown_id"
+    assert correct.connections == 0
+
+
+def test_policy_descriptions_follow_the_policies_and_a_broken_scope_is_reported(tmp_path, pki, correct):
+    service, _ = mcp(tmp_path, pki, correct)
+    out = service.gated()("verify_inventory", {})
+    assert "pure ML-KEM" not in out["policy_descriptions"]["strict"] and "X25519MLKEM768" in out["policy_descriptions"]["strict"]
+    assert out["challenge_scope"] == "ok"
+    service.challenge_scope.write_text("[targets.lab]\npolicy = ['strict']\n", encoding="utf-8")
+    broken = service.gated()("verify_inventory", {})
+    assert broken["verdict"] == "OK" and broken["challenge_scope"] == "invalid" and broken["challenge_targets"] == []
+    missing = Service({}, {}, tmp_path / "other").gated()("verify_inventory", {})
+    assert missing["challenge_scope"] == "not configured"
+
+
+def test_what_the_battery_asked_for(tmp_path, pki, correct):
+    """From the prompt battery: unconfigured hosts and unknown runs say unknown_id, past runs can be found, refusals guide."""
+    service, home = mcp(tmp_path, pki, correct)
+    invoke = service.gated()
+    assert invoke("verify_endpoint", {"endpoint_id": "example.org", "policy_id": "transition"})["reason"] == "unknown_id"
+    assert invoke("verify_result", {"run_id": "cloudflare"})["reason"] == "unknown_id"
+    assert invoke("challenge_result", {"run_id": "f" * 32})["reason"] == "unknown_id"
+    extra = invoke("verify_endpoint", {"endpoint_id": "google", "policy_id": "transition", "host": "8.8.8.8"})
+    assert extra["reason"] == "malformed" and extra["expected_fields"] == ["endpoint_id", "policy_id"] and "8.8.8.8" not in str(extra)
+    assert "challenge-approve" in invoke("challenge_run", {"target_id": "lab"})["summary"]
+    report = {"verdict": "FAIL", "run_id": "a" * 32, "inventory_id": "cloudflare", "policy": "cnsa2", "time": "2026-12-01T10:00:00+00:00"}
+    (home / "reports").mkdir(parents=True, exist_ok=True)
+    (home / "reports" / ("a" * 32 + ".json")).write_text(json.dumps(report), encoding="utf-8")
+    recent = invoke("verify_inventory", {})
+    assert recent["recent_runs"] == [{k: report[k] for k in ("run_id", "inventory_id", "policy", "verdict", "time")}]
+    assert "classical-only clients allowed" in recent["policy_descriptions"]["transition"]

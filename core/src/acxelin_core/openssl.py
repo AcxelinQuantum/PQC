@@ -458,9 +458,9 @@ class Connection:
             self._io(lambda: L_.SSL_do_handshake(self.ssl), "handshake")
         except TLSError as e:
             result = L_.SSL_get_verify_result(self.ssl)
+            if self.ctx.server or result:
+                self._finish_rejection()
             if result:
-                if not self.ctx.server:
-                    self._finish_rejection()
                 hint = " (the certificate names another host: connect by that name, or give it as the server name)" if result in (62, 64) else ""
                 raise CertificateRejected(result, f"certificate rejected: {L_.X509_verify_cert_error_string(result).decode()}{hint}") from None
             text = str(e)

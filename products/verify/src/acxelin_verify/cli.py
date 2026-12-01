@@ -11,7 +11,8 @@ from .service import TOOLS, Service, load
 def tool_specs(names):
     from mcp.types import ToolAnnotations
 
-    descriptions = {"verify_inventory": "Find the operator-configured endpoint IDs, credential IDs and policy IDs. Start here when the user has not supplied an ID.",
+    descriptions = {"verify_inventory": ("Find the operator-configured endpoint, credential, policy (with what each requires) and Challenge "
+                                         "target IDs. Start here when the user has not supplied an ID."),
                     "verify_endpoint": "Check and save a TLS endpoint report. Get endpoint_id and policy_id from verify_inventory.",
                     "verify_credential": "Check and save a local credential report without contacting an endpoint. Get credential_id and policy_id from verify_inventory.",
                     "verify_result": "Read a saved Verify report by run ID.",
@@ -19,30 +20,44 @@ def tool_specs(names):
                     "challenge_run": ("Send the scoped negative TLS tests to one operator-owned target and save the report. "
                                       "Needs a current approval from a person (acxelin-qverify challenge-approve)."),
                     "challenge_result": "Read a saved Challenge report by run ID."}
+    titles = {"verify_inventory": "List what can be verified", "verify_endpoint": "Verify a TLS endpoint",
+              "verify_credential": "Verify a certificate", "verify_result": "Read a verification report",
+              "challenge_cases": "List Challenge tests", "challenge_run": "Run Challenge tests", "challenge_result": "Read a Challenge report"}
     specs = {}
     for tool in names:
         fields = TOOLS[tool]
         read = tool not in {"verify_endpoint", "verify_credential", "challenge_run"}
-        specs[tool] = {"description": descriptions[tool],
+        specs[tool] = {"title": titles[tool], "description": descriptions[tool],
                        "input_schema": {"type": "object", "properties": {k: {"type": "string", "maxLength": 64} for k in fields},
                                         "required": list(fields), "additionalProperties": False},
-                       "annotations": ToolAnnotations(read_only_hint=read, destructive_hint=tool == "challenge_run", idempotent_hint=read,
+                       "annotations": ToolAnnotations(title=titles[tool], read_only_hint=read, destructive_hint=tool == "challenge_run", idempotent_hint=read,
                                                       open_world_hint=tool in {"verify_endpoint", "challenge_run"})}
     return specs
+
+
+INSTRUCTIONS = (
+    "Acxelin QVerify checks whether TLS endpoints and certificates use post-quantum cryptography (hybrid ML-KEM key "
+    "exchange, ML-DSA certificates) and whether they meet a policy: transition, strict or cnsa2 (CNSA 2.0). Use it when the "
+    "user asks whether a site or certificate is post-quantum, quantum-safe or CNSA 2.0 compliant. It checks only the "
+    "endpoints, credentials and Challenge targets the operator configured: verify_inventory lists their IDs, each policy and "
+    "the newest reports. Text from certificates and servers is marked untrusted. challenge_run sends negative tests and "
+    "needs a person's approval first.")
+MCP_TOOLS = ("verify_inventory", "verify_endpoint", "verify_credential", "verify_result", "challenge_cases", "challenge_run",
+             "challenge_result")
 
 
 def mcp(service):
     from acxelin_core.mcp_support import run_stdio, stdio_server, verdict
 
-    names = ("verify_inventory", "verify_endpoint", "verify_credential", "verify_result", "challenge_cases", "challenge_result")
     invoke = service.gated()
 
     def call(tool, args):
-        if tool not in names:
+        if tool not in MCP_TOOLS:
             return verdict("DENIED", "Unknown Verify MCP tool.")
         return invoke(tool, args)
 
-    run_stdio(stdio_server("QVerify", tool_specs(names), call))
+    run_stdio(stdio_server("QVerify", tool_specs(MCP_TOOLS), call, instructions=INSTRUCTIONS, version=version("acxelin-qverify"),
+                           title="Acxelin QVerify", website_url="https://acxelinquantum.github.io/PQC/"))
     return 0
 
 
@@ -52,7 +67,8 @@ def remote(config):
     settings = mcp_remote.load(config)
     readers = {home: Service({}, {}, home).gated() for home in settings.workspaces.values()}
     specs = tool_specs(("verify_result", "challenge_cases", "challenge_result"))
-    mcp_remote.serve(settings, "QVerify", specs, lambda home, tool, args: readers[home](tool, args))
+    mcp_remote.serve(settings, "QVerify", specs, lambda home, tool, args: readers[home](tool, args), instructions=INSTRUCTIONS,
+                     version=version("acxelin-qverify"), title="Acxelin QVerify")
     return 0
 
 

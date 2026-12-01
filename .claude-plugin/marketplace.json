@@ -1,0 +1,15 @@
+{
+  "name": "acxelin-quantum",
+  "description": "Acxelin Quantum's post-quantum tools for Claude: QReadiness and QVerify, running locally.",
+  "owner": {
+    "name": "Acxelin Quantum",
+    "email": "info@acxelinquantum.com"
+  },
+  "plugins": [
+    {
+      "name": "acxelin-quantum",
+      "source": "./connectors/claude",
+      "description": "QReadiness and QVerify for Claude: find quantum-vulnerable cryptography and check TLS endpoints against CNSA 2.0, locally."
+    }
+  ]
+}

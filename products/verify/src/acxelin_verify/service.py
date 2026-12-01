@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from acxelin_core.files import locked, write
-from acxelin_core.mcp_support import Gate, verdict
+from acxelin_core.mcp_support import Gate, Refused, verdict
 from acxelin_core.pki import general_names
 
 from . import challenge, verification as verify
@@ -108,10 +108,24 @@ class Service:
     def inventory(self):
         try:
             scoped = sorted(challenge.targets(self.challenge_scope)[0])
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             scoped = []
         return {"endpoints": sorted(self.endpoints), "credentials": sorted(self.credentials), "policies": list(verify.POLICIES),
                 "challenge_targets": scoped}
+
+    def recent_runs(self, limit=10):
+        """The newest saved reports, so an assistant can answer "what did the last check find?" without a run ID."""
+        runs = []
+        folder = self.home / "reports"
+        paths = [p for p in folder.glob("*.json") if RUN_ID.fullmatch(p.stem) and p.is_file() and not p.is_symlink()] if folder.is_dir() else []
+        for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)[:limit]:
+            try:
+                report = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(report, dict) and report.get("run_id") == path.stem:
+                runs.append({k: report.get(k) for k in ("run_id", "inventory_id", "policy", "verdict", "time")})
+        return runs
 
     def call(self, tool, args, human=False):
         expected = None
@@ -120,13 +134,22 @@ class Service:
             expected = args.pop("scope_digest")
             if not isinstance(expected, str) or not DIGEST.fullmatch(expected):
                 raise ValueError("Use the scope digest the Challenge cases returned.")
-        if tool not in TOOLS or set(args) != set(TOOLS[tool]) or not all(identifier(v) for v in args.values()):
-            raise ValueError("Use configured IDs and the declared tool fields.")
+        if tool not in TOOLS or not isinstance(args, dict) or set(args) != set(TOOLS[tool]):
+            raise Refused("malformed", expected=TOOLS.get(tool, ()))
+        if not all(identifier(v) for v in args.values()):
+            raise Refused("unknown_id")
         if tool == "verify_inventory":
-            inventory = self.inventory()
-            return verdict("OK", "Configured Verify endpoints, credentials and policies.", **{
-                key: inventory[key] for key in ("endpoints", "credentials", "policies")
-            })
+            scoped, state = {}, "not configured"
+            if self.challenge_scope.exists():
+                try:
+                    scoped, state = challenge.targets(self.challenge_scope)[0], "ok"
+                except (OSError, ValueError, TypeError):
+                    state = "invalid"
+            return verdict("OK", "Configured Verify endpoints, credentials, policies and Challenge targets.", challenge_scope=state,
+                           endpoints=sorted(self.endpoints), credentials=sorted(self.credentials), policies=list(verify.POLICIES),
+                           policy_descriptions=dict(verify.DESCRIPTIONS), recent_runs=self.recent_runs(),
+                           challenge_targets=[{"target_id": k, "addresses": list(t.addresses), "port": t.port, "policy": t.policy,
+                                               "cases": list(t.cases)} for k, t in sorted(scoped.items())])
         if tool == "challenge_cases":
             return challenge.cases(self.challenge_scope, args["target_id"])
         if tool == "challenge_run":
@@ -135,16 +158,16 @@ class Service:
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
             if not RUN_ID.fullmatch(args["run_id"]):
-                raise ValueError("Unknown run ID.")
+                raise Refused("unknown_id")
             path = self.home / "reports" / (args["run_id"] + ".json")
             if not path.is_file() or path.is_symlink():
-                raise ValueError("Unknown run ID.")
+                raise Refused("unknown_id")
             return json.loads(path.read_text(encoding="utf-8"))
         key, policy = args[TOOLS[tool][0]], args["policy_id"]
         table, run = ((self.endpoints, verify.endpoint_report) if tool == "verify_endpoint" else
                       (self.credentials, verify.credential_report))
         if key not in table or policy not in verify.POLICIES:
-            raise ValueError("Unknown inventory or policy ID.")
+            raise Refused("unknown_id")
         self.home.mkdir(parents=True, exist_ok=True)
         with locked(self.home, ".verify-operation.lock"):
             report = run(table[key], policy)

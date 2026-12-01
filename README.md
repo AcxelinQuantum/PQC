@@ -14,6 +14,17 @@ steps, the console and the manual. The website is https://acxelinquantum.github.
 `/PQC/qguard/` and `/PQC/qvpn/`). The products were Acxelin Readiness, TLS and VPN: the folders and Python modules keep
 those names, and the old commands (`acxelin-readiness`, `acxelin-tls`, `acxelin-vpn`) work through 1.x.
 
+## In Claude and Codex
+
+QReadiness and QVerify run as local MCP servers. In Claude Code:
+
+```
+/plugin install acxelin-quantum --marketplace AcxelinQuantum/PQC
+```
+
+For Codex, see [`connectors/codex`](connectors/codex/README.md). What each tool does, and the privacy policy, are in
+[`connectors/claude`](connectors/claude/README.md).
+
 ## Repository layout
 
 ```
@@ -22,6 +33,7 @@ core/                 acxelin-core: shared mechanisms only (config, safe files, 
 products/readiness/   Acxelin QReadiness + CBOM: src, tests, docs, examples, deploy (Docker), action.yml, installers
 products/tls/         Acxelin QGuard and QCertificate (its CA): src, tests, docs, config, deploy (Docker, systemd), installers
 products/vpn/         Acxelin QVPN: src, tests, docs, config, deploy (gateway image, systemd), packaging (desktop installers), installers
+connectors/           the Claude plugin and Codex setup for the QReadiness and QVerify MCP servers, and the listing checklist
 documents/            the release-verification guide and the product film script
 website/              the shared home page and one section per product, built by tools/build_site.py
 tools/                repository tooling: the site build, release gate, wheelhouse, browser test kit

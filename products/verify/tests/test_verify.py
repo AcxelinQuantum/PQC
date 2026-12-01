@@ -31,8 +31,9 @@ def test_stdio_exposes_inventory_and_blocks_unlisted_calls(tmp_path, monkeypatch
 
     service = Service({"operator-endpoint": object()}, {"operator-credential": object()}, tmp_path)
 
-    def capture(name, specs, invoke):
-        assert "challenge_run" not in specs
+    def capture(name, specs, invoke, **server):
+        assert specs["challenge_run"]["annotations"].destructive_hint is True
+        assert server["instructions"] == cli.INSTRUCTIONS and server["title"] == "Acxelin QVerify"
         inventory = invoke("verify_inventory", {})
         assert inventory["endpoints"] == ["operator-endpoint"]
         assert inventory["credentials"] == ["operator-credential"]
@@ -401,3 +402,55 @@ def test_saved_reports_open_without_an_inventory_but_not_with_a_broken_one(tmp_p
     assert cli.main(["--home", str(tmp_path), "endpoint", "public"]) == 1
     (tmp_path / "verify.toml").write_text("not [toml", encoding="utf-8")
     assert cli.main(["--home", str(tmp_path), "result", "a" * 32]) == 1
+
+
+@pytest.mark.skipif(openssl.available() is not None, reason="requires OpenSSL 3.5+")
+def test_a_failed_group_check_names_what_the_policy_wanted_and_what_was_negotiated(credentials):
+    ca, cert, key = credentials
+    ctx = tls.server_context(tls.Policy("classical", "X25519", None, "TLS_AES_128_GCM_SHA256"), cert, key)
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as pool:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            for _ in range(3):
+                try:
+                    raw, _ = listener.accept()
+                    with ctx.wrap(raw, timeout=4):
+                        pass
+                except (OSError, openssl.TLSError):
+                    pass
+        pool.submit(serve)
+        target = verify.Endpoint("127.0.0.1", listener.getsockname()[1], "localhost", ca, addresses=("127.0.0.1",))
+        group = next(c for c in verify.endpoint_report(target, "transition")["checks"] if c["check"] == "group")
+        listener.close()
+    ctx.close()
+    assert group["verdict"] == "FAIL" and group["negotiated"].lower() == "x25519" and "X25519MLKEM768" in group["required"]
+    assert "did not complete a handshake" in group["reason"]
+
+
+def test_every_tool_is_ready_for_a_connector_directory():
+    """Claude's and OpenAI's directories need a title and explicit read-only, destructive and open-world flags on every tool."""
+    pytest.importorskip("mcp")
+    from acxelin_verify import cli
+    specs = cli.tool_specs(cli.MCP_TOOLS)
+    for name, spec in specs.items():
+        notes = spec["annotations"]
+        assert len(name) <= 64 and spec["title"] and notes.title == spec["title"], name
+        assert all(isinstance(getattr(notes, k), bool) for k in ("read_only_hint", "destructive_hint", "open_world_hint", "idempotent_hint")), name
+        assert 20 <= len(spec["description"]) <= 400, name
+
+
+def test_reports_name_classical_algorithms_not_just_their_oids(credentials):
+    ca, cert, key = credentials
+    checks = {c["check"]: c for c in verify.credential_report(verify.Credential(cert, ca, "server", "localhost", key), "cnsa2")["checks"]}
+    assert checks["certificate_profile"]["key_name"] == "ECDSA (EC public key)"
+    assert checks["issuer_signatures"]["verdict"] == "FAIL" and checks["issuer_signatures"]["signatures"] == ["ecdsa-with-SHA256"]
+
+
+def test_the_mcp_server_says_what_it_checks():
+    pytest.importorskip("mcp")
+    from acxelin_verify import cli
+    text = cli.INSTRUCTIONS
+    assert "post-quantum" in text and "verify_inventory" in text and len(text) < 800

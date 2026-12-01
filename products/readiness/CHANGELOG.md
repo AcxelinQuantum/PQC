@@ -2,6 +2,17 @@
 
 ## 2.0.0 (unreleased)
 
+- MCP: findings carry `threat`, `quantum_vulnerable`, `why`, `fix` and `fix_first`; `finding` adds the example, effort and
+  uncertainty; `findings` adds `test_only_by_severity`; `scan` reports `instructions_to_ai` (path and line only); refusals
+  carry a fixed `reason`.
+- MCP: findings rank critical first and add exact `algorithm` and `include_tests` filters, location counts and test flags,
+  `broken_today`, and an explicit production-count scope. Hybrid TLS 1.3 reports that quantum vulnerability depends on
+  the negotiated exchange. `projects` and the first findings page surface the scan's AI-instruction warnings.
+- MCP: `scan` reports `previous_snapshot_id`, `changes` defaults to it and returns an empty comparison for a first scan,
+  and schema refusals name the accepted fields. `projects.endpoints` lists configured IDs for `grade`.
+- MCP: CBOM pages carry 4 KiB chunks with byte and component counts. Compliance reports distinguish missed, upcoming,
+  and unverified entries, with undated rows excluded from overdue totals. When upgrading a client, start a fresh CBOM
+  or findings page and use compliance `status` for deadline reporting.
 - Requires acxelin-core 2.0 (CNSA 2.0 first; SHA-384 pins and evidence).
 
 - Changed: advice is CNSA 2.0 first: ML-KEM-1024, ML-DSA-87, AES-256-GCM and SHA-384/512 in recommendations, fixes, examples

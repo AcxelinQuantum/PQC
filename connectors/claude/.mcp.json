@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "qreadiness": {
+      "command": "acxelin-qreadiness",
+      "args": ["mcp"]
+    },
+    "qverify": {
+      "command": "acxelin-qverify",
+      "args": ["mcp"]
+    }
+  }
+}

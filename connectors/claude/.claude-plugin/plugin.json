@@ -1,0 +1,14 @@
+{
+  "name": "acxelin-quantum",
+  "version": "2.0.0",
+  "description": "Post-quantum readiness for your code and TLS endpoints: QReadiness finds quantum-vulnerable cryptography in registered projects; QVerify checks configured endpoints against CNSA 2.0 and post-quantum policies. Runs locally.",
+  "author": {
+    "name": "Acxelin Quantum",
+    "email": "info@acxelinquantum.com",
+    "url": "https://acxelinquantum.com/"
+  },
+  "homepage": "https://acxelinquantum.github.io/PQC/",
+  "repository": "https://github.com/AcxelinQuantum/PQC",
+  "license": "LicenseRef-Proprietary",
+  "keywords": ["post-quantum", "cryptography", "cnsa-2.0", "ml-kem", "ml-dsa", "tls", "cbom", "security"]
+}

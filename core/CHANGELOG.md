@@ -4,6 +4,12 @@
 
 CNSA 2.0 first, with 1.x kept working:
 
+- TLS servers drain unread handshake records (at most 0.25 s and 64 KiB) before closing a failed handshake, as clients
+  already did, so the refusal alert is not lost to a TCP reset on Windows.
+- MCP: `Refused(reason)` gives a DENIED result a fixed `reason` (`unknown_id`, `out_of_scope`, `malformed`,
+  `needs_approval`); other invalid input is `invalid`. Neither repeats the request.
+- MCP: `Pager(key_file)` keeps its key in an owner-only file, so page cursors survive a server restart; a stale cursor is
+  refused as `stale_cursor`. `Refused("malformed", expected=...)` lists the tool's declared fields.
 - `CA.issue`, EST enrolment and re-enrolment make ML-DSA-87 keys unless another algorithm is asked for (was ML-DSA-65).
 - EST puts CNSA 2.0 first: two 2.0 peers agree ML-KEM-1024, ML-DSA-87 and TLS_AES_256_GCM_SHA384. A 1.x client still
   enrols on a hybrid ML-KEM group. `est.serve(..., cnsa2_only=True)` admits CNSA 2.0 alone.

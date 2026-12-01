@@ -146,14 +146,19 @@ args = ["mcp"]
 
 | Tool | Inputs | Annotation |
 | --- | --- | --- |
-| `verify_inventory` | none | read-only, lists configured IDs and policies |
+| `verify_inventory` | none | read-only, lists configured IDs, what each policy requires and the Challenge targets |
 | `verify_endpoint` | `endpoint_id`, `policy_id` | not read-only, open world |
 | `verify_credential` | `credential_id`, `policy_id` | not read-only, local |
 | `verify_result` | `run_id` | read-only |
 | `challenge_cases` | `target_id` | read-only |
+| `challenge_run` | `target_id` | **destructive**, open world, needs a current `challenge-approve` approval |
 | `challenge_result` | `run_id` | read-only |
 
-Start with `verify_inventory` to discover IDs. Use the console or CLI for operator-run Challenge checks.
+Start with `verify_inventory` to discover IDs and the ten newest reports (`recent_runs`); its `challenge_scope` is `ok`,
+`not configured` or `invalid`. `challenge_run` does nothing until a person runs `challenge-approve` for
+that target; the approval names the target, expires, counts runs and lapses if the scope changes. A refusal says which
+kind it is in `reason`: `unknown_id`, `out_of_scope`, `malformed`, `needs_approval` or `invalid`, in fixed words that never
+repeat the request. A failed `group` check names the groups the policy required and the one negotiated.
 Tool calls accept only configured IDs; any other field is refused before a connection. The audit log
 (`verify-audit.jsonl`) records operation names and verdicts, never arguments. All tools share a budget of 12 calls a
 minute per home.

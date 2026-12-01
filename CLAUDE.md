@@ -20,6 +20,8 @@ overclaiming.
   2.x), the desktop app and its installers, the VPN's CA subset, console and CBOM export, the gateway image and systemd units.
 - `products/verify/` (acxelin-qverify): QVerify: TLS endpoint and credential checks against post-quantum policies,
   Challenge (approved negative tests against scoped hosts), console, local and customer-hosted MCP.
+- `connectors/`: the Claude plugin (`.claude-plugin/marketplace.json` at the root points to it) and Codex setup for the
+  QReadiness and QVerify MCP servers, author Acxelin Quantum, and the directory listing checklist (`listing.md`).
 - `documents/`: the customer guide to verifying a release (shipped as VERIFY.md), the product film script and its voice-over lines,
   and the knowledge-transfer guide to all three products (`knowledge-transfer.md`).
 - `video/`: the three product films, one command each (`python video/build.py <film>`): real console recordings, the stage

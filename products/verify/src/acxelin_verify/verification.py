@@ -43,6 +43,23 @@ POLICIES = {
     "cnsa2": Policy(("MLKEM1024",), ("ML-DSA-87",), ("mldsa87",), True, "TLS_AES_256_GCM_SHA384", PQC_SIGNATURES[-1:]),
 }
 POLICY_REVISION = 1
+NAMES = {"MLKEM1024": "MLKEM1024 (ML-KEM-1024)"}
+
+
+def describe(policy):
+    """One line an assistant can choose a policy by, made from the policy's own fields."""
+    if not policy.groups:
+        return "Reports what the endpoint negotiates; requires nothing."
+    parts = ["key exchange " + " or ".join(NAMES.get(g, g) for g in policy.groups)]
+    if policy.keys:
+        parts.append("certificate key " + " or ".join(policy.keys))
+    if policy.cipher:
+        parts.append("cipher " + policy.cipher)
+    parts.append("refuses a classical-only client" if policy.forbid_classical else
+                 "classical certificates and classical-only clients allowed")
+    return "Requires " + "; ".join(parts) + "."
+
+DESCRIPTIONS = {name: describe(policy) for name, policy in POLICIES.items()}
 
 
 @dataclass(frozen=True)
@@ -94,6 +111,10 @@ def certificates(chain):
              "expires": c.not_valid_after_utc.isoformat()} for c in chain[:12]]
 
 
+KEY_NAMES = {"1.2.840.10045.2.1": "ECDSA (EC public key)", "1.2.840.113549.1.1.1": "RSA", "1.2.840.113549.1.1.10": "RSA-PSS",
+             "1.3.101.112": "Ed25519", "1.3.101.113": "Ed448"}
+
+
 def cert_profile(chain, policy):
     if not chain:
         return check("certificate_profile", "INCONCLUSIVE", "No verified certificate profile was available.")
@@ -102,7 +123,8 @@ def cert_profile(chain, policy):
     if key not in known:
         return check("certificate_profile", "UNSUPPORTED", "The leaf certificate algorithm or composite profile is unsupported.", key=key)
     ok = not policy.keys or key in policy.keys
-    return check("certificate_profile", "PASS" if ok else "FAIL", "Compared the leaf public key to the policy.", key=key)
+    return check("certificate_profile", "PASS" if ok else "FAIL", "Compared the leaf public key to the policy.", key=key,
+                 key_name=KEY_NAMES.get(key, key))
 
 
 def issuer_profile(chain, policy):
@@ -112,7 +134,9 @@ def issuer_profile(chain, policy):
     if not signatures:
         return check("issuer_signatures", "INCONCLUSIVE", "No issuer signature below the trust anchor was available.")
     ok = all(signature in policy.issuer_signatures for signature in signatures)
-    return check("issuer_signatures", "PASS" if ok else "FAIL", "Compared verified issuer signatures below the trust anchor to the policy.")
+    names = [getattr(cert.signature_algorithm_oid, "_name", None) or cert.signature_algorithm_oid.dotted_string for cert in chain[:-1]]
+    return check("issuer_signatures", "PASS" if ok else "FAIL", "Compared verified issuer signatures below the trust anchor to the policy.",
+                 signatures=names)
 
 
 def resolve(target):
@@ -254,7 +278,9 @@ def endpoint_report(target, policy_id):
             if good:
                 checks.append(check("group", "PASS", "The required group offer succeeded.", group=selected["group"]))
             elif baseline["group"] and baseline["group"].lower() not in {g.lower() for g in policy.groups}:
-                checks.append(check("group", "FAIL", "The baseline negotiated outside the policy; the required offer did not verify."))
+                checks.append(check("group", "FAIL", "The server negotiated a group outside the policy and did not complete a handshake "
+                                    "when offered only the groups the policy requires.",
+                                    required=list(policy.groups), negotiated=baseline["group"]))
             else:
                 checks.append(check("group", "INCONCLUSIVE", "The restricted policy offer did not verify."))
         else:

@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from acxelin_core import tls
 from acxelin_core.files import append, locked, write
-from acxelin_core.mcp_support import verdict
+from acxelin_core.mcp_support import Refused, verdict
 from acxelin_core.pki import algorithm_of, general_names, generate, key_pem
 
 from . import verification as verify
@@ -150,7 +150,7 @@ def targets(path):
 def cases(path, target_id):
     found, digest = targets(path)
     if target_id not in found:
-        raise ValueError("Unknown Challenge target.")
+        raise Refused("out_of_scope")
     t = found[target_id]
     return verdict("OK", "Scoped Challenge cases returned.", target_id=target_id, scope_digest=digest, policy=t.policy,
                    port=t.port, addresses=list(t.addresses),
@@ -177,7 +177,7 @@ def consume(home, target_id, digest):
     if (not isinstance(record, dict) or record.get("target") != target_id or record.get("scope_digest") != digest
             or not isinstance(record.get("expires"), (int, float)) or record["expires"] <= time.time()
             or type(record.get("runs")) is not int or record["runs"] < 1):
-        raise ValueError("No current human approval covers this target and scope.")
+        raise Refused("needs_approval")
     if record["runs"] == 1:
         path.unlink()
     else:
@@ -223,7 +223,7 @@ def run(home, scope, target_id, approved=True, expected=None):
     with locked(home, ".challenge.lock"):
         found, digest = targets(scope)
         if target_id not in found:
-            raise ValueError("Unknown Challenge target.")
+            raise Refused("out_of_scope")
         if expected is not None and expected != digest:
             raise ValueError("The Challenge scope changed after it was confirmed.")
         marker = home / "challenge-last" / target_id
@@ -278,5 +278,5 @@ def run(home, scope, target_id, approved=True, expected=None):
 def read_result(home, run_id):
     path = Path(home) / "challenge-reports" / f"{run_id}.json"
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id) or not path.is_file() or path.is_symlink():
-        raise ValueError("Unknown Challenge report.")
+        raise Refused("unknown_id")
     return json.loads(path.read_text(encoding="utf-8"))
