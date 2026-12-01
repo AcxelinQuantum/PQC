@@ -2,6 +2,10 @@
 
 ## 2.0.0 (unreleased)
 
+- The console's first run says what to enter and what happens next: each repository in the chosen folder is one click
+  from its scan, a scan shows which of its three steps it is on, and results open with **Start here**, the first actions,
+  before the detail. Priorities, places and owners are explained where they appear; evidence, filters, owners, exports and
+  every section stay as they were. The at-a-glance numbers are no longer boxes inside a box.
 - The console opens the one already running instead of failing, and moves to a free port when another program holds
   its own.
 - `acxelin-qreadiness update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. The console shows "Update available" with an Update button, after looking at most once a day (one GET to api.github.com, cached in its home folder); `ACXELIN_NO_UPDATE_CHECK=1` turns that off.

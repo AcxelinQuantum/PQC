@@ -12,7 +12,7 @@ from . import audit
 
 CA_PASS_ENV = "ACXELIN_VPN_CA_PASSPHRASE"
 # One statement of how long a revocation takes, for the CLI and the console (the README and manual say the same).
-REVOCATION = ("A gateway that reads this crl.pem cuts the site's tunnel or the person's WireGuard peer within 15 seconds; one that "
+REVOCATION = ("A gateway that reads this crl.pem cuts the site's tunnel or the person's connection within 15 seconds; one that "
               "fetches it with crl_url needs up to crl_every (60 s by default) more, and others need a copy. A revoked person's app "
               "shows it at its next key renewal, within 2 minutes.")
 

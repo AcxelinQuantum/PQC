@@ -389,3 +389,22 @@ def test_the_owner_only_launch_page_opens_the_console_signed_in(page, console):
     page.wait_for_url(f"{url}/**", timeout=10000)
     page.wait_for_function("Object.keys(sessionStorage).length > 0", timeout=10000)
     assert "#" not in page.url or not page.url.split("#", 1)[1], "the redeemed ticket is cleared from the address bar"
+
+
+def test_a_first_time_customer_is_told_each_step_what_to_enter_and_what_comes_next(page, console, web_app):
+    open_console(page, console)
+    steps = page.get_by_role("list", name="Getting started")
+    assert steps.locator("[aria-current=step]").inner_text() == "Create your certificate authority"
+    assert page.get_by_label("Name", exact=True).get_attribute("aria-required") == "true"
+    page.get_by_role("button", name="Create certificate authority").click()
+    page.get_by_role("alert").filter(has_text="name").first.wait_for()
+    create_ca(page)
+    assert steps.locator("[aria-current=step]").inner_text() == "Protect your first service"
+    for label in ("Address people use", "Where it runs now"):
+        assert page.get_by_label(label).get_attribute("aria-required") == "true", label
+    assert page.get_by_role("heading", name="QGuard on this computer").count() == 0, "nothing to start before a service exists"
+    port = free_port()
+    protect(page, "Internal app or API", "intranet.example.com", port, web_app)
+    assert steps.locator("[aria-current=step]").inner_text() == "Start QGuard and check it"
+    start = page.get_by_role("button", name="Start QGuard on this computer")
+    assert start.bounding_box()["y"] < page.get_by_role("heading", name=f"intranet.example.com:{port}").bounding_box()["y"], "the next step comes first"

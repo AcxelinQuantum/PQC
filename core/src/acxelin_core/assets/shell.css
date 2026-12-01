@@ -113,3 +113,14 @@ dl.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;
 details.track summary{color:var(--muted);font-size:13px;font-weight:400}details.track summary:hover{color:var(--ink)}
 .track form{display:grid;gap:8px;margin-top:8px;max-width:300px}.track label{margin:0;font-weight:500;font-size:13px}
 .changed{margin:22px 0 0}.changed li{margin:4px 0}
+
+/* Fields say what they need: a mark beside the label (Required, Optional or the default) and, before the box, what to enter. */
+.labelrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:18px 0 6px}.labelrow label{margin:0}
+.mark{font-weight:400;font-size:12px;color:var(--muted)}.mark.req{color:var(--ink);font-weight:500}
+.hint{color:var(--muted);font-size:13px;margin:0 0 6px;max-width:62ch}.hint code{font-size:12px}
+/* Steps a first-time customer walks: a rail under the tabs, ink up to the step to do now. Not cards: one line of progress. */
+ol.steps{list-style:none;counter-reset:step;margin:0 0 26px;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0 14px;max-width:760px}
+ol.steps li{counter-increment:step;padding-top:9px;border-top:2px solid var(--rule);color:var(--muted);font-size:13px;line-height:1.35}
+ol.steps li::before{content:counter(step) "  ";font:500 12px/1 var(--mono);color:var(--muted);white-space:pre}
+ol.steps li.done{border-top-color:var(--ok);color:var(--body)}ol.steps li.done::before{color:var(--ok)}
+ol.steps li.now{border-top-color:var(--ink);color:var(--ink);font-weight:500}ol.steps li.now::before{color:var(--ink)}

@@ -10,6 +10,14 @@
 
 CNSA 2.0 first, without locking anyone out:
 
+- The console's Sites tab walks a first-time administrator through connecting two sites: **Connect two offices** issues
+  both gateways' site certificates from the console's CA and downloads one zip with a folder for each gateway (its
+  `site.toml` with the CNSA 2.0 profile `cnsa2-rfc9370`, certificate chain, key, CA and CRL); then how to start each
+  gateway, and adding it by its status address. Steps show what is done and what is next; a gateway that does not answer, or
+  a tunnel that is not up, says what to check. Every field says what it needs. The zip holds both private keys: copy each
+  folder only to its gateway.
+- Fixed: a revocation message speaks of the person's connection, and `console.run()` defaults to 8901, as the command does
+  (it said 8900, QReadiness's port).
 - The console's People tab asks one thing, the name people's computers reach the gateway by, and invites them to OpenVPN
   (it made WireGuard invitations before). A gateway made by `setup` next to the CA is read by itself, with nothing to type.
   Settings saved by 1.x keep inviting to WireGuard, with a note on how to move.
