@@ -295,12 +295,15 @@ class WindowsKillSwitch(KillSwitch):
 
     def off(self):
         import json
+        if not self.state.exists() and not getattr(self, "applied", None):
+            return  # never turned on: nothing to restore, and removing no rules makes PowerShell report a failure
         names = {0: "NotConfigured", 1: "Allow", 4: "Block", "NotConfigured": "NotConfigured", "Allow": "Allow", "Block": "Block"}
         lines = []
         if self.state.exists():
             for p in json.loads(self.state.read_text(encoding="utf-8")):
                 lines.append(f"Set-NetFirewallProfile -Name {ps(p['Name'])} -DefaultOutboundAction {names.get(p['DefaultOutboundAction'], 'NotConfigured')}")
         lines.append(f"Remove-NetFirewallRule -Group {ps(self.GROUP)} -ErrorAction SilentlyContinue")
+        lines.append("exit 0")  # the defaults above are what matter; a rule already gone is not a failure
         self.powershell("\n".join(lines))
         self.state.unlink(missing_ok=True)
         self.applied = None

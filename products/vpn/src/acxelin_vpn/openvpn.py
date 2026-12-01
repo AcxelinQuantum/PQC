@@ -547,6 +547,7 @@ class Client:
         self.kill_switch = kill_switch
         self.stop, self.process, self.lock = threading.Event(), None, threading.Lock()
         self.management = self.password = None
+        self.blocking = False
         self.state, self.error, self.refused, self.since = "connecting", None, False, None
         self.address = self.device = None
         self.routes, self.full_tunnel, self.details, self.reported = [], False, {}, None
@@ -627,8 +628,10 @@ class Client:
             if self.full_tunnel and device:
                 pinned = tuple(sorted({a[4][0] for a in socket.getaddrinfo(self.host, self.port)}))
                 self.kill_switch.on(device, (pinned, self.port), (pinned, self.port))
-            elif not self.full_tunnel:
+                self.blocking = True
+            elif not self.full_tunnel and self.blocking:  # the gateway moved this computer to a split tunnel
                 self.kill_switch.off()
+                self.blocking = False
         self.report()
 
     def run(self):
@@ -678,8 +681,9 @@ class Client:
                     self.process.wait(10)
                 except subprocess.TimeoutExpired:
                     self.process.kill()
-        if self.apply and self.kill_switch:
+        if self.kill_switch and self.blocking:
             self.kill_switch.off()
+            self.blocking = False
         with self.lock:
             self.state, self.since = "disconnected", None
         self.report()

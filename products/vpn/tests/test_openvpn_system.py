@@ -228,3 +228,29 @@ def test_traffic_flows_through_the_tunnel_and_stops_with_it(lab):
         sh("ip", "netns", "del", ns)
         sh("ip", "link", "del", "qvpn-ovh")
         sh("ip", "link", "del", "qvpn-behind")
+
+
+def test_turning_off_a_kill_switch_that_was_never_on_runs_nothing(tmp_path):
+    run = Runner()
+    WindowsKillSwitch(tmp_path, run).off()
+    assert run.scripts == [], "a split tunnel never turned it on, and the removal would fail on Windows"
+
+
+def test_a_split_tunnel_leaves_the_kill_switch_alone(tmp_path, monkeypatch):
+    ca = CA.init(tmp_path / "ca", "Root")
+    me, _ = ca.issue("alice", "client", out=tmp_path / "alice")
+    shutil.copy(ca.anchor, me / "ca.crt")
+    calls = []
+
+    class Recorder:
+        def on(self, *args):
+            calls.append("on")
+
+        def off(self):
+            calls.append("off")
+
+    c = openvpn.Client("vpn.acme", "127.0.0.1:1194", me, kill_switch=Recorder())
+    c.feed("PUSH: Received control message: 'PUSH_REPLY,route 10.20.0.0 255.255.0.0,ifconfig 10.8.0.2 255.255.255.0'")
+    for _ in range(3):
+        c.feed("Initialization Sequence Completed")
+    assert calls == []
