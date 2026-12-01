@@ -449,3 +449,37 @@ def test_the_desktop_client_connects_and_learns_it_was_revoked(tmp_path, pki):
         c.close()
         gw.shutdown()
     assert c.status()["state"] == "disconnected"
+
+
+def test_computers_are_told_the_subnet_topology_and_the_tunnel_gateway(tmp_path, pki):
+    """Without these, OpenVPN on a real adapter (Windows above all) reads `ifconfig 10.8.0.2 255.255.255.0` as a point-to-point
+    pair and stops, and routes have no next hop."""
+    lines = openvpn.server_config(config(tmp_path, pki), tmp_path / "pw").splitlines()
+    assert 'push "topology subnet"' in lines and 'push "route-gateway 10.8.0.1"' in lines
+
+
+def test_disconnecting_asks_openvpn_to_stop_so_it_removes_its_routes(tmp_path, pki):
+    """A hard kill (all Windows can do to a process) leaves OpenVPN's routes and address behind: stop it through its management
+    interface, behind a password only this client knows."""
+    import threading
+    c = a_client(tmp_path, pki)
+    command = c.command(tmp_path / "p.ovpn", None, management=(41999, tmp_path / "pw"))
+    i = command.index("--management")
+    assert command[i + 1:i + 4] == ["127.0.0.1", "41999", str(tmp_path / "pw")]
+    heard = []
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+
+        def openvpn_side():
+            conn, _ = listener.accept()
+            with conn:
+                conn.sendall(b"ENTER PASSWORD:")
+                heard.append(conn.recv(256))
+                conn.sendall(b"SUCCESS: password is correct\r\n>INFO:OpenVPN Management Interface\r\n")
+                heard.append(conn.recv(256))
+        t = threading.Thread(target=openvpn_side)
+        t.start()
+        assert c.ask_to_stop(listener.getsockname()[1], "s3cret") is True
+        t.join(5)
+    assert heard == [b"s3cret\n", b"signal SIGTERM\n"]

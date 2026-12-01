@@ -40,8 +40,9 @@ The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, 
 
 - CNSA 2.0 here is the algorithms. Use in National Security Systems also needs validated products (NIAP or CSfC, FIPS 140-3),
   which QVPN is not.
-- The desktop app runs the computer's own OpenVPN, which must be 2.7 or newer with OpenSSL 3.5 or newer. That has been tested
-  here on Linux only; Windows and macOS builds of OpenVPN with OpenSSL 3.5 still need a check on real machines.
+- The desktop app runs the computer's own OpenVPN, which must be 2.7 or newer with OpenSSL 3.5 or newer. Tested on Linux and on
+  Windows 11 with OpenVPN 2.7.9 (OpenSSL 3.6.5), including a real tunnel; not yet on macOS. On Windows there is no kill switch
+  for a full tunnel.
 - WireGuard (deprecated) cannot meet CNSA 2.0: its handshake is Curve25519 and its data is ChaCha20 and BLAKE2s; the
   post-quantum part is the pre-shared key mixed into it.
 - IKE authenticates with a PSK and a PPK derived from ML-DSA mutual TLS, not with ML-DSA certificates: strongSwan 6.1 cannot load them.

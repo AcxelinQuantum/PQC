@@ -22,7 +22,8 @@ CNSA 2.0 first, without locking anyone out:
   OpenVPN (the OpenVPN installer on Windows, Tunnelblick or Homebrew on macOS, the distribution's on Linux), restarts it when
   it stops, shows the key exchange, certificate and whether the connection is CNSA 2.0, and says so when the gateway refuses
   the computer (revoked, not allowed). Full-tunnel connections keep the kill switch on Linux and macOS. WireGuard invitations
-  still connect over WireGuard.
+  still connect over WireGuard. Disconnecting asks OpenVPN to stop, so it removes its routes and address (a hard stop left them
+  behind on Windows), and the gateway pushes `topology subnet` and `route-gateway`, without which a real adapter would not come up.
 
 ## 1.4.0
 

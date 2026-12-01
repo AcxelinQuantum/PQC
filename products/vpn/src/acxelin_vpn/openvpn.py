@@ -140,7 +140,8 @@ def server_config(cfg, password_file):
     net, gw = cfg.network, cfg.address
     hosts = list(net.hosts())
     lines = ["# written by acxelin-qvpn; edit the [openvpn] configuration instead", "mode server", "tls-server",
-             f"dev {cfg.interface}", "proto udp", f"port {port}", "topology subnet", f"ifconfig {gw} {net.netmask}",
+             f"dev {cfg.interface}", "proto udp", f"port {port}", "topology subnet", 'push "topology subnet"', f'push "route-gateway {gw}"',
+             f"ifconfig {gw} {net.netmask}",
              f"ifconfig-pool {hosts[len(hosts) // 2]} {hosts[-1]} {net.netmask}",
              "tls-version-min 1.3", f"tls-groups {CNSA_GROUPS if cfg.cnsa2_only else GROUPS}", f"tls-ciphersuites {SUITE}",
              f"data-ciphers {DATA}", "tls-cert-profile preferred", f'ca "{posix(cfg.ca)}"', f'cert "{posix(cfg.cert)}"', f'key "{posix(cfg.key)}"',
@@ -540,17 +541,41 @@ class Client:
             _, kill_switch = this_machine("qvpn")
         self.kill_switch = kill_switch
         self.stop, self.process, self.lock = threading.Event(), None, threading.Lock()
+        self.management = self.password = None
         self.state, self.error, self.refused, self.since = "connecting", None, False, None
         self.address = self.device = None
         self.routes, self.full_tunnel, self.details, self.reported = [], False, {}, None
 
-    def command(self, profile, askpass=None):
+    def command(self, profile, askpass=None, management=None):
         command = [find_openvpn() or "openvpn", "--config", str(profile), "--auth-nocache"]
         if not self.apply:
             command += ["--dev", "null"]
         if askpass:
             command += ["--askpass", str(askpass)]
+        if management:  # how close() asks OpenVPN to stop, so it removes its routes and address itself
+            command += ["--management", "127.0.0.1", str(management[0]), str(management[1])]
         return command
+
+    def ask_to_stop(self, port, password):
+        """Ask the running OpenVPN to stop cleanly over its management interface; False when it could not be asked."""
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+                seen = b""
+                while b"ENTER PASSWORD:" not in seen:
+                    data = conn.recv(4096)
+                    if not data:
+                        return False
+                    seen += data
+                conn.sendall(password.encode() + b"\n")
+                while b"SUCCESS: password is correct" not in seen:
+                    data = conn.recv(4096)
+                    if not data:
+                        return False
+                    seen += data
+                conn.sendall(b"signal SIGTERM\n")
+                return True
+        except OSError:
+            return False
 
     def feed(self, line):
         """One line of OpenVPN's log."""
@@ -598,9 +623,15 @@ class Client:
             if self.passphrase:
                 askpass = Path(temp) / "askpass"
                 write(askpass, self.passphrase if isinstance(self.passphrase, bytes) else self.passphrase.encode(), secret=True)
+            self.password = secrets.token_urlsafe(24)
+            secret = Path(temp) / "management.pw"
+            write(secret, (self.password + "\n").encode(), secret=True)
             while not self.stop.is_set() and not self.refused:
-                self.process = subprocess.Popen(self.command(profile, askpass), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                                errors="replace", env=os.environ.copy())
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", 0))
+                    self.management = probe.getsockname()[1]
+                self.process = subprocess.Popen(self.command(profile, askpass, (self.management, secret)), stdout=subprocess.PIPE,
+                                                stderr=subprocess.STDOUT, text=True, errors="replace", env=os.environ.copy())
                 for line in self.process.stdout:
                     self.feed(line)
                     if self.stop.is_set():
@@ -618,11 +649,17 @@ class Client:
     def close(self):
         self.stop.set()
         if self.process and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(10)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
+            if self.management and self.ask_to_stop(self.management, self.password):
+                try:
+                    self.process.wait(15)
+                except subprocess.TimeoutExpired:
+                    pass
+            if self.process.poll() is None:  # a hard kill leaves OpenVPN's routes behind on Windows: only when asking failed
+                self.process.terminate()
+                try:
+                    self.process.wait(10)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
         if self.apply and self.kill_switch:
             self.kill_switch.off()
         with self.lock:
