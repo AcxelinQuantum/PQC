@@ -700,7 +700,10 @@ def build(home):
 def run(home, port=8900, open_browser=True, host="127.0.0.1"):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home)
-    server = core.start(app, home, port, host)
+    try:
+        server = core.start(app, home, port, host)
+    except core.AlreadyRunning as running:
+        return core.reopen(running.port, home, open_browser)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"
     if open_browser and core.open_in_browser(url, home):

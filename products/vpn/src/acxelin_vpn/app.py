@@ -10,14 +10,13 @@ import re
 import secrets
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from acxelin_core.http import HTTP_IDLE, explain
-from acxelin_core.console import Backoff, Handler, policy, with_tour
+from acxelin_core.console import Backoff, Handler, LoopbackServer, policy, with_tour
 from acxelin_core.pki import encrypted
 from acxelin_core.files import write
 from . import join
@@ -224,4 +223,4 @@ def serve(app, listen=("127.0.0.1", 0)):
                 self.wfile.flush()
                 app.on_quit()  # only once the answer has gone out, so the caller sees it before the service stops
 
-    return ThreadingHTTPServer(listen, App)
+    return LoopbackServer(listen, App)

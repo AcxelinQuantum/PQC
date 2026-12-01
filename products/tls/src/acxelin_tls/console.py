@@ -807,10 +807,13 @@ def build(home, ca_dir=None, settings=None):
     return core.App(page(), routes)
 
 
-def run(home, port=8900, open_browser=True, ca_dir=None, host="127.0.0.1", settings=None):
+def run(home, port=8902, open_browser=True, ca_dir=None, host="127.0.0.1", settings=None):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home, ca_dir, settings)
-    server = core.start(app, home, port, host)
+    try:
+        server = core.start(app, home, port, host)
+    except core.AlreadyRunning as running:
+        return core.reopen(running.port, home, open_browser)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"
     if open_browser and core.open_in_browser(url, home):
@@ -847,7 +850,7 @@ def add(sub):
     p = sub.add_parser("console", help="open the console in your browser; `console link` prints a fresh launch address for a console already running")
     p.set_defaults(func=cmd_console)
     p.add_argument("action", nargs="?", choices=["link"])
-    p.add_argument("--port", type=int, default=8900)
+    p.add_argument("--port", type=int, default=8902)
     p.add_argument("--home", metavar="DIR", help="where the console keeps the CA, issued certificates and its token (default: ~/.acxelin-tls)")
     p.add_argument("--ca", metavar="DIR", help="manage this CA folder (default: HOME/ca)")
     p.add_argument("--settings", metavar="FILE", help="the settings file the QGuard service reads, which the console edits "

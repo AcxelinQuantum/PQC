@@ -4,6 +4,8 @@
 
 CNSA 2.0 by default, without locking out existing customers. Needs acxelin-core 2.0.
 
+- The console's default port is 8902 (was 8900, which QReadiness also uses), and a busy port no longer stops it.
+  Upgrade: a Docker console publishes `-p 127.0.0.1:8902:8902`, or keep 8900 with `--port 8900`.
 - **Behaviour change:** `ca issue`, `ca csr` and ACME's `make_csr` default to ML-DSA-87 (was ML-DSA-65). Certificates already
   issued keep working; `--algorithm ML-DSA-65` still issues the old kind.
 - `--ca-fingerprint` and `ca enroll --guide` ask for the CA's SHA-384 fingerprint; a SHA-256 pin is still accepted.

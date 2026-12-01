@@ -387,8 +387,8 @@ The console writes the same settings file the QGuard service reads (by default `
 The console listens only on the machine it runs on. For a remote server, forward a port and ask the running console for a fresh link:
 
 ```
-ssh -L 8900:127.0.0.1:8900 server
-acxelin-qguard console link --port 8900
+ssh -L 8902:127.0.0.1:8902 server
+acxelin-qguard console link --port 8902
 ```
 
 Run the second command in that SSH session, then open the address it prints on your laptop.
@@ -427,7 +427,7 @@ Install QGuard for an account the task can use (or copy the install to `C:\Progr
 
 ```
 docker run -d --name edge -v /etc/acxelin-tls:/data:ro -p 8443:8443 acxelin-qguard edge --config /data/edge.toml
-docker run -d --name console -v acxelin-tls:/data -p 127.0.0.1:8900:8900 acxelin-qguard console --container
+docker run -d --name console -v acxelin-tls:/data -p 127.0.0.1:8902:8902 acxelin-qguard console --container
 docker exec -it console acxelin-qguard console link
 ```
 

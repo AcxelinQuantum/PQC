@@ -4,12 +4,15 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
+import socket
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 
 from .http import HTTP_IDLE, content_length
 
@@ -193,6 +196,17 @@ class App:
         self.sessions = sessions or Sessions()
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    """No SO_REUSEADDR on Windows, where it lets another program bind a port in use and take its connections; there the
+    port is held with SO_EXCLUSIVEADDRUSE instead."""
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve(app, listen=("127.0.0.1", 0)):
     backoff = Backoff()
 
@@ -270,7 +284,7 @@ def serve(app, listen=("127.0.0.1", 0)):
                 log.error("%s failed: %s", getattr(handler, "__name__", "route"), type(e).__name__)
                 return self.reply(500, {"error": "the console hit an unexpected error; try again, and check its terminal if it repeats"})
 
-    server = ThreadingHTTPServer(listen, Console)
+    server = LoopbackServer(listen, Console)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -308,28 +322,90 @@ def new_automation_token(path):
     return token
 
 
+class AlreadyRunning(Exception):
+    """This home's console is already serving on `port`: open that one instead of starting a second."""
+
+    def __init__(self, port):
+        super().__init__(f"the console is already running on port {port}")
+        self.port = port
+
+
+def _ticket(port, token):
+    import urllib.request
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ticket", b"{}", {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the token never goes through a proxy
+    return json.loads(direct.open(req, timeout=5).read())["ticket"]
+
+
+def _recorded(home):
+    try:
+        return int((Path(home) / "console.port").read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def start(app, home, port=8900, host="127.0.0.1"):
     """Serve `app` on loopback. The automation token lives in `home`/console.token (made once, owner-only), so
     `acxelin-<product> console link` from another process can ask this one for a launch ticket.
-    `host` is loopback except inside a container, where the product passes 0.0.0.0 so a port published to the host's loopback reaches it;
-    the Host check still refuses every request that does not name a loopback host."""
-    from pathlib import Path
+    A customer never chooses a port: if this home's console already runs, AlreadyRunning names its port; if another program
+    holds the port, the console takes the next free one (then any) and records where it is in console.port.
+    In a container (`host` 0.0.0.0, so a port published to the host's loopback reaches it) the port stays fixed, because the
+    published port points at it; the Host check still refuses every request that does not name a loopback host."""
+    from .files import write
     token_file = Path(home) / "console.token"
     Path(home).mkdir(parents=True, exist_ok=True)
     token = token_file.read_text().strip() if token_file.exists() else new_automation_token(token_file)
     app.sessions.tokens.add(token)
-    return serve(app, (host, port))
+    try:
+        server = serve(app, (host, port))
+    except OSError:
+        if host != "127.0.0.1":
+            raise
+        for running in dict.fromkeys(p for p in (_recorded(home), port) if p):
+            try:
+                _ticket(running, token)
+            except (OSError, ValueError, KeyError):
+                continue
+            raise AlreadyRunning(running) from None
+        server = None
+        for candidate in [*range(port + 1, port + 20), 0] if port else [0]:
+            try:
+                server = serve(app, (host, candidate))
+                break
+            except OSError:
+                continue
+        if server is None:
+            raise
+    write(Path(home) / "console.port", f"{server.server_address[1]}\n".encode(), secret=True)
+    return server
+
+
+def reopen(port, home, open_browser=True):
+    """Sign this browser in to the console already running on `port`, or print where it is."""
+    token = (Path(home) / "console.token").read_text().strip()
+    url = f"http://127.0.0.1:{port}/#{_ticket(port, token)}"
+    if open_browser and open_in_browser(url, home):
+        print(f"The console was already running; it is open in your browser (http://127.0.0.1:{port}).")
+    elif sys.stdout.isatty():
+        print(url)
+    else:
+        print(f"The console is already running on http://127.0.0.1:{port}.")
+    return 0
 
 
 def link_running(port, home, tty=None):
-    """Ask the console already running on `port` for a launch ticket and print its address (interactive terminals only)."""
-    import urllib.request
-    from pathlib import Path
+    """Ask the console running on `port`, or where it moved to (console.port), for a launch ticket and print its address
+    (interactive terminals only)."""
     if not (sys.stdout.isatty() if tty is None else tty):
         return None
     token = (Path(home) / "console.token").read_text().strip()
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ticket", b"{}", {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the token never goes through a proxy
-    url = f"http://127.0.0.1:{port}/#{json.loads(direct.open(req, timeout=5).read())['ticket']}"
-    print(url)
-    return url
+    error = None
+    for candidate in dict.fromkeys(p for p in (port, _recorded(home)) if p):
+        try:
+            url = f"http://127.0.0.1:{candidate}/#{_ticket(candidate, token)}"
+        except (OSError, ValueError, KeyError) as e:
+            error = e
+            continue
+        print(url)
+        return url
+    raise error or OSError("no console is running")

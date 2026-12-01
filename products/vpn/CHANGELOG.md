@@ -4,6 +4,8 @@
 
 CNSA 2.0 first, without locking anyone out:
 
+- The console opens the one already running instead of failing, and moves to a free port when another program holds
+  its own.
 - OpenVPN is the remote-access gateway `setup` makes (`[openvpn]`): TLS 1.3 with ML-KEM-1024, ML-DSA-87 certificates from the
   VPN's CA, TLS_AES_256_GCM_SHA384 and an AES-256-GCM data channel. The gateway decides every connection itself (allowed people,
   a stable address each, routes and access rules) over OpenVPN's password-protected management interface, cuts off a revoked

@@ -22,7 +22,10 @@ def build(service):
 
 def run(service, port, no_browser, container):
     app = build(service)
-    server = console.start(app, service.home, port, "0.0.0.0" if container else "127.0.0.1")
+    try:
+        server = console.start(app, service.home, port, "0.0.0.0" if container else "127.0.0.1")
+    except console.AlreadyRunning as running:
+        return console.reopen(running.port, service.home, not no_browser)
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"
     if not (not no_browser and not container and console.open_in_browser(url, service.home)):

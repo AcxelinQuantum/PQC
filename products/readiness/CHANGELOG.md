@@ -2,6 +2,8 @@
 
 ## 2.0.0 (unreleased)
 
+- The console opens the one already running instead of failing, and moves to a free port when another program holds
+  its own.
 - MCP: findings carry `threat`, `quantum_vulnerable`, `why`, `fix` and `fix_first`; `finding` adds the example, effort and
   uncertainty; `findings` adds `test_only_by_severity`; `scan` reports `instructions_to_ai` (path and line only); refusals
   carry a fixed `reason`.

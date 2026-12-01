@@ -386,3 +386,38 @@ def test_only_opening_the_page_itself_may_come_from_another_site():
     assert console.refusal(nav | {"Sec-Fetch-Dest": "iframe"}, "GET", "/") == 403, "never inside another site's frame"
     assert console.refusal(nav | {"Sec-Fetch-Mode": "cors"}, "GET", "/") == 403
     assert console.refusal(nav | {"Origin": "http://evil.example"}, "GET", "/") == 403
+
+
+def test_a_second_program_cannot_take_a_running_consoles_port():
+    """On Windows SO_REUSEADDR lets another process bind a port in use and receive the console's connections."""
+    app = console.App(b"<script>1</script>", {})
+    first = console.serve(app, ("127.0.0.1", 0))
+    try:
+        with pytest.raises(OSError):
+            console.serve(console.App(b"<script>2</script>", {}), ("127.0.0.1", first.server_address[1]))
+    finally:
+        first.shutdown()
+        first.server_close()
+
+
+def test_a_busy_port_never_stops_a_console(tmp_path):
+    """Customers never pick ports: another program on the port moves the console to a free one, a second start of the
+    same console reopens the running one, and `console link` finds a moved console."""
+    first = console.start(console.App(b"<script>1</script>", {}), tmp_path / "other")
+    port = first.server_address[1]
+    try:
+        moved = console.start(console.App(b"<script>2</script>", {}), tmp_path / "mine", port)
+        try:
+            assert moved.server_address[1] != port
+            assert (tmp_path / "mine" / "console.port").read_text().strip() == str(moved.server_address[1])
+            with pytest.raises(console.AlreadyRunning) as running:
+                console.start(console.App(b"<script>3</script>", {}), tmp_path / "mine", port)
+            assert running.value.port == moved.server_address[1]
+            url = console.link_running(port, tmp_path / "mine", tty=True)
+            assert url.startswith(f"http://127.0.0.1:{moved.server_address[1]}/#")
+        finally:
+            moved.shutdown(); moved.server_close()
+        with pytest.raises(OSError):
+            console.start(console.App(b"<script>4</script>", {}), tmp_path / "box", port, host="0.0.0.0")
+    finally:
+        first.shutdown(); first.server_close()

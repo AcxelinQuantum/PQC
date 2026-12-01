@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- The console opens the one already running instead of failing, and moves to a free port when another program holds
+  its own.
 - MCP: `challenge_run` is offered over stdio again (destructive, approval required); `verify_inventory` describes each
   policy and lists Challenge targets; a failed `group` check names the required and negotiated groups; refusals carry a
   fixed `reason`.
