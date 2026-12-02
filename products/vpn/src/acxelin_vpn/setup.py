@@ -63,7 +63,7 @@ def next_steps(conf, name, pki=None):
     d = conf.parent
     pki = Path(pki or d / "pki")
     return (f"Gateway {name} is set up in {d}:\n"
-            + (f"  pki/          the certificate authority; keep pki/ca.key safe\n" if pki == d / "pki" else
+            + ("  pki/          the certificate authority; keep pki/ca.key safe\n" if pki == d / "pki" else
                f"  the certificate authority in {pki}, shared: its revocation list and passphrase now serve this VPN too\n") +
             f"  gateway/      the gateway's ML-DSA certificate and key\n"
             f"  gateway.toml  its settings, checked\n\n"
