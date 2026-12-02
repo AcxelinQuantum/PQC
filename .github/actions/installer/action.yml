@@ -24,7 +24,13 @@ runs:
       shell: bash
       run: |
         LD_LIBRARY_PATH=/opt/pqc/lib python products/vpn/packaging/build.py
+        # the package needs OpenVPN 2.7; Ubuntu 24.04 has 2.6, so OpenVPN's own repository, its signing key pinned by SHA-256
+        curl -fsSL -o openvpn-repo.asc https://swupdate.openvpn.net/repos/repo-public.gpg
+        echo "1937b44fbdf4cbe0e187d25fda81dff000bfc9a614975cfb8db83e8945ce710d  openvpn-repo.asc" | sha256sum -c -
+        gpg --dearmor < openvpn-repo.asc | sudo tee /usr/share/keyrings/openvpn-repo.gpg > /dev/null
+        echo "deb [signed-by=/usr/share/keyrings/openvpn-repo.gpg] https://build.openvpn.net/debian/openvpn/stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/openvpn.list
         sudo apt-get update && sudo apt-get install -y ./dist/installers/acxelin-vpn_*.deb
+        openvpn --version | head -1 | grep "^OpenVPN 2\.7"
         python products/vpn/packaging/build.py smoke /usr/bin/acxelin-vpn
     - name: Build, install and check the Windows installer
       if: runner.os == 'Windows'
@@ -41,6 +47,8 @@ runs:
         $setup = Get-ChildItem dist\installers\Acxelin-QVPN-*-Setup.exe
         $install = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=""','/LOG=setup.log' -Wait -PassThru
         if ($install.ExitCode) { Write-Output "::error title=Acxelin QVPN installer::Setup exited with $($install.ExitCode)"; Get-Content setup.log -Tail 30; exit 1 }
+        $ovpn = (& "$env:ProgramFiles\OpenVPN\bin\openvpn.exe" --version | Select-Object -First 1)
+        if ($ovpn -notmatch '^OpenVPN 2\.7') { Write-Output "::error title=Acxelin QVPN installer::the Setup did not install OpenVPN 2.7 ($ovpn)"; Get-Content setup.log -Tail 30; exit 1 }
         python products/vpn/packaging/build.py smoke "$env:ProgramFiles\Acxelin VPN\acxelin-vpn.exe"
     - name: Build, install and check the macOS disk image
       if: runner.os == 'macOS'

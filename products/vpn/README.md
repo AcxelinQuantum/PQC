@@ -7,7 +7,8 @@ hybrid ML-KEM and are reported as not CNSA 2.0 until they are upgraded; `cnsa2_o
 
 - **Sites:** strongSwan between Linux gateways, P-384 then ML-KEM-1024 in IKE (`cnsa2-rfc9370`) plus a post-quantum PPK.
 - **People:** an OpenVPN gateway (TLS 1.3, ML-KEM-1024, ML-DSA-87, AES-256-GCM) and an invitation file per person; OpenVPN
-  GUI on Windows, Tunnelblick on macOS, OpenVPN on Linux. OpenVPN 2.7 is installed separately on each computer.
+  GUI on Windows, Tunnelblick on macOS, OpenVPN on Linux. OpenVPN 2.7 is included with the Windows Setup (OpenVPN's own
+  installer, run only when it is missing); on macOS and Linux it is installed separately.
 - **Administrators:** the certificate authority, a local console, health checks and a CBOM of what the VPN uses.
 
 ## Install

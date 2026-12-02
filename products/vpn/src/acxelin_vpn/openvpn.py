@@ -512,7 +512,8 @@ DOWNLOAD = "https://openvpn.net/community-downloads/"
 
 def install_hint(system):
     """The one step that gets OpenVPN 2.7 on this kind of computer."""
-    return {"Windows": f"Install OpenVPN 2.7 from {DOWNLOAD} (the Windows installer), then try again",
+    return {"Windows": "OpenVPN 2.7 is included with the Acxelin QVPN Setup for Windows: run the Setup again, which installs it "
+                       f"when it is missing, or install it from {DOWNLOAD}, then try again",
             "Darwin": "Install OpenVPN 2.7: `brew install openvpn`, or Tunnelblick, then try again"}.get(
         system, "Install OpenVPN 2.7: `sudo apt install openvpn` (or your distribution's package), then try again")
 

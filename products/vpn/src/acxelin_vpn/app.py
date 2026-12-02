@@ -19,7 +19,7 @@ from acxelin_core.http import HTTP_IDLE, explain
 from acxelin_core.console import Backoff, Handler, LoopbackServer, policy, with_tour
 from acxelin_core.pki import encrypted
 from acxelin_core.files import write
-from . import join, openvpn
+from . import join, openvpn, platforms
 
 
 class App:
@@ -56,7 +56,8 @@ class App:
                 out |= {"invitation": {"file": self.invitation.name, "name": inv["name"], "gateway": inv["gateway"], "expires": inv.get("expires"),
                                        "transport": "openvpn"},
                         "enrolled": (device / "cert.pem").exists(), "needs_passphrase": not (device / "cert.pem").exists() or encrypted(device / "key.pem"),
-                        "openvpn_missing": self.openvpn_missing(), "openvpn_download": openvpn.DOWNLOAD}
+                        "openvpn_missing": self.openvpn_missing(), "openvpn_download": openvpn.DOWNLOAD,
+                        "openvpn_in_setup": platforms.system() == "Windows"}
             except ValueError as e:
                 out["error"] = str(e)
         client = self.client

@@ -47,13 +47,21 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   resolved once so a blocked DNS cannot stop it, and its changes go in the computer's audit log. Disconnecting asks OpenVPN to
   stop, so it removes its routes and address, and the gateway pushes `topology subnet` and `route-gateway`, without which a real
   adapter would not come up. The app's states are Protected, Connecting, Not protected and Disconnected (Degraded was
-  WireGuard's). `acxelin-qvpn disconnect` disconnects the running window or tray and lifts the kill switch. The installers name
-  OpenVPN 2.7 and where to get it; they do not include it.
+  WireGuard's). `acxelin-qvpn disconnect` disconnects the running window or tray and lifts the kill switch.
+- The Windows Setup includes OpenVPN 2.7.9: OpenVPN's own installer (`OpenVPN-2.7.9-I002-amd64.msi`, unchanged, signed by
+  OpenVPN Inc., pinned by SHA-256 in `packaging/build.py`), which it runs silently with OpenVPN, its service and its drivers
+  (`ADDLOCAL=OpenVPN,Drivers,Drivers.OvpnDco,Drivers.TAPWindows6`) only when OpenVPN 2.7 or newer is missing, after a page that
+  says so. OpenVPN's licence (GPLv2) and a written source offer are installed in the `OpenVPN` folder. Removing QVPN leaves
+  OpenVPN installed. `doctor` and the app say on Windows that OpenVPN comes with the Setup. The macOS disk image and the Linux
+  package do not include it; the Linux package now depends on `openvpn (>= 2.7)` (Ubuntu 26.04, or OpenVPN's own repository
+  on Debian 13 and Ubuntu 24.04).
+  Upgrade: nothing to do; a computer that already has OpenVPN 2.7 keeps it, and one with 2.6 is upgraded by OpenVPN's installer.
 - Site key agreement puts CNSA 2.0 first: two 2.0 gateways agree ML-KEM-1024, ML-DSA-87 and AES-256; a 1.x gateway still
   agrees a hybrid ML-KEM group. Sites with a CNSA 2.0 profile on every peer keep admitting CNSA 2.0 alone.
 - `ca issue` makes ML-DSA-87 certificates by default (was ML-DSA-65); existing certificates keep working.
 - Invitations accept the CA's SHA-384 fingerprint (core 2.0) as well as the SHA-256 one in 1.x invitations.
-- The gateway image includes OpenVPN. Requires acxelin-core 2.0.
+- The gateway image includes OpenVPN 2.7.9, built from its pinned release tarball against the image's OpenSSL 3.5 (Debian 13's
+  package is 2.6); the image build fails unless it reports 2.7 with OpenSSL 3.5 or newer. Requires acxelin-core 2.0.
 
 ### Upgrade from 1.x
 

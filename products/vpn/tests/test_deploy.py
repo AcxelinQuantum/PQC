@@ -1,6 +1,7 @@
 """What ships to run Acxelin QVPN as a service: every systemd unit, the gateway image's entrypoint and the desktop package start
 commands that exist, with the files they name, so a typo in a unit fails here and not on a customer's gateway."""
 import configparser
+import re
 import shlex
 from pathlib import Path
 
@@ -56,6 +57,20 @@ def test_the_gateway_image_runs_a_real_command_and_starts_charon_only_for_up():
     assert 'if [ "${1:-}" = up ]' in entry and 'exec acxelin-qvpn "$@"' in entry
     assert "STRONGSWAN=6.1.0" in docker and "STRONGSWAN_SHA256=" in docker
     assert "COPY --from=strongswan /etc/strongswan.d /etc/strongswan.d" in docker, "without its plugin settings charon loads nothing and exits"
+
+
+def test_the_gateway_image_builds_openvpn_2_7_from_its_pinned_source_against_openssl_3_5():
+    docker = (ROOT / "deploy/Dockerfile").read_text()
+    version = re.search(r"^ARG OPENVPN=(2\.7\.\d+)$", docker, re.M).group(1)
+    sha = re.search(r"^ARG OPENVPN_SHA256=([0-9a-f]{64})$", docker, re.M).group(1)
+    assert 'echo "${OPENVPN_SHA256}  /tmp/ovpn.tgz" | sha256sum -c -' in docker, "an unpinned tarball stops the build"
+    assert "libssl-dev" in docker.split("AS openvpn", 1)[1].split("FROM", 1)[0], "built against the image's own OpenSSL 3.5"
+    final = docker.rsplit("\nFROM ", 1)[1]
+    assert not re.search(r"install -y[^\n]*\bopenvpn\b", final), "Debian 13's OpenVPN 2.6 is not installed"
+    assert "COPY --from=openvpn /usr/local/sbin/openvpn" in final and 'grep -q "^OpenVPN 2\\.7"' in final
+    build = (ROOT / "packaging/build.py").read_text()
+    assert f'"{sha}"' in build and f"openvpn-{version}.tar.gz" in build, "the Setup's licence comes from the same tarball"
+    assert "Depends: openvpn (>= 2.7)" in build
 
 
 def test_the_desktop_package_opens_the_desktop_app_and_starts_at_login_in_the_tray():

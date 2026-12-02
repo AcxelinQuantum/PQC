@@ -19,7 +19,7 @@ A key agreement that cannot meet the VPN's policy (TLS 1.3, hybrid ML-KEM, ML-DS
 ## 2. Before you start
 
 - **Gateways:** Linux, with strongSwan 6.0.2 or newer built against OpenSSL 3.5 and iproute2 for sites, and OpenVPN 2.7 or newer built against OpenSSL 3.5 for remote access.
-- **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer installed. The desktop installers carry everything else, OpenSSL 3.5 included; they do not include OpenVPN.
+- **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer. The Windows Setup includes OpenVPN's own installer and runs it when OpenVPN 2.7 is missing; on macOS and Linux, install OpenVPN 2.7 yourself (below). The desktop installers carry everything else, OpenSSL 3.5 included.
 - **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, `choco install openssl`.
 - **A network plan:** the gateways' public addresses, the subnets behind each site, the address pool for remote access, and firewall openings for UDP 500 and 4500 (IPsec), UDP 1194 (OpenVPN), TCP 7443 (the sites' key agreement) and TCP 9443 (enrollment).
 
@@ -92,7 +92,7 @@ If OpenSSL 3.5 is in a folder of its own, run `ACXELIN_OPENSSL=/path/to/openssl-
 
 ### A gateway
 
-**With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and Debian's OpenVPN package. IPsec and the OpenVPN tunnel live in the host's kernel, so the container shares the host's network (`--device /dev/net/tun` too, for OpenVPN). Debian 13's OpenVPN is older than 2.7: for remote access, check `acxelin-qvpn doctor` and use a 2.7 build where it says so. Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
+**With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and OpenVPN 2.7.9, both built in the image against that OpenSSL from their pinned release tarballs (Debian 13's own OpenVPN is 2.6, too old). IPsec and the OpenVPN tunnel live in the host's kernel, so the container shares the host's network (`--device /dev/net/tun` too, for OpenVPN). Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
 
 ```
 git clone --branch qvpn-v1.4.0 https://github.com/AcxelinQuantum/PQC.git
@@ -117,9 +117,9 @@ Section 8 says which unit runs what.
 
 | System | File | How to install |
 |---|---|---|
-| Windows 10/11 (x64) | `Acxelin-QVPN-1.4.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. Install [OpenVPN 2.7](https://openvpn.net/community-downloads/) too; the installer reminds you if it is missing. |
+| Windows 10/11 (x64) | `Acxelin-QVPN-1.4.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. OpenVPN 2.7 is included with the Setup: when this computer does not have OpenVPN 2.7 or newer, a page says so and the Setup runs OpenVPN's own installer, unchanged and signed by OpenVPN Inc. (OpenVPN 2.7.9 and its network drivers). OpenVPN's licence (GPL version 2) and where to get its source are in the `OpenVPN` folder of the install folder. Removing Acxelin QVPN leaves OpenVPN installed; remove it in **Settings > Apps**. |
 | macOS (Apple silicon) | `Acxelin-QVPN-1.4.0.dmg` | Open it and drag the app to Applications. Install OpenVPN 2.7 with `brew install openvpn`, or Tunnelblick. |
-| Ubuntu, Debian (x64) | `acxelin-vpn_1.4.0_amd64.deb` | `sudo apt install ./acxelin-vpn_1.4.0_amd64.deb`, which also installs the distribution's `openvpn` package; `acxelin-qvpn doctor` says if it is older than 2.7. |
+| Ubuntu, Debian (x64) | `acxelin-vpn_1.4.0_amd64.deb` | `sudo apt install ./acxelin-vpn_1.4.0_amd64.deb`. The package needs `openvpn (>= 2.7)`: Ubuntu 26.04 has it; Debian 13 and Ubuntu 24.04 have 2.6, so add [OpenVPN's own repository](https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos) (`stable`) first. |
 
 The installers are not code-signed yet, so the first launch shows a warning. Check the installer first, the same way as in Step 1 above, with its own file name. On Windows, SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. On macOS, open **System Settings > Privacy & Security** and choose **Open Anyway**.
 
@@ -406,7 +406,7 @@ Run the second command in that SSH session, then open the address it prints on y
 
 Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo acxelin-qvpn app` in Terminal. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
 
-**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7; the window links to it when it is missing.
+**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7 (the Windows Setup includes it); the window links to it when it is missing.
 
 ## 8. Running it in production
 
@@ -570,7 +570,7 @@ Juniper, Fortinet or Palo Alto gateway.
 ## 12. Limits
 
 - A peer with `classical_fallback` may run a classical tunnel, which is NOT QUANTUM SAFE; the site is quantum safe only for the peers that negotiated hybrid ML-KEM.
-- People's computers need OpenVPN 2.7 or newer built with OpenSSL 3.5 (installed separately); older builds cannot do ML-KEM.
+- People's computers need OpenVPN 2.7 or newer built with OpenSSL 3.5 (included with the Windows Setup, installed separately on macOS and Linux); older builds cannot do ML-KEM.
 - IKE does not sign with ML-DSA certificates: strongSwan 6.1 cannot load them (checked with `deploy/mldsa_ike_check.py`). IKE authenticates with a PSK, and mixes in a PPK, both derived from ML-DSA mutual TLS between the gateways.
 - Phones are not supported.
 - The desktop installers are not code-signed yet.
