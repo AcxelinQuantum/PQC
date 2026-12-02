@@ -217,7 +217,8 @@ class App:
     """One product console: its page, its routes {(method, path): handler(body) -> (status, json)} and its sessions."""
 
     def __init__(self, html, routes, sessions=None, body_limit=1 << 17, limits=None):
-        self.html, self.routes, self.body_limit, self.limits = with_client(html), routes, body_limit, limits or {}
+        self.html, self.body_limit, self.limits = with_client(html), body_limit, limits or {}
+        self.routes = {("GET", "/api/update"): lambda _: (200, {}), **routes}  # no update known until a product offers its Notice
         self.sessions = sessions or Sessions()
 
     def offer(self, notice):
