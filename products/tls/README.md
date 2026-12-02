@@ -6,7 +6,7 @@ Software you install in front of your websites, APIs and databases, so every con
 
 It gives one command, `acxelin-qguard`, and three parts:
 
-- **The guard** (called the `edge` in commands and settings) sits in front of a service and lets in only quantum-safe connections (key exchange X25519MLKEM768, SecP384r1MLKEM1024 or SecP256r1MLKEM768; ML-DSA certificates). The service keeps running as it is.
+- **The guard** (called the `edge` in commands and settings) sits in front of a service and lets in only quantum-safe connections (key exchange X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768 or pure ML-KEM-1024; ML-DSA certificates; `cnsa2` admits ML-KEM-1024 only). The service keeps running as it is.
 - **QCertificate**, the certificate authority, issues, renews and revokes the quantum-safe certificates, and lets devices enrol themselves (EST, RFC 7030; ACME, RFC 8555).
 - **The console** is a local web page for the everyday work: protect a service, see what it sees, turn on enforcement, run QCertificate, and check any connection.
 

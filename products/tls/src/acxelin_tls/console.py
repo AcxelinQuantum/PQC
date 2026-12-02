@@ -29,6 +29,7 @@ from acxelin_core import console as core
 from acxelin_core import update
 from acxelin_core import shell, tls
 from acxelin_core.files import append, write
+from acxelin_core.firstrun import FirstRun, Step
 from acxelin_core.http import explain, hostport
 from acxelin_core.pki import CA, CAError, encrypted, est
 from cryptography import x509
@@ -37,7 +38,7 @@ from cryptography.x509.oid import NameOID
 
 from . import __version__, acme, checks, policies, shadow
 from .checks import browser_setup, expiry
-from .connection import KEYS, PQ_GROUPS, key_name, verdict, why_failed
+from .connection import KEYS, PQ_GROUPS, cnsa2, key_name, verdict, why_failed
 from .edge import Route, load_config, render_config
 
 NAME = re.compile(r"[A-Za-z0-9*._-]{1,253}")
@@ -87,6 +88,10 @@ class TLSConsole:
         self.guard_metrics = None  # the loopback status address it was given when the settings name none
         self.passphrase = None
         self.lock = threading.Lock()
+        self.first_run = FirstRun(self.home, "qguard", [
+            Step("ca", "Create your certificate authority", self._exists),
+            Step("service", "Protect your first service", lambda: any(r.mode == "terminate" for r in self._settings()[0])),
+            Step("check", "Start QGuard and check it")])
         given = os.environ.pop("ACXELIN_TLS_CA_PASSPHRASE", None)  # read once and removed: the browser this opens inherits the environment
         if given and self._exists() and encrypted(self.ca_dir / "ca.key"):
             try:
@@ -550,7 +555,11 @@ class TLSConsole:
             _, rec = ca.issue(host, "server", [host], 397, out=folder)
             self.audit("issue", {"serial": rec.serial, "common_name": host, "kind": "server"})
             cert, key = str(folder / "chain.pem"), str(folder / "key.pem")
-        policy = "transition" if kind == "website" else old.policy if old and old.policy == "cnsa2" else "strict"
+        wants = body.get("cnsa2")
+        if wants is not None and not isinstance(wants, bool):
+            raise ValueError("cnsa2 must be true or false")
+        policy = ("transition" if kind == "website" else "cnsa2" if wants or (wants is None and old and old.policy == "cnsa2")
+                  else "strict")
         partner = kind == "partner"
         changes = dict(name=host, mode="terminate", listen=f"0.0.0.0:{port}", target=target, policy=policy, cert=cert, key=key, sni=[host],
                        forwarded_headers=kind != "tcp", shadow=watch and policy != "transition", fallback_cert=pub, fallback_key=pubkey,
@@ -702,7 +711,10 @@ class TLSConsole:
             ctx.close()
         out["ms"] = round((time.monotonic() - started) * 1000)
         out["quantum_safe"] = out.get("group") in PQ_GROUPS
+        out["cnsa2"] = out["ok"] and cnsa2(out)
         self.audit("test", {"target": target, "ok": out["ok"], "client": out["client"]})
+        if out["ok"] and out["quantum_safe"] and any(hostport(r.listen)[1] == port for r in self._settings()[0] if r.mode == "terminate"):
+            self.first_run.mark("check")
         return 200, out
 
     # --- enrollment: one-time EST tokens and ACME account keys, each shown once
@@ -805,7 +817,7 @@ def build(home, ca_dir=None, settings=None):
               ("POST", "/api/guard/start"): t.start_guard, ("POST", "/api/guard/stop"): t.stop_guard, ("POST", "/api/check"): t.check,
               ("GET", "/api/enrollment"): t.enrollment, ("POST", "/api/enrollment/token"): t.create_token, ("POST", "/api/enrollment/eab"): t.create_eab,
               ("GET", "/api/authority"): t.authority, ("POST", "/api/ca/download"): t.download_ca, ("POST", "/api/ca/lock"): t.lock_ca}
-    return core.App(page(), routes)
+    return core.App(page(), routes | t.first_run.routes())
 
 
 def run(home, port=8902, open_browser=True, ca_dir=None, host="127.0.0.1", settings=None):

@@ -1,7 +1,7 @@
 """What a connection through Acxelin QGuard may negotiate: the product's named policies, handed to the core's TLS mechanism."""
 from acxelin_core.tls import Policy, TLSError
 
-PQC_GROUPS = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768"
+PQC_GROUPS = "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:MLKEM1024"  # pure ML-KEM-1024 last: CNSA 2.0 clients get in, others keep their hybrid
 CIPHERSUITES = "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256"
 
 POLICIES = {

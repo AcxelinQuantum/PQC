@@ -25,6 +25,12 @@ def verdict(info):
     return f"{exchange}, {'quantum-safe' if post_quantum_certificate(key) else 'classical'} certificate ({key})"
 
 
+def cnsa2(info):
+    """True when a connection meets CNSA 2.0: pure ML-KEM-1024, an ML-DSA-87 certificate and AES-256."""
+    return (info.get("group") == "MLKEM1024" and key_name(info.get("peer_key")) == "ML-DSA-87"
+            and info.get("cipher") == "TLS_AES_256_GCM_SHA384")
+
+
 def probe(host, port, name, timeout=3.0, policy="transition"):
     """What the server negotiates with a client that accepts anything and checks nothing: tells "classical certificate" and
     "only classical key exchange" apart from "a certificate from another authority". None when even that fails."""
