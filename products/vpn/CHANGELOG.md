@@ -62,6 +62,10 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   format), instead of making `pki`; `ca`, `invite` and `console --ca` take the same folder. The two products then share one
   revocation list and one passphrase; list the gateway's `users` so QGuard's client certificates are not admitted (manual,
   "Using your QCertificate authority").
+- `kme` (ETSI GS QKD 014) is checked by a conformance test that drives it as the standard's client does. Two mismatches it
+  found are fixed: a request with `extension_mandatory` is refused with 400 and the unsupported names in `details` (it was
+  ignored), and a GET `enc_keys` whose `number` or `size` is not a whole number is refused with 400 (it fell back to the
+  default). Not yet tried with Juniper, Fortinet or Palo Alto gateways; the manual lists what to check on site.
 - `ca issue` makes ML-DSA-87 certificates by default (was ML-DSA-65); existing certificates keep working.
 - Invitations accept the CA's SHA-384 fingerprint (core 2.0) as well as the SHA-256 one in 1.x invitations.
 - The gateway image includes OpenVPN 2.7.9, built from its pinned release tarball against the image's OpenSSL 3.5 (Debian 13's

@@ -55,6 +55,8 @@ The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, 
   app there. Start it with `sudo acxelin-qvpn app` in Terminal (manual, section 12).
 - A revoked site or person keeps access until their gateway has the new CRL: up to 15 seconds, plus `crl_every` when it is fetched.
   The revoked person's app learns it when OpenVPN reconnects, moments after the gateway cuts it off.
+- The key server for existing firewalls (`kme`, ETSI GS QKD 014) passes a conformance test written from the standard, but has
+  not been tried with Juniper, Fortinet or Palo Alto gateways; the manual (section 9) lists what to check on site.
 - Tested in Linux network namespaces and on GitHub's Windows and macOS runners, not on your network.
 
 | In this folder | |

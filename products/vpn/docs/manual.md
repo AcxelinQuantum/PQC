@@ -559,8 +559,28 @@ is derived with HKDF-SHA384 from the secret its ID names and both gateways' SAE 
 
 This is post-quantum key delivery through the QKD interface, not quantum key distribution. The link between a gateway and its
 own key server uses whatever TLS the gateway speaks (TLS 1.2 or 1.3, usually with classical certificates): keep it on the site's
-own network, as you would a QKD key server. It has been tested with this product's own ETSI GS QKD 014 client, not yet with a
-Juniper, Fortinet or Palo Alto gateway.
+own network, as you would a QKD key server.
+
+**What has and has not been tested.** A conformance test drives the key server as ETSI GS QKD 014 V1.1.1's client does: Get
+status, Get key and Get key with key IDs, each by GET and by POST, over TLS 1.2 and 1.3 with a client certificate, every response
+checked against the standard's data formats, and the errors 400, 401 and 503 with the standard's JSON error body (a mandatory
+extension it cannot honour is refused, not ignored). It has **not** been tried with a Juniper, Fortinet or Palo Alto gateway, on
+their hardware or their virtual appliances. Vendors differ in what they do around the standard, so before production an engineer
+should check, on site, with the gateway's own model and release:
+
+1. The gateway's TLS to the key server: which TLS versions, cipher suites and certificate key types it offers, and whether it
+   sends a client certificate whose common name is the SAE ID you put in `saes` (some vendors use another field or a
+   configured name). The key server's own certificate must have the name or address the gateway dials in its SAN.
+2. Which calls it makes: GET or POST, which `size` (bits) and `number` it asks for, and whether it sends `extension_mandatory`
+   (refused here), `additional_slave_SAE_IDs` (refused: `max_SAE_ID_count` is 0) or a path prefix other than `/api/v1/keys/`.
+3. The key IDs it carries in IKE: that the peer gateway asks the other site's server for exactly those IDs, with `dec_keys`, and
+   that each ID is asked for once (a second request is refused with 400).
+4. What it does with an error or no keys yet (503): whether it retries, falls back to its normal IKE keys, or drops the tunnel,
+   and that rekeying after `rotate_minutes` and after a key server restart works.
+5. That both gateways end up with the same key: the tunnel comes up and carries traffic, and the key server logs show the keys
+   delivered (`kme` logs every refusal with its reason).
+
+Send us what you find, and the vendor's request and response logs if anything is refused.
 
 ## 10. When something goes wrong
 

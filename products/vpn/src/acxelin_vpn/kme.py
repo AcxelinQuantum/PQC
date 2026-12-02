@@ -119,9 +119,13 @@ def derive(secret, kid, master_sae, slave_sae, nbytes):
 
 
 class Refused(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, details=None):
         super().__init__(message)
-        self.status = status
+        self.status, self.details = status, details
+
+    def body(self):
+        """The standard's Error data format: a message, and details when there are any."""
+        return {"message": str(self), **({"details": self.details} if self.details else {})}
 
 
 class KME:
@@ -264,7 +268,14 @@ class KME:
         if what == "enc_keys":
             if data.get("additional_slave_SAE_IDs"):
                 raise Refused(400, "keys for more than one other gateway are not supported (max_SAE_ID_count is 0)")
-            num = lambda k: int(q[k]) if q.get(k, "").isdigit() else (data.get(k) if k in data else None)
+            if data.get("extension_mandatory"):  # the standard: a KME that cannot honour a mandatory extension refuses the request
+                unsupported = [k for e in data["extension_mandatory"] if isinstance(e, dict) for k in e] if isinstance(data["extension_mandatory"], list) else []
+                raise Refused(400, "not all extension_mandatory parameters are supported", [{"extension_mandatory_unsupported": unsupported}])
+
+            def num(k):
+                if k in q and not q[k].isdigit():
+                    raise Refused(400, f"{k} must be a whole number")
+                return int(q[k]) if k in q else data.get(k)
             n = num("number")
             return self.enc_keys(caller, sae, 1 if n is None else n, num("size"))
         ids = data.get("key_IDs") if method == "POST" else ([{"key_ID": q["key_ID"]}] if "key_ID" in q else None)
@@ -346,7 +357,7 @@ def serve(kme, listen):
             except Refused as e:
                 kme.counts["refused"] += 1
                 log.warning("%s %s from %s: %s", self.command, u.path, caller or "unknown", e)
-                self.reply(e.status, {"message": str(e)})
+                self.reply(e.status, e.body())
 
         do_GET = do_POST = route
 
