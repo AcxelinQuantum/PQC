@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install openssl@3 && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"; fi
-          if [ "$RUNNER_OS" = Windows ]; then choco install openssl -y --no-progress && echo "ACXELIN_OPENSSL=C:\\Program Files\\OpenSSL-Win64\\bin" >> "$GITHUB_ENV"; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo "ACXELIN_OPENSSL=C:\\Program Files\\Git\\mingw64\\bin" >> "$GITHUB_ENV"  # Git for Windows has OpenSSL 3.5+; Chocolateys openssl package downloads from a dead URL; fi
       - name: A second loopback address, as Linux has, for the per-host limit test
         if: runner.os == 'macOS'
         run: sudo ifconfig lo0 alias 127.0.0.2 up

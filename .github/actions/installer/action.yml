@@ -31,10 +31,10 @@ runs:
       shell: pwsh
       run: |
         $PSNativeCommandUseErrorActionPreference = $false
-        $log = choco upgrade openssl innosetup -y --no-progress 2>&1 | Out-String
+        $log = choco upgrade innosetup -y --no-progress 2>&1 | Out-String
         if ($LASTEXITCODE -notin 0, 3010) { Write-Output "::error title=Acxelin QVPN installer::choco failed ($LASTEXITCODE): $((($log -split "`n") | Select-Object -Last 8) -join ' | ')"; exit 1 }
-        $ssl = Get-ChildItem "$env:ProgramFiles\OpenSSL*\bin\libssl-3-x64.dll", "$env:ProgramFiles\OpenSSL*\libssl-3-x64.dll" -ErrorAction SilentlyContinue | Sort-Object { [version]($_.VersionInfo.ProductVersion -replace '[^0-9.].*', '') } -Descending | Select-Object -First 1
-        if (-not $ssl) { Write-Output "::error title=Acxelin QVPN installer::no libssl-3-x64.dll under $env:ProgramFiles\OpenSSL*"; exit 1 }
+        $ssl = Get-ChildItem "$env:ProgramFiles\Git\mingw64\bin\libssl-3-x64.dll", "$env:ProgramFiles\OpenSSL*\bin\libssl-3-x64.dll" -ErrorAction SilentlyContinue | Sort-Object { [version]($_.VersionInfo.ProductVersion -replace '[^0-9.].*', '') } -Descending | Select-Object -First 1
+        if (-not $ssl) { Write-Output "::error title=Acxelin QVPN installer::no libssl-3-x64.dll in Git for Windows or $env:ProgramFiles\OpenSSL*"; exit 1 }
         Write-Output "::notice title=Acxelin QVPN installer::bundling OpenSSL $($ssl.VersionInfo.ProductVersion) from $($ssl.DirectoryName)"
         python products/vpn/packaging/build.py --openssl $ssl.DirectoryName
         if ($LASTEXITCODE) { exit $LASTEXITCODE }

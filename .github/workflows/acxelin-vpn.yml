@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install openssl@3 && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"; fi
-          if [ "$RUNNER_OS" = Windows ]; then choco install openssl -y --no-progress && echo "ACXELIN_OPENSSL=C:\\Program Files\\OpenSSL-Win64\\bin" >> "$GITHUB_ENV"; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo "ACXELIN_OPENSSL=C:\\Program Files\\Git\\mingw64\\bin" >> "$GITHUB_ENV"  # Git for Windows has OpenSSL 3.5+; Chocolateys openssl package downloads from a dead URL; fi
       - run: pip install ./core "./products/vpn[vpn,desktop,test]"
       - name: Playwright's Chromium and axe-core, for the console and app window journeys
         shell: bash
@@ -147,7 +147,7 @@ jobs:
       - name: OpenVPN for Windows and OpenSSL 3.5+
         shell: pwsh
         run: |
-          choco install openvpn openssl -y --no-progress
+          choco install openvpn -y --no-progress
           $sig = Get-AuthenticodeSignature "$env:ProgramFiles\OpenVPN\bin\openvpn.exe"
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'OpenVPN Inc') { throw "openvpn.exe signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
           & "$env:ProgramFiles\OpenVPN\bin\openvpn.exe" --version | Select-Object -First 2
