@@ -27,7 +27,8 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install openssl@3 && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"; fi
-          if [ "$RUNNER_OS" = Windows ]; then echo "ACXELIN_OPENSSL=C:\\Program Files\\Git\\mingw64\\bin" >> "$GITHUB_ENV"  # Git for Windows has OpenSSL 3.5+; Chocolateys openssl package downloads from a dead URL; fi
+          # Git for Windows has OpenSSL 3.5+; Chocolateys openssl package downloads from a dead URL
+          if [ "$RUNNER_OS" = Windows ]; then echo "ACXELIN_OPENSSL=C:\\Program Files\\Git\\mingw64\\bin" >> "$GITHUB_ENV"; fi
       - run: pip install ./core "./products/verify[mcp,test]" ./products/tls playwright  # QGuard only as a test target
       - run: python -m playwright install chromium
       - run: acxelin-qverify --help
