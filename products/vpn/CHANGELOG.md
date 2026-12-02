@@ -58,6 +58,10 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   Upgrade: nothing to do; a computer that already has OpenVPN 2.7 keeps it, and one with 2.6 is upgraded by OpenVPN's installer.
 - Site key agreement puts CNSA 2.0 first: two 2.0 gateways agree ML-KEM-1024, ML-DSA-87 and AES-256; a 1.x gateway still
   agrees a hybrid ML-KEM group. Sites with a CNSA 2.0 profile on every peer keep admitting CNSA 2.0 alone.
+- `setup --ca DIR` uses an existing certificate authority, such as QGuard's QCertificate folder (both use acxelin-core's CA
+  format), instead of making `pki`; `ca`, `invite` and `console --ca` take the same folder. The two products then share one
+  revocation list and one passphrase; list the gateway's `users` so QGuard's client certificates are not admitted (manual,
+  "Using your QCertificate authority").
 - `ca issue` makes ML-DSA-87 certificates by default (was ML-DSA-65); existing certificates keep working.
 - Invitations accept the CA's SHA-384 fingerprint (core 2.0) as well as the SHA-256 one in 1.x invitations.
 - The gateway image includes OpenVPN 2.7.9, built from its pinned release tarball against the image's OpenSSL 3.5 (Debian 13's

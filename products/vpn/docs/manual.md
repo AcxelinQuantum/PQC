@@ -157,6 +157,36 @@ can see who still needs a new certificate or a newer OpenVPN before you turn `cn
 connection over OpenVPN's management interface on 127.0.0.1, protected by a password it makes at each start; a revoked
 certificate is refused at connection and cut off within `crl_every` seconds.
 
+### Using your QCertificate authority
+
+If you already run Acxelin QGuard, QVPN can issue from its certificate authority, QCertificate, instead of making its own:
+both products keep their CA in the same acxelin-core format. Point QVPN at the folder `acxelin-qguard ca init --dir` made
+(here `C:\acxelin\qcert`, or `/etc/acxelin/qcert` on Linux), and give QVPN that CA's passphrase:
+
+```
+$env:ACXELIN_VPN_CA_PASSPHRASE = "the QCertificate passphrase"     # Linux and macOS: export ACXELIN_VPN_CA_PASSPHRASE=...
+acxelin-qvpn setup vpn.acme.example --ca C:\acxelin\qcert --route 192.168.10.0/24
+acxelin-qvpn ca serve --dir C:\acxelin\qcert --cert acxelin-vpn\gateway\chain.pem --key acxelin-vpn\gateway\key.pem
+acxelin-qvpn invite alice --dir C:\acxelin\qcert --enroll https://vpn.acme.example:9443 --gateway vpn.acme.example:1194
+acxelin-qvpn console --ca C:\acxelin\qcert
+```
+
+`setup --ca` makes no second CA: `gateway.toml` names the QCertificate's `ca.crt` and `crl.pem`, and every other `ca`
+command takes the same folder with `--dir`. Without `ACXELIN_VPN_CA_PASSPHRASE`, QVPN asks for the passphrase.
+
+What sharing means:
+
+- **One revocation list.** Revoking a certificate in either product revokes it for both, and both read the same `crl.pem`.
+  Keep `acxelin-qvpn ca maintain` or QGuard's `ca maintain` running (one is enough) so the list never goes stale; a gateway
+  whose CRL has expired lets nobody in.
+- **One passphrase and one key.** Whoever can issue for QGuard can issue for the VPN, and the reverse. Store the passphrase
+  once, where both administrators get it, and back up the folder once.
+- **Any client certificate of the CA can reach the gateway** unless the gateway lists its people. QGuard's mTLS client
+  certificates come from the same CA, so set `users = ["alice", "bob"]` in the gateway's `[openvpn]`: a certificate that is not
+  listed is refused ("not allowed").
+
+To stop sharing later, make a CA for QVPN (`acxelin-qvpn ca init`), run `setup --force` with it and send everyone a new invitation.
+
 ### Upgrading from 1.x
 
 QVPN 2.0 has no WireGuard remote access: it refuses a 1.x WireGuard invitation and a `[wireguard]` gateway file, and says

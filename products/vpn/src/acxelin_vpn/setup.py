@@ -13,8 +13,9 @@ from acxelin_core.pki import CA
 NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
 
 
-def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), full_tunnel=False, passphrase=None, force=False):
-    """Set up a gateway called `name` in `folder`; returns the configuration file's path."""
+def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), full_tunnel=False, passphrase=None, force=False, ca_dir=None):
+    """Set up a gateway called `name` in `folder`; returns the configuration file's path. `ca_dir` is an existing certificate
+    authority to use instead of `folder`/pki, such as QGuard's QCertificate folder (the same acxelin-core CA format)."""
     from .openvpn import load_gateway
     if not NAME.match(name) or len(name) > 253:
         raise ValueError(f"{name!r} is not a host name: use the name laptops reach the gateway by, such as vpn.acme.example")
@@ -30,7 +31,9 @@ def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), 
     conf = folder / "gateway.toml"
     if conf.exists() and not force:
         raise ValueError(f"{conf} already exists; use --force to replace it (the certificate authority is kept either way)")
-    pki = folder / "pki"
+    pki = Path(ca_dir).resolve() if ca_dir else folder / "pki"
+    if ca_dir and not (pki / "ca.crt").exists():
+        raise ValueError(f"there is no certificate authority in {pki} (no ca.crt): name the folder `ca init` made, or leave out --ca")
     ca = CA(pki, passphrase) if (pki / "ca.crt").exists() else CA.init(pki, f"{name} VPN Root", passphrase=passphrase)
     ca.issue(name, "server", [name] + ([address] if address else []), out=folder / "gateway", replace=force)
     ca.crl()
@@ -56,18 +59,20 @@ def _arg(path):
     return shlex.quote(text)
 
 
-def next_steps(conf, name):
+def next_steps(conf, name, pki=None):
     d = conf.parent
+    pki = Path(pki or d / "pki")
     return (f"Gateway {name} is set up in {d}:\n"
-            f"  pki/          the certificate authority; keep pki/ca.key safe\n"
+            + (f"  pki/          the certificate authority; keep pki/ca.key safe\n" if pki == d / "pki" else
+               f"  the certificate authority in {pki}, shared: its revocation list and passphrase now serve this VPN too\n") +
             f"  gateway/      the gateway's ML-DSA certificate and key\n"
             f"  gateway.toml  its settings, checked\n\n"
             f"Next, on this machine:\n"
             f"  1. Enrollment, where invitations are redeemed (port 9443):\n"
-            f"     acxelin-qvpn ca serve --dir {_arg(d / 'pki')} --cert {_arg(d / 'gateway' / 'chain.pem')} --key {_arg(d / 'gateway' / 'key.pem')}\n"
+            f"     acxelin-qvpn ca serve --dir {_arg(pki)} --cert {_arg(d / 'gateway' / 'chain.pem')} --key {_arg(d / 'gateway' / 'key.pem')}\n"
             f"  2. The gateway (as root, with OpenVPN 2.7 and OpenSSL 3.5 installed):\n"
             f"     acxelin-qvpn gateway --config {_arg(conf)}\n"
             f"  3. Invite someone, and send them the file:\n"
-            f"     acxelin-qvpn invite alice --dir {_arg(d / 'pki')} --enroll https://{name}:9443 --gateway {name}:1194\n"
-            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qvpn console --ca {_arg(d / 'pki')}` shows who is connected once\n"
+            f"     acxelin-qvpn invite alice --dir {_arg(pki)} --enroll https://{name}:9443 --gateway {name}:1194\n"
+            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qvpn console --ca {_arg(pki)}` shows who is connected once\n"
             f"you add the gateway's status address, http://127.0.0.1:9102.")
