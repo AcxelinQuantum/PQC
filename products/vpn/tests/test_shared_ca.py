@@ -12,7 +12,7 @@ from cryptography import x509
 
 from acxelin_core.pki import CA, encrypted, est
 from acxelin_vpn import cli, console, openvpn
-from test_openvpn import Wire
+from test_openvpn import Wire, needs_openssl
 
 PASSPHRASE = "the QCertificate passphrase"
 
@@ -32,6 +32,7 @@ def qcertificate(tmp_path, monkeypatch):
     return root
 
 
+@needs_openssl
 def test_setup_invite_join_and_the_gateway_run_on_the_qcertificate_authority(tmp_path, qcertificate, monkeypatch):
     assert encrypted(qcertificate / "ca.key")
     code, text = run("setup", "vpn.acme.example", "--dir", tmp_path / "vpn", "--ca", qcertificate)
