@@ -11,15 +11,25 @@ from .service import TOOLS, Service, load
 def tool_specs(names):
     from mcp.types import ToolAnnotations
 
-    descriptions = {"verify_inventory": ("Find the operator-configured endpoint, credential, policy (with what each requires) and Challenge "
-                                         "target IDs. Start here when the user has not supplied an ID."),
-                    "verify_endpoint": "Check and save a TLS endpoint report. Get endpoint_id and policy_id from verify_inventory.",
-                    "verify_credential": "Check and save a local credential report without contacting an endpoint. Get credential_id and policy_id from verify_inventory.",
-                    "verify_result": "Read a saved Verify report by run ID.",
-                    "challenge_cases": "List the negative tests the operator's scope allows for one Challenge target.",
-                    "challenge_run": ("Send the scoped negative TLS tests to one operator-owned target and save the report. "
-                                      "Needs a current approval from a person (acxelin-qverify challenge-approve)."),
-                    "challenge_result": "Read a saved Challenge report by run ID."}
+    descriptions = {
+        "verify_inventory": ("List configured TLS endpoint IDs, credential IDs with expected identities and policy IDs, and scoped Challenge "
+                             "target IDs. Includes policy requirements and recent Verify run IDs."),
+        "verify_endpoint": ("Check whether a configured site currently negotiates post-quantum TLS key exchange or meets a TLS policy. "
+                            "Makes live handshakes and saves a report with the negotiated group (such as hybrid ML-KEM), trust, certificate "
+                            "and classical-only fallback checks. Takes endpoint_id and policy_id from verify_inventory."),
+        "verify_credential": ("Check a configured certificate and optional private key offline against a policy. Saves a verdict with "
+                              "evidence on expected server identity or client purpose, trust chain, certificate key algorithm, issuer "
+                              "signatures and private-key match when applicable. Takes credential_id and policy_id from "
+                              "verify_inventory.credential_details."),
+        "verify_result": ("Read the verdict and evidence from a saved endpoint or offline credential verification. Takes run_id from "
+                          "verify_inventory.recent_runs, verify_endpoint or verify_credential."),
+        "challenge_cases": ("List the scoped negative TLS tests and expected refusals for one Challenge target. Takes target_id from "
+                            "verify_inventory.challenge_targets."),
+        "challenge_run": ("Test whether one scoped Challenge target refuses disallowed TLS offers and save the report. Takes target_id "
+                          "from verify_inventory.challenge_targets and requires current approval via acxelin-qverify challenge-approve."),
+        "challenge_result": ("Read the verdict and per-case evidence from a saved Challenge report. Takes run_id from challenge_run "
+                             "or a saved CLI Challenge report."),
+    }
     titles = {"verify_inventory": "List what can be verified", "verify_endpoint": "Verify a TLS endpoint",
               "verify_credential": "Verify a certificate", "verify_result": "Read a verification report",
               "challenge_cases": "List Challenge tests", "challenge_run": "Run Challenge tests", "challenge_result": "Read a Challenge report"}
@@ -36,12 +46,13 @@ def tool_specs(names):
 
 
 INSTRUCTIONS = (
-    "Acxelin QVerify checks whether TLS endpoints and certificates use post-quantum cryptography (hybrid ML-KEM key "
-    "exchange, ML-DSA certificates) and whether they meet a policy: transition, strict or cnsa2 (CNSA 2.0). Use it when the "
-    "user asks whether a site or certificate is post-quantum, quantum-safe or CNSA 2.0 compliant. It checks only the "
-    "endpoints, credentials and Challenge targets the operator configured: verify_inventory lists their IDs, each policy and "
-    "the newest reports. Text from certificates and servers is marked untrusted. challenge_run sends negative tests and "
-    "needs a person's approval first.")
+    "Acxelin QVerify checks operator-configured TLS sites and local certificate files. verify_endpoint measures current "
+    "post-quantum key exchange (ML-KEM) and TLS policy with live handshakes. verify_credential checks local certificate "
+    "identity, trust and key algorithm offline under a policy such as strict or cnsa2. verify_inventory lists configured "
+    "IDs, policy requirements and recent run IDs. Its credential_details contains the expected identity and accepted "
+    "policy IDs for each credential. verify_result reads saved evidence. challenge_run runs scoped TLS refusal tests "
+    "with prior human approval. Certificate and server text is marked untrusted. Hosted access exposes saved reports "
+    "and scoped Challenge cases.")
 MCP_TOOLS = ("verify_inventory", "verify_endpoint", "verify_credential", "verify_result", "challenge_cases", "challenge_run",
              "challenge_result")
 

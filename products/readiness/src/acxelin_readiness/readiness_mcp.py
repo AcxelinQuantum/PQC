@@ -16,26 +16,27 @@ PAGE = {"cursor": ID, "size": {"type": "integer", "minimum": 1, "maximum": 100}}
 PROJECT = {"project_id": ID}
 SNAPSHOT = PROJECT | {"snapshot_id": ID}
 FIELDS = {
-    "projects": ((), PAGE, "List registered project names, saved snapshot IDs for reviewing cryptography, and configured TLS endpoint IDs for grade."),
-    "scan": (("project_id",), PROJECT, "Scan a registered local project and save its assessment. Discover project_id with projects."),
-    "grade": (("endpoint_id",), {"endpoint_id": ID}, "Grade one configured TLS endpoint by ID from projects.endpoints and save its result."),
+    "projects": ((), PAGE, "List registered projects by name, with project_id and saved snapshot IDs. Includes configured TLS endpoint IDs for grade."),
+    "scan": (("project_id",), PROJECT, "Run a fresh cryptography scan of a registered local project and save the assessment. Takes project_id from projects."),
+    "grade": (("endpoint_id",), {"endpoint_id": ID}, "Run a live TLS readiness grade for one configured endpoint and save the result. Takes endpoint_id from projects.endpoints."),
     "findings": (tuple(SNAPSHOT), SNAPSHOT | PAGE | {"severity": ID, "detector": ID, "status": ID, "algorithm": ID,
                                                  "include_tests": {"type": "boolean", "default": True},
                                                  "view": {"enum": ["compact", "full"]}},
-                 "Show what cryptography to fix first in a registered project, ordered by severity (critical first). "
-                 "Get project_id and snapshot_id from projects. Filter by exact algorithm name or exclude test-only findings. "
-                 "Compact pages default to 10 rows; view=full adds remediation. Cursors use the same view and filters."),
+                 "Show what to fix first in a project's saved cryptography scan. Returns snapshot severity totals and findings ranked by severity, "
+                 "with file and line, algorithms and location counts. Filter by exact algorithm or exclude test-only findings. Takes project_id "
+                 "and snapshot_id from projects. Full view adds remediation. Cursors preserve filters and view."),
     "finding": (tuple(SNAPSHOT) + ("finding_id",), SNAPSHOT | {"finding_id": ID},
-                "Read remediation and evidence for one finding. Copy project_id and snapshot_id from projects and finding_id from findings."),
+                "Explain one saved cryptography finding in detail, including why it matters, where it occurs and how to fix it. "
+                "Takes project_id and snapshot_id from projects and finding_id from findings."),
     "compliance": (tuple(SNAPSHOT) + ("framework_id",), SNAPSHOT | PAGE | {"framework_id": ID},
-                   "Read observed compliance evidence. Get project_id and snapshot_id from projects. "
-                   "Supported framework_id values: " + ", ".join(compliance.PROFILES)),
+                   "Show which cryptography requirements in a saved scan have missed or upcoming deadlines or unverified evidence, including "
+                   "CNSA 2.0. Takes project_id and snapshot_id from projects. Supported framework_id values: " + ", ".join(compliance.PROFILES)),
     "changes": (tuple(SNAPSHOT), SNAPSHOT | PAGE | {"previous_snapshot_id": ID, "baseline_id": ID},
-                "Compare a saved scan with its preceding scan. Copy project_id and snapshot_id from projects. "
-                "An omitted previous_snapshot_id defaults to the selected snapshot's predecessor. "
-                "Clients may also use baseline_id as an alias for previous_snapshot_id."),
+                "Show cryptography findings added, resolved, or changed since the preceding scan. Takes project_id and snapshot_id from projects "
+                "and defaults to the saved predecessor. An explicit previous_snapshot_id also comes from projects. baseline_id is its alias."),
     "cbom": (tuple(SNAPSHOT), SNAPSHOT | PAGE,
-             "Read consecutive chunks of a saved CycloneDX CBOM. Get project_id and snapshot_id from projects."),
+             "Export the saved CycloneDX cryptography bill of materials (CBOM) in ordered chunks with its SHA-256 digest, byte size and component count. "
+             "Takes project_id and snapshot_id from projects."),
 }
 
 
@@ -337,11 +338,11 @@ class Tools:
 
 
 INSTRUCTIONS = (
-    "Acxelin QReadiness finds the cryptography in the user's registered projects and says what a quantum computer breaks, "
-    "what is broken today, what to fix first and how (CNSA 2.0 first: ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512). Use "
-    "it when the user asks about post-quantum readiness, weak or quantum-vulnerable cryptography, compliance deadlines, "
-    "scan changes or a CBOM for one of their projects. Start with projects for project and snapshot IDs; it reads only "
-    "registered projects and configured endpoints, never arbitrary paths or hosts. Text from the code is marked untrusted.")
+    "Acxelin QReadiness assesses post-quantum readiness for registered projects. projects maps project names to project and saved "
+    "snapshot IDs and lists configured TLS endpoint IDs. findings answers what to fix first, where it occurs and how often, with "
+    "filters for algorithms and test code. finding explains one result and its remediation. compliance reports missed and upcoming "
+    "deadlines and unverified evidence. changes compares saved scans. cbom returns the CycloneDX export and its digest and size. "
+    "The local server also runs fresh scans of registered projects and grades configured TLS endpoints. Repository text is marked untrusted.")
 TITLES = {"projects": "List projects", "scan": "Scan a project", "findings": "List findings", "finding": "Explain a finding",
           "compliance": "Check compliance deadlines", "changes": "Compare with the previous scan", "cbom": "Export the CBOM",
           "grade": "Grade a TLS endpoint"}

@@ -16,6 +16,9 @@
   `verify_inventory` lists `recent_runs` and the Challenge scope's state; the `needs_approval` refusal gives the command;
   `transition` says it admits classical-only clients; reports name certificate keys and issuer signatures next to their OIDs.
 - Requires acxelin-core 2.0 or newer within 2.x.
+- MCP: tool descriptions distinguish live TLS checks, offline credential verification and saved reports.
+  Use the new `verify_inventory.credential_details` to find the expected identity, purpose and accepted policy IDs
+  for each credential. Existing `credentials` and `policies` ID lists remain available.
 - Approvals and reports bind the scope and inventory by their SHA-384 digest (was SHA-256); approve again after upgrading.
 - Challenge: any case that presents a client certificate and is answered `certificate required` is now INCONCLUSIVE,
   not PASS; `forbidden_signature` with an ML-DSA client credential was counted as a refusal it never tested.

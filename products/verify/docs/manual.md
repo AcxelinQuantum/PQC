@@ -151,7 +151,13 @@ args = ["mcp"]
 | `challenge_run` | `target_id` | **destructive**, open world, needs a current `challenge-approve` approval |
 | `challenge_result` | `run_id` | read-only |
 
-Start with `verify_inventory` to discover IDs and the ten newest reports (`recent_runs`); its `challenge_scope` is `ok`,
+Use `verify_inventory` to discover IDs and the ten newest Verify reports (`recent_runs`). Its `credential_details`
+lists each `credential_id`, server or client purpose, configured server identity (null for clients), and accepted
+`policy_ids`. For an offline strict check, pass that `credential_id` and `policy_id = "strict"` to `verify_credential`.
+The inventory shows the expected identity from configuration. The verification report records the trust and identity
+checks, key algorithm, and other applicable credential checks.
+
+The inventory's `challenge_scope` is `ok`,
 `not configured` or `invalid`. `challenge_run` does nothing until a person runs `challenge-approve` for
 that target; the approval names the target, expires, counts runs and lapses if the scope changes. A refusal says which
 kind it is in `reason`: `unknown_id`, `out_of_scope`, `malformed`, `needs_approval` or `invalid`, in fixed words that never
