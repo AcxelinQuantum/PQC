@@ -23,6 +23,7 @@ crl = "pki/crl.pem"
 # crl_url = "http://ca.internal:8080/crl.pem"
 # crl_every = 60
 proxy_protocol = false              # true: tell the upstream the real client address (nginx, HAProxy)
+# http2 = true                      # offer h2 and relay it unchanged to a target speaking HTTP/2 without TLS (h2c); not with forwarded_headers
 max_connections = 512
 idle_timeout = 3600                  # seconds without traffic before a connection is closed
 first_data_timeout = 30             # seconds after the handshake for either side to send something (frees slots held by silent connections)
