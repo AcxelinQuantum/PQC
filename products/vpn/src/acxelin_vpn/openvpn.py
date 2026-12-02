@@ -39,11 +39,14 @@ SUITE = "TLS_AES_256_GCM_SHA384"
 DATA = "AES-256-GCM"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 INTERFACE = re.compile(r"^(tun[0-9]{1,3}|null)$")
-HANDSHAKE = re.compile(r"(?:^|\s)(?:[a-z]+[46]?(?:-server)?:)?(?:\[(?P<ip6>[0-9a-fA-F:]+)\]|(?P<ip>[0-9.]+)):(?P<port>\d+) "
+# A peer OpenVPN already knows is prefixed with its certificate name (alice/203.0.113.5:50000); 2.7 logs ML-KEM as "key agreement"
+HANDSHAKE = re.compile(r"(?:^|\s)(?:[A-Za-z0-9._@-]+/)?(?:[a-z]+[46]?(?:-server)?:)?(?:\[(?P<ip6>[0-9a-fA-F:]+)\]|(?P<ip>[0-9.]+)):(?P<port>\d+) "
                        r"Control Channel: .*peer certificate: \d+ bits (?P<cert>[A-Za-z0-9-]+), signature: (?P<sig>[A-Za-z0-9-]+).*"
-                       r"peer temporary key: \d+ bits (?P<kex>[A-Za-z0-9-]+)")
+                       r"(?:key agreement|peer temporary key: \d+ bits)[: ]+(?P<kex>[A-Za-z0-9-]+)")
 KEM = {"MLKEM1024": "ML-KEM-1024", "MLKEM768": "ML-KEM-768", "MLKEM512": "ML-KEM-512"}  # OpenSSL logs both spellings
 LIVE = {"users", "routes", "dns", "access", "full_tunnel"}  # sites also change kernel routes: restart
+SHARED = ("another device connected with the same certificate name and replaced this one; two devices sharing one identity keep "
+          "replacing each other: give each device its own invitation with its own name")
 
 
 def posix(path):
@@ -148,7 +151,7 @@ def server_config(cfg, password_file):
              "tls-version-min 1.3", f"tls-groups {CNSA_GROUPS if cfg.cnsa2_only else GROUPS}", f"tls-ciphersuites {SUITE}",
              f"data-ciphers {DATA}", "tls-cert-profile preferred", f'ca "{posix(cfg.ca)}"', f'cert "{posix(cfg.cert)}"', f'key "{posix(cfg.key)}"',
              "dh none", "remote-cert-tls client", f'management {mhost} {mport} "{posix(str(password_file))}"', "management-client-auth",
-             "auth-user-pass-optional", "keepalive 10 60", "persist-key", "verb 3"]
+             "auth-user-pass-optional", "keepalive 10 60", "verb 3"]  # 2.7 always keeps the key; persist-key only logs a deprecation
     if host not in ("0.0.0.0", "::"):
         lines.append(f"local {host}")
     lines += [f"route {n.network_address} {n.netmask}" for n in (ipaddress.ip_network(s) for v in cfg.sites.values() for s in v)]
@@ -175,7 +178,7 @@ def client_profile(gateway_name, endpoint, folder, addresses=None):
     remotes = [f"remote {ipaddress.ip_address(a)} {port}" for a in addresses] if addresses else [f"remote {host} {port}"]
     folder = Path(folder)
     block = lambda tag, path: f"<{tag}>\n{Path(path).read_text(encoding='utf-8').strip()}\n</{tag}>"
-    return "\n".join(["client", "dev tun", "proto udp", *remotes, "nobind", "persist-key", "resolv-retry infinite",
+    return "\n".join(["client", "dev tun", "proto udp", *remotes, "nobind", "auth-nocache", "resolv-retry infinite",
                       "remote-cert-tls server", f"verify-x509-name {gateway_name} name", "tls-version-min 1.3",
                       f"tls-groups {GROUPS}", f"tls-ciphersuites {SUITE}", f"data-ciphers {DATA}", "tls-cert-profile preferred",
                       "verb 3", block("ca", folder / "ca.crt"), block("cert", folder / "chain.pem"), block("key", folder / "key.pem")]) + "\n"
@@ -200,6 +203,8 @@ class Gateway:
         self.started = time.time()
         self.password = secrets.token_urlsafe(32)
         self.own_chain = self.chain_algorithms()
+        self.label_wait = 5.0  # how long a connection waits for OpenVPN's log to say what it negotiated before it is labelled
+        self.issued, self.index_seen, self.replaced = {}, None, {}
 
     def chain_algorithms(self):
         """True when the gateway's own certificate chain and CA are ML-DSA-87, without which no connection is CNSA 2.0."""
@@ -246,9 +251,57 @@ class Gateway:
                 self.handshakes[source] = seen
                 while len(self.handshakes) > 4096:
                     self.handshakes.pop(next(iter(self.handshakes)))
-                for c in self.clients.values():  # the log line can arrive after the connection was decided
-                    if c["source"] == source:
-                        c.update(certificate_algorithm=seen[0], key_exchange=seen[1], cnsa2=self.own_chain and seen == ("ML-DSA-87", "ML-KEM-1024"))
+                late = [cid for cid, c in self.clients.items() if c["source"] == source]
+                for cid in late:  # the log line can arrive after the connection was decided
+                    self.clients[cid].update(certificate_algorithm=seen[0], key_exchange=seen[1], cnsa2=self.cnsa2(*seen))
+            for cid in late:
+                self.label(cid)
+
+    def cnsa2(self, cert, kex):
+        """True, False, or None while OpenVPN has not logged the handshake yet. With cnsa2_only, OpenSSL itself admits nothing
+        else (environment()), so a connection is CNSA 2.0 whatever the log says."""
+        if not self.own_chain:
+            return False
+        if cert is None and kex is None:
+            return True if self.cfg.cnsa2_only else None
+        return (cert, kex) == ("ML-DSA-87", "ML-KEM-1024")
+
+    def label(self, cid, final=False):
+        """Say once whether a connection is CNSA 2.0, as soon as it is known; `final` (label_wait after it was admitted) settles
+        one OpenVPN never logged as not reported."""
+        with self.lock:
+            c = self.clients.get(cid)
+            if not c or c.get("labelled") or (c["cnsa2"] is None and not final):
+                return
+            c["labelled"] = True
+            if c["cnsa2"] is None:
+                c["cnsa2"] = False
+            cnsa2, cert, kex = c["cnsa2"], c["certificate_algorithm"], c["key_exchange"]
+            if not cnsa2:
+                self.counts["not_cnsa2"] += 1
+        if cnsa2:
+            log.info("%s: connected at %s, CNSA 2.0 (%s)", c["name"], c["address"],
+                     f"{cert}, {kex}" if cert else "cnsa2_only: OpenSSL admits only ML-DSA-87 and ML-KEM-1024")
+        else:
+            log.warning("%s: connected at %s with %s and %s: quantum-safe but not CNSA 2.0", c["name"], c["address"],
+                        cert or "an unreported certificate", kex or "an unreported key exchange")
+
+    def superseded(self, cn, serial):
+        """True when the CA next to this gateway's ca.crt has since issued `cn` a newer certificate: a new invitation was
+        redeemed for that name, so the older certificate no longer gets in. Without that CA folder, only the CRL decides."""
+        index = Path(self.cfg.ca).parent / "index.json"
+        try:
+            seen = index.stat().st_mtime_ns
+            if seen != self.index_seen:
+                newest = {}
+                for r in json.loads(index.read_text(encoding="utf-8")):
+                    if r.get("kind") == "client" and r.get("status") == "valid":
+                        newest.setdefault(r["common_name"], []).append(int(r["serial"], 16))
+                self.issued, self.index_seen = newest, seen
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
+        mine = self.issued.get(cn, [])
+        return serial in mine and serial != mine[-1]
 
     def handle(self, line):
         """One line from the management interface."""
@@ -301,9 +354,17 @@ class Gateway:
             if verdict != "ok":
                 self.counts["revoked_refused" if verdict == "revoked" else "refused"] += 1
                 return self.deny(cid, kid, cn, source, "revoked" if verdict == "revoked" else "revocation list unusable")
+        if serial is not None and self.superseded(cn, serial):
+            self.counts["replaced_refused"] += 1
+            log.warning("%s: refused an older certificate (%x) for this name: a newer invitation for %s was redeemed, so only the "
+                        "device that redeemed it gets in", cn, serial, cn)
+            return self.deny(cid, kid, cn, source, "replaced")
         cert, kex = self.handshakes.get(source, (None, None))
-        cnsa2 = self.own_chain and cert == "ML-DSA-87" and kex == "ML-KEM-1024"
         with self.lock:
+            before = self.clients.get(cid)
+            if cert is None and before:  # a renegotiation keeps what the first handshake was seen to use
+                cert, kex = before["certificate_algorithm"], before["key_exchange"]
+            cnsa2 = self.cnsa2(cert, kex)
             try:
                 ip = self.lease(cn)
             except CAError as e:
@@ -319,8 +380,15 @@ class Gateway:
                     self.clients.pop(other)
                     self.send(f"client-kill {other}")
                     self.counts["replaced_devices"] += 1
+                    self.replaced[cn] = {"by": source, "replaced": c["source"], "time": int(time.time()),
+                                         "times": self.replaced.get(cn, {}).get("times", 0) + 1}
+                    log.warning("%s: the device at %s was disconnected because another device (%s) connected with the same "
+                                "certificate name; two devices sharing one identity keep replacing each other. Give each device "
+                                "its own invitation with its own name", cn, c["source"], source)
+                    self.event("replaced", cn, source=source, replaced=c["source"])
             self.clients[cid] = {"name": cn, "serial": serial, "address": ip, "since": time.time(), "source": source,
-                                 "certificate_algorithm": cert, "key_exchange": kex, "cnsa2": cnsa2}
+                                 "certificate_algorithm": cert, "key_exchange": kex, "cnsa2": cnsa2,
+                                 "labelled": bool(before and before.get("labelled"))}
         lines = [f"ifconfig-push {ip} {self.cfg.network.netmask}"]
         if self.cfg.full_tunnel:
             lines.append('push "redirect-gateway def1"')
@@ -334,11 +402,13 @@ class Gateway:
             return
         self.send(f"client-auth {cid} {kid}\n" + "\n".join(lines) + "\nEND")
         self.counts["connections"] += 1
-        if not cnsa2:
-            self.counts["not_cnsa2"] += 1
-            log.warning("%s: connected at %s with %s and %s: quantum-safe but not CNSA 2.0", cn, ip, cert or "an unreported certificate",
-                        kex or "an unreported key exchange")
-        self.event("connected", cn, address=ip, source=source, cnsa2=cnsa2)
+        self.event("connected", cn, address=ip, source=source, **({} if cnsa2 is None else {"cnsa2": cnsa2}))
+        if cnsa2 is None:  # OpenVPN's log line about this handshake has not been read yet: label it when it is
+            t = threading.Timer(self.label_wait, self.label, (cid, True))
+            t.daemon = True
+            t.start()
+        else:
+            self.label(cid)
 
     def restricted(self, cfg):
         return {cn: (self.leases[cn], list(nets)) for cn, nets in cfg.access.items() if cn in self.leases}
@@ -493,16 +563,17 @@ class Gateway:
         out = {c["name"]: {"name": c["name"], "address": c["address"], "connected_s": int(now - c["since"]),
                            "certificate": format(c["serial"], "x") if c["serial"] is not None else None,
                            "certificate_algorithm": c["certificate_algorithm"], "key_exchange": c["key_exchange"], "cnsa2": c["cnsa2"]}
+               | ({"replaced_another_device": self.replaced[c["name"]] | {"why": SHARED}} if c["name"] in self.replaced else {})
                for c in self.clients.values()}
         return out | {"_events": dict(self.counts), "_gateway": {"started": int(self.started), "transport": "openvpn",
-                                                                 "cnsa2_only": self.cfg.cnsa2_only,
+                                                                 "cnsa2_only": self.cfg.cnsa2_only, "replaced": self.replaced,
                                                                  "history": audit.recent(Path(self.cfg.state).parent, 50)}}
 
     def metrics(self):
         clients = list(self.clients.values())
         lines = ["# TYPE acxelin_vpn_openvpn_clients gauge", "# TYPE acxelin_vpn_openvpn_events_total counter",
-                 f'acxelin_vpn_openvpn_clients{{cnsa2="true"}} {sum(c["cnsa2"] for c in clients)}',
-                 f'acxelin_vpn_openvpn_clients{{cnsa2="false"}} {sum(not c["cnsa2"] for c in clients)}']
+                 f'acxelin_vpn_openvpn_clients{{cnsa2="true"}} {sum(c["cnsa2"] is True for c in clients)}',
+                 f'acxelin_vpn_openvpn_clients{{cnsa2="false"}} {sum(c["cnsa2"] is False for c in clients)}']
         lines += [f'acxelin_vpn_openvpn_events_total{{event="{k}"}} {v}' for k, v in self.counts.items()]
         return "\n".join(lines) + "\n"
 
@@ -515,7 +586,9 @@ def install_hint(system):
     return {"Windows": "OpenVPN 2.7 is included with the Acxelin QVPN Setup for Windows: run the Setup again, which installs it "
                        f"when it is missing, or install it from {DOWNLOAD}, then try again",
             "Darwin": "Install OpenVPN 2.7: `brew install openvpn`, or Tunnelblick, then try again"}.get(
-        system, "Install OpenVPN 2.7: `sudo apt install openvpn` (or your distribution's package), then try again")
+        system, "Install OpenVPN 2.7: `sudo apt install openvpn` (or your distribution's package; Ubuntu 26.04 has 2.7, while "
+                "Debian 13 and Ubuntu 24.04 need OpenVPN's own repository first, https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos), "
+                "then try again")
 
 
 def version(path):
@@ -549,7 +622,9 @@ PUSHED = re.compile(r"PUSH_REPLY,(?P<options>[^']*)")
 DEVICE = re.compile(r"(?:TUN/TAP device|Opened utun device) (?P<dev>[A-Za-z0-9]+)")
 REFUSED = {"revoked": "this computer's certificate has been revoked: ask your administrator for a new invitation",
            "not allowed": "the gateway does not admit this certificate: ask your administrator to add you",
-           "revocation list unusable": "the gateway cannot read its revocation list, so it lets no one in: tell your administrator"}
+           "revocation list unusable": "the gateway cannot read its revocation list, so it lets no one in: tell your administrator",
+           "replaced": "a newer invitation for this name was used on another device, so this computer's older certificate no longer "
+                       "gets in: open the newest invitation here, or ask your administrator for one with its own name"}
 
 
 class Client:
@@ -697,6 +772,9 @@ class Client:
         import os
         import tempfile
         backoff = 2
+        if self.status_file:  # `acxelin-qvpn status` counts a file older than 30 s as a client that stopped
+            threading.Thread(target=lambda: [self.report() for _ in iter(lambda: self.stop.wait(10), True)], daemon=True,
+                             name="status").start()
         with tempfile.TemporaryDirectory(prefix="qvpn-") as temp:
             profile, askpass = Path(temp) / "qvpn.ovpn", None
             if self.passphrase:
@@ -714,6 +792,7 @@ class Client:
                 self.process = subprocess.Popen(self.command(profile, askpass, (self.management, secret)), stdout=subprocess.PIPE,
                                                 stderr=subprocess.STDOUT, text=True, errors="replace", env=os.environ.copy())
                 for line in self.process.stdout:
+                    log.debug("openvpn: %s", line.rstrip())
                     self.feed(line)
                     if self.stop.is_set():
                         break

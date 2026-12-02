@@ -60,14 +60,38 @@ def administrator():
     return os.geteuid() == 0
 
 
+def program(argv0=None):
+    """How to type this command as root: sudo's own PATH (secure_path) leaves out a per-user install such as ~/.local/bin, so on
+    Linux and macOS it is the absolute path; on Windows an administrator terminal has the same PATH."""
+    import shutil
+    import sys
+    argv0 = argv0 or sys.argv[0]
+    name = Path(argv0).name
+    if os.name == "nt" or not name.startswith("acxelin-"):
+        return "acxelin-qvpn"
+    found = shutil.which(name) or (str(Path(argv0).resolve()) if Path(argv0).is_file() else None)
+    return found or "acxelin-qvpn"
+
+
+def as_root(args):
+    """`args` as an administrator types it: sudo and the absolute path on Linux and macOS."""
+    return args.replace("acxelin-qvpn", program(), 1) if os.name == "nt" else f"sudo {args.replace('acxelin-qvpn', program(), 1)}"
+
+
 def preflight(command):
     """What must hold before a tunnel can be configured; `command` is what to run again once it does."""
     if not administrator():
-        raise ValueError(f"connecting changes this machine's network, which needs administrator rights. Open an administrator terminal "
-                         f"(Windows: Run as administrator; Linux/macOS: sudo) and run: {command}")
-    from .openvpn import find_openvpn, install_hint
-    if not find_openvpn():
+        raise ValueError("connecting changes this machine's network, which needs administrator rights. "
+                         + ("Open an administrator terminal (Run as administrator) and run: " if os.name == "nt" else "Run: ")
+                         + as_root(command))
+    from .openvpn import find_openvpn, install_hint, version
+    path = find_openvpn()
+    if not path:
         raise ValueError(f"OpenVPN 2.7 or newer is not installed on this computer. {install_hint(platforms.system())}: {command}")
+    found = version(path)
+    if found and found < (2, 7):
+        raise ValueError(f"OpenVPN {found[0]}.{found[1]} at {path} is too old: QVPN needs OpenVPN 2.7 or newer for ML-KEM. "
+                         f"{install_hint(platforms.system())}: {command}")
 
 
 def device_for(invitation, device=None):

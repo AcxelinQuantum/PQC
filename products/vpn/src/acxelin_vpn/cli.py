@@ -98,12 +98,18 @@ def running_window(interface, method="GET", path="/api/state"):
 def cmd_setup(a):
     from . import setup
     from .ca_commands import ca_passphrase
+    if a.gateway:
+        if a.ca or a.no_encrypt or a.dir != "acxelin-vpn":
+            raise ValueError("--gateway keeps everything where the systemd units expect it (/etc/acxelin-vpn, /var/lib/acxelin-vpn), "
+                             "with its own CA whose passphrase is kept for the services: leave out --dir, --ca and --no-encrypt")
+        print(setup.system_gateway(a.name, a.address, a.pool, a.route, a.dns, a.full_tunnel, a.force))
+        return 0
     pki = Path(a.ca or Path(a.dir) / "pki")
     if a.ca and not (pki / "ca.crt").exists():
         raise ValueError(f"there is no certificate authority in {pki} (no ca.crt): name the folder `ca init` made, or leave out --ca")
     passphrase = None if a.no_encrypt and not a.ca else ca_passphrase(pki, new=not (pki / "ca.crt").exists())
     conf = setup.gateway(a.dir, a.name, a.address, a.pool, a.route, a.dns, a.full_tunnel, passphrase, a.force, a.ca)
-    print(setup.next_steps(conf, a.name, pki.resolve()))
+    print(setup.next_steps(conf, a.name, pki.resolve(), a.route))
     return 0
 
 
@@ -128,6 +134,9 @@ def cmd_invite(a):
     data, expires = join.make(CA(a.dir), a.name, a.enroll, a.gateway, a.server_name, a.hours)
     write(out, data, secret=True)
     audit.record(a.dir, "invite", name=a.name, expires=expires, token=join.token_id(data))
+    ca_commands.keep_owner(a.dir)
+    if os.name != "nt" and os.geteuid() == 0 and os.environ.get("SUDO_UID") and not out.is_symlink():  # the file is the administrator's
+        os.chown(out, int(os.environ["SUDO_UID"]), int(os.environ.get("SUDO_GID", os.environ["SUDO_UID"])), follow_symlinks=False)
     print(f"wrote {out}: it lets {a.name} enroll once before {expires} and then connect to {a.gateway}.\n"
           f"Send it through a channel you trust (it holds a one-time token and the CA fingerprint the device will trust).\n"
           f"On the device, in an administrator terminal: acxelin-qvpn join {out.name}")
@@ -159,27 +168,32 @@ def cmd_join(a):
     return openvpn_connect(device, inv["gateway_name"], inv["gateway"], passphrase, a.no_apply)
 
 
-def openvpn_connect(device, gateway_name, endpoint, passphrase, no_apply=False):
-    """Linux: run OpenVPN in the foreground with this computer's profile. Windows and macOS: write the profile for OpenVPN GUI
-    or Tunnelblick, which hold the tunnel there."""
-    import subprocess
-    import tempfile
+def openvpn_connect(device, gateway_name, endpoint, passphrase, no_apply=False, interface="qvpn", client=None):
+    """Linux: hold the tunnel here, as the VPN window does, saying in one line when it is protected and with what (OpenVPN's
+    own log with --verbose). Windows and macOS: write the profile for OpenVPN GUI or Tunnelblick, which hold the tunnel there."""
     from acxelin_core.files import write
-    from . import openvpn
+    from . import openvpn, platforms
     profile = Path(device) / "qvpn.ovpn"
     write(profile, openvpn.client_profile(gateway_name, endpoint, device).encode(), secret=True)
     if no_apply or platform.system() != "Linux":
         print(f"wrote {profile}. Import it into OpenVPN GUI (Windows: OpenVPN 2.7 or newer) or Tunnelblick (macOS), then connect there; "
               "both need OpenSSL 3.5 or newer for ML-KEM and ML-DSA.")
         return 0
-    command = [os.environ.get("ACXELIN_OPENVPN") or "openvpn", "--config", str(profile)]
-    with tempfile.TemporaryDirectory(prefix="qvpn-") as temp:
-        if passphrase:  # an owner-only file OpenVPN reads once at start, removed when it stops
-            secret = Path(temp) / "askpass"
-            write(secret, passphrase.encode() if isinstance(passphrase, str) else passphrase, secret=True)
-            command += ["--askpass", str(secret)]
-        print(f"Connecting to {endpoint} with OpenVPN as {Path(device).name}. Ctrl+C disconnects.", flush=True)
-        return subprocess.call(command)
+    done = threading.Event()
+
+    def said(s):
+        print(describe_vpn(s), flush=True)
+        if s["state"] == "not_protected" and s.get("error") and c.refused:
+            done.set()
+    secret = passphrase.encode() if isinstance(passphrase, str) else passphrase
+    c = client or openvpn.Client(gateway_name, endpoint, device, key_passphrase=secret, on_status=said,
+                                 status_file=platforms.folder() / f"{interface}.status.json")
+    c.on_status = said
+    print(f"Starting OpenVPN as {Path(device).name}; Ctrl+C disconnects.", flush=True)
+    threading.Thread(target=lambda: (c.run(), done.set()), daemon=True, name="openvpn").start()
+    run_until_signal(done.wait, lambda: (c.close(), done.set()))
+    c.close()
+    return 1 if c.refused else 0
 
 
 def openvpn_gateway(a):
@@ -221,11 +235,8 @@ def cmd_app(a):
     from acxelin_core.files import write
     from . import app, join
     window = app.App(a.invitation, a.folder, interface=a.interface, apply=not a.no_apply)
-    held, running = app.claim(window.folder, f"{a.interface}.app")
+    held, url = claim_window(window.folder, a.interface)
     if not held:
-        if not running:
-            raise ValueError(f"another `acxelin-qvpn app` holds {a.interface}; stop it, or use --interface")
-        url = f"http://127.0.0.1:{running['port']}/#{app.request(running['port'], running['token'], 'POST', '/api/ticket')['ticket']}"
         print(f"The VPN window for {a.interface} is already running: {url}", flush=True)
         if not a.no_browser:
             open_in_browser(url, window.folder)
@@ -262,6 +273,27 @@ def cmd_app(a):
             record.unlink(missing_ok=True)
         held.close()
     return 0
+
+
+def claim_window(folder, interface, wait=20.0):
+    """(the lock to hold, None), or (None, the running window's address). A window still stopping (Ctrl+C a moment ago: it is
+    disconnecting OpenVPN) refuses connections while it holds the lock, so wait for it to let go rather than fail."""
+    import time
+    from . import app
+    deadline = time.monotonic() + wait
+    while True:
+        held, running = app.claim(folder, f"{interface}.app")
+        if held:
+            return held, None
+        if running:
+            try:
+                return None, f"http://127.0.0.1:{running['port']}/#{app.request(running['port'], running['token'], 'POST', '/api/ticket')['ticket']}"
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if time.monotonic() > deadline:
+            raise ValueError(f"another `acxelin-qvpn app` holds {interface} and does not answer: it may still be stopping. Wait a "
+                             "few seconds and run it again, or stop that process, or use --interface")
+        time.sleep(0.5)
 
 
 def cmd_desktop(a):
@@ -363,7 +395,10 @@ def cmd_inventory(a):
 
 
 def cmd_doctor(a):
-    machine = checks.prerequisites("gateway" if a.config else "admin" if a.ca else None)  # checking a CA folder: the administrator's machine
+    machine = checks.prerequisites("gateway" if a.config or a.gateway else "admin" if a.ca else None)  # a CA folder: the administrator's machine
+    listen = [load_listen(f) for f in a.config]
+    if a.gateway or any(listen):
+        machine += checks.gateway_ready(next((x for x in listen if x), "0.0.0.0:1194"))
     results = [r for d in a.ca for r in checks.ca(d)] + [r for f in a.config for r in checks.config(f)]
     broken = any(r["level"] == "fail" for r in machine)
     fails, warns = sum(r[0] == "fail" for r in results), sum(r[0] == "warn" for r in results)
@@ -378,6 +413,16 @@ def cmd_doctor(a):
         print(f"{mark[r['level']]}  {r['message'].rstrip('.')}" + (f". {r['action']}" if r["action"] else ""))
     print(f"\n{sum(r['level'] == 'fail' for r in rows)} problem(s), {sum(r['level'] == 'warn' for r in rows)} warning(s)")
     return code
+
+
+def load_listen(path):
+    """The OpenVPN gateway's listen address in `path`, or None for a site configuration or one that does not load."""
+    from acxelin_core.config import read_toml
+    try:
+        d = read_toml(path).get("openvpn")
+    except (OSError, ValueError):
+        return None
+    return d.get("listen", "0.0.0.0:1194") if isinstance(d, dict) else None
 
 
 HELP = {
@@ -398,11 +443,13 @@ HELP = {
 START = """Acxelin QVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people, with a desktop app.
 
 Start here:
-  acxelin-qvpn doctor                  check that this machine can run a gateway or join one
-  acxelin-qvpn ca init --name NAME     the certificate authority for gateways and people
-  acxelin-qvpn invite NAME ...         administrator: one file that lets a person join
-  acxelin-qvpn join NAME.acxinvite     on the person's computer: enroll and connect in one step
-  acxelin-qvpn --help                  every command (up, gateway, app, desktop, status ...)"""
+  acxelin-qvpn doctor                       check that this machine can run a gateway or join one
+  acxelin-qvpn setup NAME --gateway --route CIDR
+                                            on the Linux gateway, with sudo: CA, enrollment and gateway as services
+  acxelin-qvpn invite NAME ...              administrator: one file that lets a person join (setup prints it)
+  acxelin-qvpn join NAME.acxinvite          on the person's computer: enroll and connect in one step
+  acxelin-qvpn --help                       every command (setup, gateway, app, desktop, status, ca ...)
+With sudo, type the command's full path (`command -v acxelin-qvpn` prints it): sudo does not search ~/.local/bin."""
 
 
 def parser():
@@ -418,6 +465,8 @@ def parser():
     p.add_argument("--ca", action="append", default=[], metavar="DIR", help="a CA folder to check (repeatable)")
     p.add_argument("--config", action="append", default=[], metavar="FILE", help="a site or gateway configuration to check (repeatable)")
     p.add_argument("--strict", action="store_true", help="exit 1 on warnings")
+    p.add_argument("--gateway", action="store_true", help="also check that this Linux machine can be the OpenVPN gateway: OpenVPN 2.7 "
+                                                          "with OpenSSL 3.5, the tun device, IP forwarding and its ports (implied by an [openvpn] --config)")
     p.add_argument("--json", action="store_true")
     p = v.add_parser("up", help="run a site: key agreement, rotation, revocation, metrics")
     p.add_argument("--config", required=True, help="site TOML (see config/site-hq.toml)")
@@ -441,6 +490,8 @@ def parser():
     p.add_argument("--ca", metavar="DIR", help="use this existing CA folder instead of making one, such as QGuard's QCertificate CA")
     p.add_argument("--no-encrypt", action="store_true", help="leave a new CA key unencrypted (by default it is encrypted)")
     p.add_argument("--force", action="store_true", help="replace an existing gateway.toml and gateway certificate (the CA is kept)")
+    p.add_argument("--gateway", action="store_true", help="Linux, as root: also install and start the CA's enrollment service, the "
+                                                          "gateway and daily CA maintenance as systemd services, then print the first invitation command")
     p = v.add_parser("invite", parents=[common], help="administrator: one file that lets a person enroll and connect with `join`")
     p.add_argument("name", help="the person's or device's certificate name (also add it to the gateway's users list, if it has one)")
     p.add_argument("--enroll", required=True, metavar="URL", help="the enrollment service, https://host:9443 (see `ca serve`)")

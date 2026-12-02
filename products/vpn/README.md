@@ -32,13 +32,21 @@ app. The manual covers all three.
 
 ## First steps
 
+On the Linux machine that will be the gateway:
+
 ```
-acxelin-qvpn doctor
-acxelin-qvpn setup vpn.acme.example --route 192.168.10.0/24
+acxelin-qvpn doctor --gateway
+sudo "$(command -v acxelin-qvpn)" setup vpn.acme.example --gateway --route 192.168.10.0/24
 ```
 
-`setup` creates the certificate authority, the gateway's certificate and a checked `gateway.toml`, then prints the commands
-that start enrollment and the gateway and invite the first person.
+`setup --gateway` creates the certificate authority, the gateway's and the enrollment service's certificates and a checked
+`gateway.toml` where the shipped systemd units expect them, starts enrollment, the gateway and daily CA maintenance as services,
+and prints the command that invites the first person. sudo does not search `~/.local/bin`, where the installer puts the
+command, so give its full path as above. Plain `acxelin-qvpn setup vpn.acme.example` (any system, no root) only writes the
+files into `./acxelin-vpn` and prints the commands to start each part yourself.
+
+On a person's Linux computer, `sudo "$(command -v acxelin-qvpn)" join alice.acxinvite` enrols, connects and prints
+"Protected" with the key exchange and whether the connection is CNSA 2.0; `acxelin-qvpn status` reports it from any account.
 
 The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, the console, the app and production.
 `docs/threat-model.md` says what is and is not protected.
@@ -51,6 +59,10 @@ The manual (`docs/manual.md`) covers two sites and a laptop in fifteen minutes, 
   Windows 11 with OpenVPN 2.7.9 (OpenSSL 3.6.5), including a real tunnel; not yet on macOS.
 - IKE authenticates with a PSK and a PPK derived from ML-DSA mutual TLS, not with ML-DSA certificates: strongSwan 6.1 cannot load them.
 - Phones are not supported. The desktop installers are not code-signed yet.
+- `setup --gateway` needs Linux with systemd and root, and copies the environment it runs from to `/opt/acxelin-vpn`; the
+  networks behind the gateway still need a route back to the laptops' pool (or NAT on the gateway), which it does not set up.
+- A gateway refuses an older certificate for a name only when it can read the CA's `index.json` (the CA on the same machine,
+  as `setup` makes it); elsewhere revoke the old certificate.
 - **macOS: the tray cannot start the VPN service from the Applications folder**, because any administrator account can replace an
   app there. Start it with `sudo acxelin-qvpn app` in Terminal (manual, section 12).
 - A revoked site or person keeps access until their gateway has the new CRL: up to 15 seconds, plus `crl_every` when it is fetched.
