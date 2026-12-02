@@ -1,0 +1,5 @@
+server:
+  port: 8443
+tokens:
+  cipher: DESede/CBC/PKCS5Padding
+  lifetime: 3600
