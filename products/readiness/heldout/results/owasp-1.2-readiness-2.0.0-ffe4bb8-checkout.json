@@ -1,0 +1,810 @@
+{
+ "protocol": "products/readiness/heldout/PROTOCOL.md",
+ "readiness_version": "2.0.0",
+ "readiness_commit": "ffe4bb8b2ae625280a56947fa79bb02d517cefc6",
+ "benchmark": "OWASP Benchmark for Java v1.2",
+ "benchmark_commit": "f40c618c5a709afce350ef06ed2899c85cf586e9",
+ "evaluation": "whole checkout: the tests plus the checkout's configuration files",
+ "layouts": [
+  "neutral",
+  "original"
+ ],
+ "rules": {
+  "strict": [
+   "critical"
+  ],
+  "broad": [
+   "critical",
+   "high"
+  ]
+ },
+ "population": {
+  "hash": 236,
+  "crypto": 246
+ },
+ "results": {
+  "neutral": {
+   "coverage": 100,
+   "files_scanned": 482,
+   "configuration_files": [
+    "src/main/resources/benchmark.properties",
+    "src/main/resources/ESAPI.properties",
+    "src/main/resources/log4j.properties",
+    "src/main/resources/thing.properties",
+    "src/main/resources/validation.properties"
+   ],
+   "strict": {
+    "overall": {
+     "confusion": {
+      "tp": 219,
+      "fn": 40,
+      "fp": 27,
+      "tn": 196
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "recall": {
+       "value": 0.8455598455598455,
+       "ci95": [
+        0.7965303813229186,
+        0.8844881484684081
+       ],
+       "k": 219,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 0.8609958506224067,
+       "ci95": [
+        0.8272466660794896,
+        0.8890361717837153
+       ],
+       "k": 415,
+       "n": 482
+      },
+      "f1": 0.8673267326732673
+     },
+     "missed": [
+      "BenchmarkTest00003",
+      "BenchmarkTest00029",
+      "BenchmarkTest00074",
+      "BenchmarkTest00143",
+      "BenchmarkTest00226",
+      "BenchmarkTest00227",
+      "BenchmarkTest00273",
+      "BenchmarkTest00274",
+      "BenchmarkTest00374",
+      "BenchmarkTest00638",
+      "BenchmarkTest00710",
+      "BenchmarkTest00796",
+      "BenchmarkTest00797",
+      "BenchmarkTest00875",
+      "BenchmarkTest00876",
+      "BenchmarkTest01041",
+      "BenchmarkTest01042",
+      "BenchmarkTest01043",
+      "BenchmarkTest01044",
+      "BenchmarkTest01124",
+      "BenchmarkTest01168",
+      "BenchmarkTest01248",
+      "BenchmarkTest01414",
+      "BenchmarkTest01415",
+      "BenchmarkTest01416",
+      "BenchmarkTest01579",
+      "BenchmarkTest01580",
+      "BenchmarkTest01654",
+      "BenchmarkTest01765",
+      "BenchmarkTest01766",
+      "BenchmarkTest01996",
+      "BenchmarkTest01997",
+      "BenchmarkTest02121",
+      "BenchmarkTest02219",
+      "BenchmarkTest02391",
+      "BenchmarkTest02392",
+      "BenchmarkTest02393",
+      "BenchmarkTest02478",
+      "BenchmarkTest02577",
+      "BenchmarkTest02677"
+     ],
+     "false_alarms": [
+      "BenchmarkTest00059",
+      "BenchmarkTest00127",
+      "BenchmarkTest00128",
+      "BenchmarkTest00129",
+      "BenchmarkTest00130",
+      "BenchmarkTest00213",
+      "BenchmarkTest00214",
+      "BenchmarkTest00357",
+      "BenchmarkTest00358",
+      "BenchmarkTest00450",
+      "BenchmarkTest00451",
+      "BenchmarkTest00524",
+      "BenchmarkTest00618",
+      "BenchmarkTest01021",
+      "BenchmarkTest01022",
+      "BenchmarkTest01108",
+      "BenchmarkTest01153",
+      "BenchmarkTest01401",
+      "BenchmarkTest01567",
+      "BenchmarkTest01901",
+      "BenchmarkTest01982",
+      "BenchmarkTest02024",
+      "BenchmarkTest02103",
+      "BenchmarkTest02296",
+      "BenchmarkTest02297",
+      "BenchmarkTest02298",
+      "BenchmarkTest02552"
+     ]
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 27,
+      "tn": 89
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8280254777070064,
+       "ci95": [
+        0.761347791627353,
+        0.8790338011944048
+       ],
+       "k": 130,
+       "n": 157
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "f1": 0.9059233449477352
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 89,
+      "fn": 40,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9586219970358116,
+        1.0
+       ],
+       "k": 89,
+       "n": 89
+      },
+      "recall": {
+       "value": 0.689922480620155,
+       "ci95": [
+        0.6055840198319886,
+        0.763276337164615
+       ],
+       "k": 89,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 0.8305084745762712,
+       "ci95": [
+        0.7774372669219961,
+        0.8729920164049997
+       ],
+       "k": 196,
+       "n": 236
+      },
+      "f1": 0.8165137614678899
+     }
+    }
+   },
+   "broad": {
+    "overall": {
+     "confusion": {
+      "tp": 219,
+      "fn": 40,
+      "fp": 27,
+      "tn": 196
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "recall": {
+       "value": 0.8455598455598455,
+       "ci95": [
+        0.7965303813229186,
+        0.8844881484684081
+       ],
+       "k": 219,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 0.8609958506224067,
+       "ci95": [
+        0.8272466660794896,
+        0.8890361717837153
+       ],
+       "k": 415,
+       "n": 482
+      },
+      "f1": 0.8673267326732673
+     },
+     "missed": [
+      "BenchmarkTest00003",
+      "BenchmarkTest00029",
+      "BenchmarkTest00074",
+      "BenchmarkTest00143",
+      "BenchmarkTest00226",
+      "BenchmarkTest00227",
+      "BenchmarkTest00273",
+      "BenchmarkTest00274",
+      "BenchmarkTest00374",
+      "BenchmarkTest00638",
+      "BenchmarkTest00710",
+      "BenchmarkTest00796",
+      "BenchmarkTest00797",
+      "BenchmarkTest00875",
+      "BenchmarkTest00876",
+      "BenchmarkTest01041",
+      "BenchmarkTest01042",
+      "BenchmarkTest01043",
+      "BenchmarkTest01044",
+      "BenchmarkTest01124",
+      "BenchmarkTest01168",
+      "BenchmarkTest01248",
+      "BenchmarkTest01414",
+      "BenchmarkTest01415",
+      "BenchmarkTest01416",
+      "BenchmarkTest01579",
+      "BenchmarkTest01580",
+      "BenchmarkTest01654",
+      "BenchmarkTest01765",
+      "BenchmarkTest01766",
+      "BenchmarkTest01996",
+      "BenchmarkTest01997",
+      "BenchmarkTest02121",
+      "BenchmarkTest02219",
+      "BenchmarkTest02391",
+      "BenchmarkTest02392",
+      "BenchmarkTest02393",
+      "BenchmarkTest02478",
+      "BenchmarkTest02577",
+      "BenchmarkTest02677"
+     ],
+     "false_alarms": [
+      "BenchmarkTest00059",
+      "BenchmarkTest00127",
+      "BenchmarkTest00128",
+      "BenchmarkTest00129",
+      "BenchmarkTest00130",
+      "BenchmarkTest00213",
+      "BenchmarkTest00214",
+      "BenchmarkTest00357",
+      "BenchmarkTest00358",
+      "BenchmarkTest00450",
+      "BenchmarkTest00451",
+      "BenchmarkTest00524",
+      "BenchmarkTest00618",
+      "BenchmarkTest01021",
+      "BenchmarkTest01022",
+      "BenchmarkTest01108",
+      "BenchmarkTest01153",
+      "BenchmarkTest01401",
+      "BenchmarkTest01567",
+      "BenchmarkTest01901",
+      "BenchmarkTest01982",
+      "BenchmarkTest02024",
+      "BenchmarkTest02103",
+      "BenchmarkTest02296",
+      "BenchmarkTest02297",
+      "BenchmarkTest02298",
+      "BenchmarkTest02552"
+     ]
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 27,
+      "tn": 89
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8280254777070064,
+       "ci95": [
+        0.761347791627353,
+        0.8790338011944048
+       ],
+       "k": 130,
+       "n": 157
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "f1": 0.9059233449477352
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 89,
+      "fn": 40,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9586219970358116,
+        1.0
+       ],
+       "k": 89,
+       "n": 89
+      },
+      "recall": {
+       "value": 0.689922480620155,
+       "ci95": [
+        0.6055840198319886,
+        0.763276337164615
+       ],
+       "k": 89,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 0.8305084745762712,
+       "ci95": [
+        0.7774372669219961,
+        0.8729920164049997
+       ],
+       "k": 196,
+       "n": 236
+      },
+      "f1": 0.8165137614678899
+     }
+    }
+   }
+  },
+  "original": {
+   "coverage": 100,
+   "files_scanned": 482,
+   "configuration_files": [
+    "src/main/resources/benchmark.properties",
+    "src/main/resources/ESAPI.properties",
+    "src/main/resources/log4j.properties",
+    "src/main/resources/thing.properties",
+    "src/main/resources/validation.properties"
+   ],
+   "strict": {
+    "overall": {
+     "confusion": {
+      "tp": 219,
+      "fn": 40,
+      "fp": 27,
+      "tn": 196
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "recall": {
+       "value": 0.8455598455598455,
+       "ci95": [
+        0.7965303813229186,
+        0.8844881484684081
+       ],
+       "k": 219,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 0.8609958506224067,
+       "ci95": [
+        0.8272466660794896,
+        0.8890361717837153
+       ],
+       "k": 415,
+       "n": 482
+      },
+      "f1": 0.8673267326732673
+     },
+     "missed": [
+      "BenchmarkTest00003",
+      "BenchmarkTest00029",
+      "BenchmarkTest00074",
+      "BenchmarkTest00143",
+      "BenchmarkTest00226",
+      "BenchmarkTest00227",
+      "BenchmarkTest00273",
+      "BenchmarkTest00274",
+      "BenchmarkTest00374",
+      "BenchmarkTest00638",
+      "BenchmarkTest00710",
+      "BenchmarkTest00796",
+      "BenchmarkTest00797",
+      "BenchmarkTest00875",
+      "BenchmarkTest00876",
+      "BenchmarkTest01041",
+      "BenchmarkTest01042",
+      "BenchmarkTest01043",
+      "BenchmarkTest01044",
+      "BenchmarkTest01124",
+      "BenchmarkTest01168",
+      "BenchmarkTest01248",
+      "BenchmarkTest01414",
+      "BenchmarkTest01415",
+      "BenchmarkTest01416",
+      "BenchmarkTest01579",
+      "BenchmarkTest01580",
+      "BenchmarkTest01654",
+      "BenchmarkTest01765",
+      "BenchmarkTest01766",
+      "BenchmarkTest01996",
+      "BenchmarkTest01997",
+      "BenchmarkTest02121",
+      "BenchmarkTest02219",
+      "BenchmarkTest02391",
+      "BenchmarkTest02392",
+      "BenchmarkTest02393",
+      "BenchmarkTest02478",
+      "BenchmarkTest02577",
+      "BenchmarkTest02677"
+     ],
+     "false_alarms": [
+      "BenchmarkTest00059",
+      "BenchmarkTest00127",
+      "BenchmarkTest00128",
+      "BenchmarkTest00129",
+      "BenchmarkTest00130",
+      "BenchmarkTest00213",
+      "BenchmarkTest00214",
+      "BenchmarkTest00357",
+      "BenchmarkTest00358",
+      "BenchmarkTest00450",
+      "BenchmarkTest00451",
+      "BenchmarkTest00524",
+      "BenchmarkTest00618",
+      "BenchmarkTest01021",
+      "BenchmarkTest01022",
+      "BenchmarkTest01108",
+      "BenchmarkTest01153",
+      "BenchmarkTest01401",
+      "BenchmarkTest01567",
+      "BenchmarkTest01901",
+      "BenchmarkTest01982",
+      "BenchmarkTest02024",
+      "BenchmarkTest02103",
+      "BenchmarkTest02296",
+      "BenchmarkTest02297",
+      "BenchmarkTest02298",
+      "BenchmarkTest02552"
+     ]
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 27,
+      "tn": 89
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8280254777070064,
+       "ci95": [
+        0.761347791627353,
+        0.8790338011944048
+       ],
+       "k": 130,
+       "n": 157
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "f1": 0.9059233449477352
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 89,
+      "fn": 40,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9586219970358116,
+        1.0
+       ],
+       "k": 89,
+       "n": 89
+      },
+      "recall": {
+       "value": 0.689922480620155,
+       "ci95": [
+        0.6055840198319886,
+        0.763276337164615
+       ],
+       "k": 89,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 0.8305084745762712,
+       "ci95": [
+        0.7774372669219961,
+        0.8729920164049997
+       ],
+       "k": 196,
+       "n": 236
+      },
+      "f1": 0.8165137614678899
+     }
+    }
+   },
+   "broad": {
+    "overall": {
+     "confusion": {
+      "tp": 219,
+      "fn": 40,
+      "fp": 27,
+      "tn": 196
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "recall": {
+       "value": 0.8455598455598455,
+       "ci95": [
+        0.7965303813229186,
+        0.8844881484684081
+       ],
+       "k": 219,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 0.8609958506224067,
+       "ci95": [
+        0.8272466660794896,
+        0.8890361717837153
+       ],
+       "k": 415,
+       "n": 482
+      },
+      "f1": 0.8673267326732673
+     },
+     "missed": [
+      "BenchmarkTest00003",
+      "BenchmarkTest00029",
+      "BenchmarkTest00074",
+      "BenchmarkTest00143",
+      "BenchmarkTest00226",
+      "BenchmarkTest00227",
+      "BenchmarkTest00273",
+      "BenchmarkTest00274",
+      "BenchmarkTest00374",
+      "BenchmarkTest00638",
+      "BenchmarkTest00710",
+      "BenchmarkTest00796",
+      "BenchmarkTest00797",
+      "BenchmarkTest00875",
+      "BenchmarkTest00876",
+      "BenchmarkTest01041",
+      "BenchmarkTest01042",
+      "BenchmarkTest01043",
+      "BenchmarkTest01044",
+      "BenchmarkTest01124",
+      "BenchmarkTest01168",
+      "BenchmarkTest01248",
+      "BenchmarkTest01414",
+      "BenchmarkTest01415",
+      "BenchmarkTest01416",
+      "BenchmarkTest01579",
+      "BenchmarkTest01580",
+      "BenchmarkTest01654",
+      "BenchmarkTest01765",
+      "BenchmarkTest01766",
+      "BenchmarkTest01996",
+      "BenchmarkTest01997",
+      "BenchmarkTest02121",
+      "BenchmarkTest02219",
+      "BenchmarkTest02391",
+      "BenchmarkTest02392",
+      "BenchmarkTest02393",
+      "BenchmarkTest02478",
+      "BenchmarkTest02577",
+      "BenchmarkTest02677"
+     ],
+     "false_alarms": [
+      "BenchmarkTest00059",
+      "BenchmarkTest00127",
+      "BenchmarkTest00128",
+      "BenchmarkTest00129",
+      "BenchmarkTest00130",
+      "BenchmarkTest00213",
+      "BenchmarkTest00214",
+      "BenchmarkTest00357",
+      "BenchmarkTest00358",
+      "BenchmarkTest00450",
+      "BenchmarkTest00451",
+      "BenchmarkTest00524",
+      "BenchmarkTest00618",
+      "BenchmarkTest01021",
+      "BenchmarkTest01022",
+      "BenchmarkTest01108",
+      "BenchmarkTest01153",
+      "BenchmarkTest01401",
+      "BenchmarkTest01567",
+      "BenchmarkTest01901",
+      "BenchmarkTest01982",
+      "BenchmarkTest02024",
+      "BenchmarkTest02103",
+      "BenchmarkTest02296",
+      "BenchmarkTest02297",
+      "BenchmarkTest02298",
+      "BenchmarkTest02552"
+     ]
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 27,
+      "tn": 89
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8280254777070064,
+       "ci95": [
+        0.761347791627353,
+        0.8790338011944048
+       ],
+       "k": 130,
+       "n": 157
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "f1": 0.9059233449477352
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 89,
+      "fn": 40,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9586219970358116,
+        1.0
+       ],
+       "k": 89,
+       "n": 89
+      },
+      "recall": {
+       "value": 0.689922480620155,
+       "ci95": [
+        0.6055840198319886,
+        0.763276337164615
+       ],
+       "k": 89,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 0.8305084745762712,
+       "ci95": [
+        0.7774372669219961,
+        0.8729920164049997
+       ],
+       "k": 196,
+       "n": 236
+      },
+      "f1": 0.8165137614678899
+     }
+    }
+   }
+  }
+ },
+ "after_the_fact": {
+  "algorithm_source (neutral, strict)": {
+   "property": {
+    "tests": 133,
+    "errors": 67
+   },
+   "literal": {
+    "tests": 349,
+    "errors": 0
+   }
+  }
+ },
+ "readiness_commit_note": "detectors of ffe4bb8 (git archive, run outside git, so the runner could not read the commit); heldout.py runner from 24c918a"
+}
