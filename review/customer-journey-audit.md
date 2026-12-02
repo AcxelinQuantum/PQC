@@ -45,6 +45,7 @@ Not covered, and why:
 1. **The AI connectors do not start out of the box on Windows.**
    - **Codex:** finds both servers, then gives up: "MCP startup failed: timed out handshaking with MCP server after 30s". The shipped `connectors/codex/config.toml` sets `startup_timeout_sec = 30`, but QReadiness answered `initialize` after 41 s and QVerify after 34 s on a cold start (23 s warm).
    - **Cause:** about 150 module files are opened at startup, and Windows Defender scans each one (29 ms per open, 4.5 s in total; `nt.stat` takes another 2 s). The same cost makes `acxelin-qverify --help` take 10 s.
+   - **With 120 s, Codex works.** It lists both servers' tools (QReadiness 8, QVerify 7), and scan and findings return in about 2 s each. `verify_endpoint` and `challenge_run` stop at Codex's own approval prompt, which non-interactive `codex exec` can't answer. So QVerify's own refusal of an unapproved Challenge was not reached through Codex; the MCP test suite covers it.
    - **Claude Code:** the plugin starts the bare name `acxelin-qreadiness`, but on PATH that is a `.cmd` shim. A client that spawns it without a shell gets ENOENT (tested with Node's `spawn`). Whether Claude Code itself resolves `.cmd` is not verified (its sign-in has expired here).
 2. **Default QGuard services refuse CNSA 2.0 clients.**
    - New services get policy `strict` (X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768) and don't accept pure ML-KEM-1024. `acxelin-qverify endpoint api --policy cnsa2` fails on "group" against a QGuard service set up by the console's guided run.
