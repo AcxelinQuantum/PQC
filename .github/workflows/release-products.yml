@@ -46,7 +46,8 @@ jobs:
           New-Item -ItemType Directory openssl-win64 | Out-Null
           $git = "$env:ProgramFiles\Git\mingw64"
           Copy-Item "$git\bin\libcrypto-3-x64.dll", "$git\bin\libssl-3-x64.dll" openssl-win64 -ErrorAction SilentlyContinue
-          Copy-Item "$git\share\licenses\openssl\LICENSE" openssl-win64\LICENSE.txt -ErrorAction SilentlyContinue
+          $lic = Get-ChildItem "$git\share\licenses", "$env:ProgramFiles\Git\usr\share\licenses" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match 'openssl' -and $_.Name -match '^LICENSE' } | Select-Object -First 1
+          if ($lic) { Copy-Item $lic.FullName openssl-win64\LICENSE.txt }
           $env:ACXELIN_OPENSSL = (Resolve-Path openssl-win64).Path
           python -c "from acxelin_core import openssl; print(openssl.lib().version)"  # refuses anything older than 3.5
           if ($LASTEXITCODE) {
@@ -58,6 +59,10 @@ jobs:
             Copy-Item (Get-ChildItem "$env:ProgramFiles\OpenSSL-Win64\license*", "$bin\license*" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName openssl-win64\LICENSE.txt
             python -c "from acxelin_core import openssl; print(openssl.lib().version)"
             if ($LASTEXITCODE) { exit 1 }
+          }
+          if (-not (Test-Path openssl-win64\LICENSE.txt)) {  # OpenSSL's own licence for the version shipped, from its official repository
+            $v = (python -c "from acxelin_core import openssl; print(openssl.lib().version.split()[1])")
+            Invoke-WebRequest "https://raw.githubusercontent.com/openssl/openssl/openssl-$v/LICENSE.txt" -OutFile openssl-win64\LICENSE.txt
           }
           if (-not (Test-Path openssl-win64\LICENSE.txt)) { Write-Error "OpenSSL's licence must ship with it"; exit 1 }
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

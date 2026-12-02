@@ -2,6 +2,8 @@
 
 ## 2.0.0
 
+- ALPN: `Context.set_alpn(protocols)` offers them (client) or agrees the first of them the client offers (server, none when it
+  offers none of them); `Connection.alpn` is what was agreed. Nothing changes for contexts that do not call it.
 - `update`: finds a product's newest GitHub release, checks at most once a day (cached; `ACXELIN_NO_UPDATE_CHECK=1` turns it off), and installs a release only when its archive carries a valid ML-DSA-87 signature by the release key in `assets/release-key.pem` and every file matches `SHA256SUMS`. Consoles take an `update.Notice` with `App.offer`, which adds the corner notice and its button.
 - OpenSSL on Windows is also found in the program's own `openssl` folder (where the installers put the bundled copy) and in `C:\Program Files\OpenSSL-Win64\bin`, without `ACXELIN_OPENSSL`; a build whose version resource says it is older than 3.5 is passed over.
 

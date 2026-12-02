@@ -58,7 +58,9 @@ def test_a_pilot_bundle_holds_the_build_config_certificates_handshake_and_counte
     e = entries(create(d, conf, port, status))
     assert e["config.toml"] == conf.read_bytes()
     build = json.loads(e["build.json"])
-    assert build["product"] == "acxelin-qguard" and build["environment"]["openssl"].startswith("OpenSSL 3.")
+    name, version = build["environment"]["openssl"].split()[:2]
+    assert build["product"] == "acxelin-qguard" and name == "OpenSSL" and tuple(map(int, version.split(".")[:2])) >= (3, 5)
+    assert build["environment"]["openssl"] == openssl.lib().version, "the bundle records the OpenSSL this process loaded"
     assert {p["name"] for p in build["packages"]} >= {"acxelin-qguard", "acxelin-core", "cryptography"}
     certs = json.loads(e["certificates.json"])
     assert certs[0]["route"] == "web" and certs[0]["role"] == "cert" and certs[0]["algorithm"] == "ML-DSA-87" and len(certs[0]["sha384"]) == 96

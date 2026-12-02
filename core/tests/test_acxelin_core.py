@@ -421,3 +421,8 @@ def test_a_busy_port_never_stops_a_console(tmp_path):
             console.start(console.App(b"<script>4</script>", {}), tmp_path / "box", port, host="0.0.0.0")
     finally:
         first.shutdown(); first.server_close()
+
+
+def test_a_console_answers_the_update_question_even_before_a_product_offers_one():
+    app = console.App(b"<script>1</script>", {("GET", "/api/x"): lambda _: (200, {})})
+    assert app.routes[("GET", "/api/update")](None) == (200, {}) and ("GET", "/api/x") in app.routes

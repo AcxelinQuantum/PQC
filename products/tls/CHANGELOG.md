@@ -9,6 +9,10 @@
 - Installing: double-click `install.cmd` on Windows (no execution-policy step). The installer picks the newest Python from 3.11 to 3.14 and gives the one `winget` command when there is none, checks that the environment was made (on Linux, says which `python3.X-venv` package to add), installs the same optional parts from a checkout as from a release folder, closes a running console before replacing it, and adds QGuard Console to the Start menu (the application list on Linux). Uninstalling removes them, and takes the bin folder off PATH once it is empty. The command wrappers name `%LOCALAPPDATA%` instead of a fixed path, so user names outside the console's code page work.
 - Windows: the release folder brings OpenSSL 3.5, and the installer puts it next to the product; nothing to set.
 - The release folder and the installer include AWS KMS signing (`[kms]`).
+- HTTP/2: a route with `http2 = true` offers `h2` (ALPN) and relays the decrypted bytes unchanged to a target that speaks HTTP/2
+  without TLS (h2c, prior knowledge); clients that do not ask for `h2` are relayed as before. It is refused with
+  `forwarded_headers`, which rewrites HTTP/1.x only. Needs acxelin-core with ALPN (`Context.set_alpn`, `Connection.alpn`).
+  Upgrade: nothing changes until a route sets `http2 = true`; point its `target` at the app's h2c port.
 
 CNSA 2.0 by default, without locking out existing customers. Needs acxelin-core 2.0.
 

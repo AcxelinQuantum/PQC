@@ -304,7 +304,7 @@ cert = "web/chain.pem"
 key = "web/key.pem"
 ```
 
-`alpn` only chooses the route: QGuard serves HTTP/1.1 and passes other protocols through as they are, but it does not negotiate HTTP/2 with clients (see Limits).
+`alpn` only chooses the route: it does not make QGuard agree a protocol with the client. To serve HTTP/2, add `http2 = true` (section 6, "Web apps behind QGuard").
 
 An exact name beats a wildcard, which beats no name; asking for a protocol adds to it. A route with neither is the default for the port, and there can be only one. Each route keeps its own certificate, policy, client-certificate rule, CRL and limits. A client that asks for a name no route serves, with no default to catch it, is closed and counted (`unrouted` in the status). A client that sends no readable hello within a few seconds is closed (`unreadable`).
 
@@ -331,7 +331,9 @@ Put `forwarded_headers = true` on the route (`--forwarded-headers` on the comman
 
 Tell the app to trust these headers from `127.0.0.1` only: WordPress's official Docker image reads `X-Forwarded-Proto` by itself; Grafana needs `root_url`; most frameworks have a "trusted proxy" setting. Leave `forwarded_headers` off for databases and other protocols that are not HTTP.
 
-Two more things web apps meet: QGuard closes a connection on which nothing is sent within 30 seconds of the handshake (`first_data_timeout`), and it does not serve HTTP/2 (browsers use HTTP/1.1 through it).
+Two more things web apps meet: QGuard closes a connection on which nothing is sent within 30 seconds of the handshake (`first_data_timeout`), and it serves HTTP/2 only on routes with `http2 = true`.
+
+To serve HTTP/2, set `http2 = true` on the route and point `target` at a port that speaks HTTP/2 without TLS ("h2c with prior knowledge": nginx `listen 8080 http2;` with no TLS, Envoy, Go's `h2c`, gRPC servers). QGuard offers `h2` in the handshake and relays the decrypted bytes unchanged; it does not translate between HTTP/1.1 and HTTP/2. A client that does not ask for `h2` is relayed as before, so the target should accept HTTP/1.1 as well if such clients exist (most h2c servers do). `http2` cannot be combined with `forwarded_headers`, which rewrites HTTP/1.x only: the app reads the visitor's address another way (`proxy_protocol = true`), or leave `http2` off.
 
 ### Public websites and browsers
 
@@ -648,7 +650,7 @@ What Wireshark cannot show you: the certificate, the HTTP inside, or the keys. T
 ## 14. Limits
 
 - Browsers cannot verify ML-DSA certificates yet (see Questions).
-- QGuard does not serve HTTP/2; browsers use HTTP/1.1 through it.
+- HTTP/2 is relayed, not translated: with `http2 = true` the target must speak HTTP/2 without TLS (h2c), and forwarded headers are not added to it.
 - No PFX (PKCS#12) export: no tool can write an ML-DSA key into one yet (`cryptography` 50 refuses it), and Windows TLS cannot use
   ML-DSA certificates. Downloads are PEM.
 - Browsers cannot present ML-DSA client certificates, so a partner API with client certificates is for programs (curl, OpenSSL 3.5, your partner's code), not browsers.
