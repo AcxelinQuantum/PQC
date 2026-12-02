@@ -2,6 +2,10 @@
 
 ## 2.1.0
 
+- MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on a
+  Windows PC; the tools and their answers are unchanged. On Windows the installer also puts `acxelin-qreadiness.exe` in the
+  bin folder, so MCP clients that start it without a shell find it, and says that installing takes one to three minutes.
+  Run the installer again to get it.
 - The console's first run is three guided steps: **Choose a folder to scan**, **Scan it**, **Read the report**. The folder is
   picked by clicking through the folders on this computer (from your home folder; on Windows the drives too), or by typing
   or pasting its path. The browser lists folder names only, is read-only, and refuses `..`, files, missing folders,

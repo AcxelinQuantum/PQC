@@ -5,6 +5,9 @@
 - Restored the local browser console with a resumable guide for adding a site, running Verify and reading the verdict.
 - The console can edit inventory sites and display saved results, recent audit entries and file paths. Challenge shows
   the operator's read-only scope and requires a fresh confirmation of the target and cases for each run.
+- The installer adds QVerify Console to the Start menu (the application list on Linux), as the other products do. On
+  Windows it also puts `acxelin-qverify.exe` in the bin folder, so MCP clients that start it without a shell find it.
+- MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on Windows.
 - The CLI creates the data folder. `doctor` shows whether the inventory and scope files exist and where to find them.
 - Upgrade using the 0.3.0 release installer or `acxelin-qverify update` once the signed release is available. Keep your
   existing inventory, scope and reports. Run `acxelin-qverify console` to open the guide, or `console link` from an

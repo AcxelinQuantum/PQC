@@ -5,7 +5,7 @@ set -eu
 PRODUCT=verify
 cmd="acxelin-qverify"
 title="Acxelin QVerify"
-menu_items=""  # Linux application list entries, one per line: name|arguments
+menu_items="QVerify Console|console"  # Linux application list entries, one per line: name|arguments
 app=""  # the arguments that make the product add its desktop app to the application list
 old="acxelin-$PRODUCT"  # the 1.x name, still installed
 here=$(cd "$(dirname "$0")" && pwd)

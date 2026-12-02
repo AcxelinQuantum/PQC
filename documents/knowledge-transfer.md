@@ -10,11 +10,11 @@ unfinished or needs a decision, *Part 9* says so.
 
 | Product | Command | Folder | Version on `main` (unreleased) | Latest release |
 |---|---|---|---|---|
-| QReadiness | `acxelin-qreadiness` | `products/readiness/` | 2.0.0 | `qreadiness-v1.4.0` |
-| QGuard and QCertificate | `acxelin-qguard` | `products/tls/` | 2.0.0 | `qguard-v1.3.0` |
-| QVPN | `acxelin-qvpn` | `products/vpn/` | 2.0.0 | `qvpn-v1.3.0` |
-| QVerify | `acxelin-qverify` | `products/verify/` | 0.2.0 | none yet |
-| Shared foundation | `acxelin-core` | `core/` | 2.0.0 | `core-v1.3.0` |
+| QReadiness | `acxelin-qreadiness` | `products/readiness/` | 2.1.0 | `qreadiness-v1.4.0` |
+| QGuard and QCertificate | `acxelin-qguard` | `products/tls/` | 2.1.0 | `qguard-v1.3.0` |
+| QVPN | `acxelin-qvpn` | `products/vpn/` | 2.1.0 | `qvpn-v1.3.0` |
+| QVerify | `acxelin-qverify` | `products/verify/` | 0.3.0 | none yet |
+| Shared foundation | `acxelin-core` | `core/` | 2.1.0 | `core-v1.3.0` |
 
 Folders and Python modules keep the products' first names (`products/tls`, `acxelin_tls`), and the 1.x commands
 (`acxelin-readiness`, `acxelin-tls`, `acxelin-vpn`) still work through 1.x.
@@ -38,7 +38,7 @@ the UK, EU, Canada and India have similar timelines.
 |---|---|---|---|---|
 | **The customer's question** | Where does our cryptography break? | How do we protect traffic that must stay secret, without rewriting our services? | How do we connect offices and people safely? | Do our endpoints really meet the policy we chose? |
 | **What it is** | Finds the cryptography in code, configuration, certificates, binaries and live servers, and ranks what to fix first | Sits in front of websites, APIs and databases and makes every connection quantum-safe, with the customer's own CA | Site-to-site IPsec (strongSwan) and remote access (OpenVPN), keys agreed over quantum-safe TLS, plus a desktop app | Checks TLS endpoints and certificates against post-quantum and CNSA 2.0 policies, and tests that systems refuse what they should |
-| **How it is used** | Console, command line, CI, AI assistant (MCP) | Console, command line, system service | Console (administrators), desktop app (staff), command line | AI assistant (MCP) and command line |
+| **How it is used** | Console, command line, CI, AI assistant (MCP) | Console, command line, system service | Console (administrators), desktop app (staff), command line | Console, AI assistant (MCP) and command line |
 
 **2.0 is CNSA 2.0 first.** Every product's 2.0 line defaults to ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512. Older 1.x
 peers, files, pins and tokens are still accepted and reported as "not CNSA 2.0"; a customer who wants CNSA 2.0 alone turns on
@@ -104,6 +104,14 @@ Each console is a page on the customer's own computer, opened already signed in:
 | QReadiness | `acxelin-qreadiness console` | 8900 |
 | QVPN | `acxelin-qvpn console` | 8901 |
 | QGuard | `acxelin-qguard console` | 8902 |
+| QVerify | `acxelin-qverify console` | 8903 |
+
+**Guided first run.** Every console opens on numbered first steps that each do real work and end with something working
+(QGuard: create the CA, protect a service, start it and check it; QReadiness: choose a folder, scan it, read the report;
+QVerify: add a site, check it, read the verdict; QVPN: set up the gateway, invite the first person, see them connect). A
+step is done when the product can see its result (core's `firstrun.py`), so a restarted console resumes, and the page
+cannot tick off a step whose result it can observe. **Settings > Show getting started again** reopens it. Progress is kept in
+`first-run.json` in the product's data folder; an existing installation with data starts with it closed.
 
 The customer never chooses a port. Starting a console that is already running opens it; if another program holds the port,
 the console takes the next free one and `console link` still finds it. On Windows the port is held exclusively, so no other
@@ -123,6 +131,12 @@ QReadiness and QVerify are MCP servers (`acxelin-qreadiness mcp`, `acxelin-qveri
 - **Claude Code:** `/plugin install acxelin-quantum --marketplace AcxelinQuantum/PQC` (the plugin is in `connectors/claude`).
 - **Codex:** `codex mcp add qreadiness -- acxelin-qreadiness mcp` and the same for `qverify` (`connectors/codex`).
 - **Customer-hosted HTTPS** (`mcp-https`, OAuth): `documents/customer-hosted-mcp.md`.
+
+The local stdio servers are core's own standard-library server (`mcp_support.StdioServer`), not the MCP SDK: importing the
+SDK loaded about 600 modules, which took 23 to 41 seconds on a Windows PC with Defender, longer than Codex waits. They now
+answer in about 5 seconds; the SDK still serves the HTTPS transport and drives the tests. Codex's `config.toml` allows a
+120 s start anyway. On Windows the installer also puts a real `.exe` next to each `.cmd` wrapper, because a client that
+starts a program without a shell cannot run a `.cmd`.
 
 Tools take only configured IDs, never paths or hosts; text from scanned code is labelled untrusted; a refusal has a fixed
 `reason` that never repeats the request; QVerify's `challenge_run` needs a person's approval. Neither server contacts Acxelin.
@@ -232,7 +246,7 @@ One command, `acxelin-qguard`, runs:
 
 | Protection (policy) | Key exchange | Certificates | Use for |
 |---|---|---|---|
-| `strict` (the default) | X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768 | ML-DSA | Internal apps, partner APIs, databases |
+| `strict` (the default) | X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768, and pure ML-KEM-1024 (since 2.1, so CNSA 2.0 clients get in) | ML-DSA | Internal apps, partner APIs, databases |
 | `transition` | The post-quantum groups, plus classical for older clients | Any | Public websites: browsers can't verify ML-DSA yet, so they get a public certificate while still using hybrid key exchange |
 | `cnsa2` | ML-KEM-1024 only | ML-DSA-87 throughout the chain; AES-256-GCM only | National-security systems |
 
@@ -245,8 +259,8 @@ One command, `acxelin-qguard`, runs:
 ## First run and daily use
 
 `acxelin-qguard console`: create the CA (a name and a passphrase, kept in memory only), then **Protect your first service**
-(its kind, the address people use, where it runs now). The console issues the certificate, writes the settings and can start
-QGuard. `acxelin-qguard try` is a one-minute tour without the console.
+(its kind, the address people use, where it runs now, and optionally **CNSA 2.0 only**). The console issues the certificate,
+writes the settings and can start QGuard; **Check a connection** says outright whether a connection is CNSA 2.0. `acxelin-qguard try` is a one-minute tour without the console.
 
 The console's tabs: **Overview** (every service and what needs attention: expiring certificates, a stale revocation list,
 services ready to enforce), **Services**, **QCertificate** (issue, renew, revoke, downloads, one-time enrolment tokens, ACME
@@ -367,7 +381,12 @@ loopback 9101/9102 (status), 8901 (console).
 > should, through your AI assistant.
 
 A migration plan says which servers must offer ML-KEM and which certificates must move to ML-DSA; QVerify checks that they
-do. It is used through an AI assistant (MCP) and the command line; it has no console.
+do. It is used through its console (`acxelin-qverify console`), an AI assistant (MCP) and the command line.
+
+**The console:** the first run adds a site (written to `verify.toml`), checks it and opens the verdict. **Verify** lists and
+checks sites under a chosen policy; **Challenge** shows the scope file read-only (no route can change it) and runs a target
+only after the person confirms the named target and cases, which are checked against the scope's current digest;
+**Results** and **Audit log** read the saved reports and logs. Errors name the missing file and how to create it.
 
 ## The key ideas
 
@@ -413,7 +432,8 @@ test is audited before it is sent, and a run started by an assistant needs a per
 | `tls.py`, `server.py` | Policies, TLS contexts, a threaded TLS server with limits, CRL checks and certificate hot reload |
 | `pki/` | The CA (ML-DSA or SLH-DSA, ML-DSA-87 by default), CRLs, signers (key file, AWS KMS, signing command, PKCS#11), EST, OCSP, OIDC |
 | `console.py`, `shell.py` | The console access contract and the shared page shell |
-| `mcp_support.py`, `mcp_remote.py` | MCP: the gate (rate limit, audit, fixed refusal reasons), signed page cursors, untrusted labels; the OAuth HTTPS transport |
+| `firstrun.py` (+ `acxFirstRun` in `assets/shell.js`) | Every console's guided first run: steps done by observable state or marked by the product, resumable, reopenable |
+| `mcp_support.py`, `mcp_remote.py` | MCP: the gate (rate limit, audit, fixed refusal reasons), signed page cursors, untrusted labels, the standard-library stdio server; the OAuth HTTPS transport (MCP SDK) |
 | `files.py` | Atomic writes and owner-only secrets (Windows ACLs set before the first byte) |
 | `evidence.py` | Evidence bundles (`acxelin-evidence/2`, SHA-384), optionally ML-DSA-signed |
 
