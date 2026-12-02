@@ -37,3 +37,14 @@ def test_a_product_needs_a_released_core_in_its_range(product):
 
 def test_core_releases_need_no_core_tag():
     assert check("core", VERSION["core"], tags=[]) == f"acxelin-core {VERSION['core']}"
+
+
+def test_a_dry_run_rehearses_a_product_before_core_is_released_and_publishes_nothing():
+    assert "dry run" in check("qvpn", VERSION["qvpn"], tags=[], dry_run=True)
+    with pytest.raises(ValueError, match="release core first"):
+        check("qvpn", VERSION["qvpn"], tags=[])
+    workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/release-products.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch" in workflow and "GITHUB_REF_NAME" not in workflow
+    for step in ("name: GitHub release\n        if: env.DRY != 'true'", "name: Add it to the release\n        if: env.DRY != 'true'",
+                 'if [ "$DRY" = true ]; then exit 0; fi\n          echo "${{ github.token }}" | docker login'):
+        assert step in workflow, step

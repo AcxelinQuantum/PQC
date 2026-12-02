@@ -1,11 +1,19 @@
 name: release-products
 # One release per product: push core-vX.Y.Z, qguard-vX.Y.Z, qvpn-vX.Y.Z or qreadiness-vX.Y.Z. Core goes first; tools/release_check.py refuses a
 # product whose acxelin-core range has no released core in it.
+# A dry run (Actions > release-products > Run workflow, or `gh workflow run release-products.yml -f tag=qvpn-v2.0.0`) builds, signs and
+# checks everything a release would, keeps it as workflow artifacts, and publishes nothing: no tag, release, image or attestation.
 on:
   push:
     tags: ["core-v*", "qguard-v*", "qvpn-v*", "qreadiness-v*", "qverify-v*"]
+  workflow_dispatch:
+    inputs:
+      tag: {description: "the release to rehearse, such as qvpn-v2.0.0", required: true}
 permissions:
   contents: read
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  DRY: ${{ github.event_name == 'workflow_dispatch' }}
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -20,10 +28,10 @@ jobs:
       - id: tag
         run: |
           pip install packaging
-          python tools/release_check.py "$GITHUB_REF_NAME"
-          echo "product=${GITHUB_REF_NAME%-v*}" >> "$GITHUB_OUTPUT"
-          echo "version=${GITHUB_REF_NAME##*-v}" >> "$GITHUB_OUTPUT"
-          python -c "import sys; sys.path.insert(0, 'tools'); from release_check import FOLDERS, TITLES, ROOT, parse_tag; p = parse_tag(sys.argv[1])[0]; print(f'folder={FOLDERS[p].relative_to(ROOT).as_posix()}'); print(f'title={TITLES[p]}')" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          python tools/release_check.py "$TAG" $([ "$DRY" = true ] && echo --dry-run)
+          echo "product=${TAG%-v*}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG##*-v}" >> "$GITHUB_OUTPUT"
+          python -c "import sys; sys.path.insert(0, 'tools'); from release_check import FOLDERS, TITLES, ROOT, parse_tag; p = parse_tag(sys.argv[1])[0]; print(f'folder={FOLDERS[p].relative_to(ROOT).as_posix()}'); print(f'title={TITLES[p]}')" "$TAG" >> "$GITHUB_OUTPUT"
   windows-openssl:
     # OpenSSL 3.5+ for Windows, shipped in the release folder so install.ps1 puts it next to the product: no separate install
     needs: gate
@@ -92,16 +100,27 @@ jobs:
           # Acxelin's ML-DSA-87 signature, which `acxelin-<product> update` checks before installing (tools/sign_release.py)
           if [ "$PRODUCT" != core ] && [ -n "$RELEASE_SIGNING_KEY" ]; then python tools/sign_release.py sign "$name.tar.gz"
           elif [ "$PRODUCT" != core ]; then echo "::warning title=Release signature::RELEASE_SIGNING_KEY is not set, so this release has no $name.tar.gz.sig and acxelin-$PRODUCT update will refuse it"; fi
+          if [ -f "$name.tar.gz.sig" ]; then python tools/sign_release.py verify "$name.tar.gz"; fi  # as `update` will check it
           sig=$(ls "$name.tar.gz.sig" 2>/dev/null || true)
           { sha256sum "$name.tar.gz" $sig "acxelin-$PRODUCT-$VERSION.cdx.json"; find "$name" -type f | LC_ALL=C sort | xargs sha256sum; } > SHA256SUMS  # every file, so a customer can notice an extra one
           python tools/verify_release.py SHA256SUMS .
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - if: env.DRY == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-${{ env.TAG }}
+          path: |
+            acxelin-*-wheelhouse.tar.gz*
+            SHA256SUMS
+            acxelin-*.cdx.json
+      - if: env.DRY != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             acxelin-*-wheelhouse.tar.gz
             SHA256SUMS
             acxelin-*.cdx.json
       - name: GitHub release
+        if: env.DRY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -112,11 +131,11 @@ jobs:
           print(m.group(1).strip() if m else "")
           PY
           sig=$(ls acxelin-*-wheelhouse.tar.gz.sig 2>/dev/null || true)
-          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then  # the tag was moved: the release is rebuilt in place
-            gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "acxelin-$PRODUCT-$VERSION-wheelhouse.tar.gz" $sig SHA256SUMS "acxelin-$PRODUCT-$VERSION.cdx.json" --clobber
-            gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --notes-file notes.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then  # the tag was moved: the release is rebuilt in place
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "acxelin-$PRODUCT-$VERSION-wheelhouse.tar.gz" $sig SHA256SUMS "acxelin-$PRODUCT-$VERSION.cdx.json" --clobber
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "acxelin-$PRODUCT-$VERSION-wheelhouse.tar.gz" $sig SHA256SUMS "acxelin-$PRODUCT-$VERSION.cdx.json" --title "$TITLE $VERSION" --notes-file notes.md
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" "acxelin-$PRODUCT-$VERSION-wheelhouse.tar.gz" $sig SHA256SUMS "acxelin-$PRODUCT-$VERSION.cdx.json" --title "$TITLE $VERSION" --notes-file notes.md
           fi
   image:
     needs: [gate, build]
@@ -140,11 +159,13 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/acxelin-$PRODUCT"
           docker build -f "$FOLDER/deploy/Dockerfile" -t "$image:$VERSION" .
           docker run --rm "$image:$VERSION" doctor
+          if [ "$DRY" = true ]; then exit 0; fi
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push "$image:$VERSION"
           echo "name=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image:$VERSION" | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - if: env.DRY != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.push.outputs.name }}
           subject-digest: ${{ steps.push.outputs.digest }}
@@ -167,17 +188,25 @@ jobs:
         with:
           python-version: "3.13"
       - uses: ./.github/actions/installer
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - if: env.DRY == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-installer-${{ matrix.os }}
+          path: dist/installers/*
+      - if: env.DRY != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: "dist/installers/*"
       - name: Add it to the release
+        if: env.DRY != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" dist/installers/* --clobber
+        run: gh release upload "$TAG" -R "$GITHUB_REPOSITORY" dist/installers/* --clobber
   checksums:
     # the desktop installers join SHA256SUMS, so people check them the same way as the archive
     needs: [gate, installers]
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -186,6 +215,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh release download "$GITHUB_REF_NAME" -R "$REPO" -p SHA256SUMS -p "Acxelin-QVPN-*" -p "acxelin-vpn_*"
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS -p "Acxelin-QVPN-*" -p "acxelin-vpn_*"
           sha256sum Acxelin-QVPN-* acxelin-vpn_* >> SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" -R "$REPO" SHA256SUMS --clobber
+          gh release upload "$TAG" -R "$REPO" SHA256SUMS --clobber

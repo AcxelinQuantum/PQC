@@ -26,7 +26,7 @@ def parse_tag(tag):
     return m.group(1), m.group(2)
 
 
-def check(product, version, tags):
+def check(product, version, tags, dry_run=False):
     folder = FOLDERS[product]
     project = tomllib.loads((folder / "pyproject.toml").read_text())["project"]
     if project["version"] != version:
@@ -39,6 +39,8 @@ def check(product, version, tags):
     spec = next(SpecifierSet(d.split("acxelin-core", 1)[1]) for d in project["dependencies"] if d.startswith("acxelin-core"))
     released = sorted((Version(t.removeprefix("core-v")) for t in tags if re.fullmatch(r"core-v\d+\.\d+\.\d+", t)), reverse=True)
     match = next((v for v in released if v in spec), None)
+    if match is None and dry_run:
+        return f"acxelin-core{spec} (dry run: no released core in range yet)"
     if match is None:
         raise ValueError(f"{project['name']} needs acxelin-core{spec}, and there is no released acxelin-core in that range: release core first")
     return f"acxelin-core {match}"
@@ -46,5 +48,6 @@ def check(product, version, tags):
 
 if __name__ == "__main__":
     product, version = parse_tag(sys.argv[1])
+    dry = "--dry-run" in sys.argv[2:]
     tags = subprocess.run(["git", "tag", "--list", "core-v*"], capture_output=True, text=True, check=True, cwd=ROOT).stdout.split()
-    print(f"{product} {version}: ok, built against {check(product, version, tags)}")
+    print(f"{product} {version}: ok, built against {check(product, version, tags, dry)}")
