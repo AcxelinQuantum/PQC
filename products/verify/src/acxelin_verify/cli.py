@@ -5,12 +5,13 @@ from importlib.metadata import version
 from pathlib import Path
 
 from . import challenge
-from .service import TOOLS, Service, load
+from .service import TOOLS, Service, inventory_help, load
 
 
 START = """Acxelin QVerify: check that your sites and certificates meet a post-quantum policy, and that they refuse what they should.
 
 Start here:
+  acxelin-qverify console                            open the browser console and follow the guided first run
   acxelin-qverify endpoint ID --policy transition    check one site from ~/.acxelin-qverify/verify.toml (the manual shows the format)
   acxelin-qverify credential ID --policy strict      check a certificate and key offline
   acxelin-qverify challenge-cases ID                 see the refusal tests for a target in challenge-scope.toml
@@ -111,6 +112,10 @@ def main(argv=None):
     remote_parser = commands.add_parser("mcp-https")
     remote_parser.add_argument("--remote-config", type=Path, required=True)
     commands.add_parser("doctor")
+    browser = commands.add_parser("console", help="open the local browser console or print a fresh link with console link")
+    browser.add_argument("--port", type=int, help="preferred loopback port (default: 8903)")
+    browser.add_argument("--no-browser", action="store_true", help="start the console without opening a browser")
+    browser.add_argument("action", choices=["link"], nargs="?")
     upd = commands.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
     upd.add_argument("--check", action="store_true", help="only say whether a newer release exists")
     upd.add_argument("--yes", action="store_true", help="do not ask before installing")
@@ -125,23 +130,45 @@ def main(argv=None):
     action.add_argument("run_id")
     action.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    if args.command is None:
-        print(START)
-        return 0
-    if args.command == "update":
-        from acxelin_core import update
-        return update.run("qverify", version("acxelin-qverify"), args.home, "acxelin-qverify", "verify", args.check, args.yes)
-    if args.command == "doctor":
-        from acxelin_core import openssl
-        problem = openssl.available()
-        print("QVerify is installed.")
-        print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
-        return int(bool(problem))
+    config = args.config or args.home / "verify.toml"
+    scope = args.scope or args.home / "challenge-scope.toml"
     try:
         if args.command == "mcp-https":
             return remote(args.remote_config)
+        args.home.mkdir(parents=True, exist_ok=True)
+        if args.command is None:
+            print(START)
+            return 0
+        if args.command == "update":
+            from acxelin_core import update
+            return update.run("qverify", version("acxelin-qverify"), args.home, "acxelin-qverify", "verify", args.check, args.yes)
+        if args.command == "doctor":
+            from acxelin_core import openssl
+            problem = openssl.available()
+            print("QVerify is installed.")
+            print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
+            for path in (config, scope):
+                print(f"{'Found' if path.is_file() else 'Missing'}: {path}")
+            return int(bool(problem))
+        if args.command == "console":
+            from acxelin_core.console import link_running
+
+            from . import console
+
+            args.port = console.PORT if args.port is None else args.port
+            if not 0 <= args.port <= 65535:
+                raise ValueError("Choose a loopback port between 0 and 65535.")
+            if args.action == "link":
+                try:
+                    if link_running(args.port, args.home):
+                        return 0
+                except OSError:
+                    print(f"QVerify: no console found for {args.home}. Start acxelin-qverify console first.", file=sys.stderr)
+                    return 1
+                print("QVerify: run console link in an interactive terminal so the sign-in link stays private.", file=sys.stderr)
+                return 1
+            return console.run(args.home, args.port, config=config, scope=scope, no_browser=args.no_browser)
         if args.command.startswith("challenge-"):
-            scope = args.scope or args.home / "challenge-scope.toml"
             if args.command == "challenge-approve":
                 record = challenge.approve(args.home, scope, args.target, args.minutes, args.runs)
                 listed = challenge.cases(scope, args.target)
@@ -156,12 +183,14 @@ def main(argv=None):
                       challenge.read_result(args.home, args.run_id))
         else:
             try:
-                endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
+                endpoints, credentials, revision = load(config)
             except FileNotFoundError:
                 if args.command in ("endpoint", "credential"):
-                    raise
+                    raise ValueError(f"Missing {inventory_help(config)}") from None
                 endpoints, credentials, revision = {}, {}, None
-            service = Service(endpoints, credentials, args.home, revision, args.scope or args.home / "challenge-scope.toml")
+            except (OSError, ValueError) as error:
+                raise ValueError(f"Cannot read the {inventory_help(config)} ({error})") from None
+            service = Service(endpoints, credentials, args.home, revision, scope)
             if args.command == "mcp":
                 return mcp(service)
             tool = "verify_" + args.command
@@ -177,8 +206,11 @@ def main(argv=None):
     except ValueError as error:
         print(f"QVerify: {getattr(error, 'detail', None) or error}", file=sys.stderr)
         return 1
-    except OSError:
-        print("QVerify could not read its files or open the requested interface.", file=sys.stderr)
+    except OSError as error:
+        if args.command == "console" and not error.filename:
+            print(f"QVerify cannot open the console on loopback port {args.port}. Try another port with --port.", file=sys.stderr)
+        else:
+            print(f"QVerify cannot access {error.filename or args.home}. Check the path and file permissions.", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(report, ensure_ascii=True, indent=2))

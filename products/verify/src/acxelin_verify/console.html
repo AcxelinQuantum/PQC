@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acxelin QVerify</title>
+<style>
+/*SHELL*/
+[hidden]{display:none!important}
+nav,.actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
+nav [aria-current]{font-weight:700;border-color:currentColor}
+section,article{margin-block:1.4rem}
+#guide{padding:1rem 1.3rem;border:1px solid var(--rule);border-radius:.6rem}
+form{max-width:38rem}
+input,select{max-width:100%}
+.scroll:has(table[hidden]){display:none}
+.scroll td{overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;background:var(--sunken)}
+dd{margin:0 0 .8rem;overflow-wrap:anywhere}
+dialog{max-width:min(40rem,90vw);color:inherit;background:var(--paper,#fff);border:1px solid var(--rule);border-radius:.6rem}
+dialog::backdrop{background:#17221c99}
+#status{overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<header class="brandbar"><div class="logo"><!--LOGO--></div><span class="product">Acxelin QVerify</span><small>Local console</small></header>
+<h1>QVerify</h1>
+<p id="status" class="state" role="status">Opening the console…</p>
+<div id="workspace" hidden>
+<section id="guide" aria-labelledby="guide-title" hidden>
+<h2 id="guide-title">Getting started</h2>
+<div id="steps"></div>
+<div class="actions">
+<button type="button" class="btn" id="next-step"></button>
+<button type="button" class="btn quiet" id="close-guide">Hide getting started</button>
+</div>
+</section>
+<nav aria-label="QVerify">
+<button type="button" class="btn quiet" data-view="verify">Verify</button>
+<button type="button" class="btn quiet" data-view="challenge">Challenge</button>
+<button type="button" class="btn quiet" data-view="results">Results</button>
+<button type="button" class="btn quiet" data-view="audit">Audit log</button>
+<button type="button" class="btn quiet" data-view="settings">Settings</button>
+</nav>
+
+<section id="verify" class="view" aria-labelledby="verify-title">
+<h2 id="verify-title">Verify</h2>
+<p id="inventory-error"></p>
+<button type="button" class="btn quiet" id="add-site">Add site</button>
+<div class="scroll"><table id="sites" hidden>
+<thead><tr><th scope="col">Site</th><th scope="col">Host</th><th scope="col">Port</th><th scope="col">Edit site</th></tr></thead>
+<tbody id="site-rows"></tbody></table></div>
+<form id="site-form" hidden>
+<h3 id="site-title">Add site</h3>
+<label for="site-id">Site ID</label><input id="site-id" required maxlength="64" pattern="[A-Za-z0-9_\-]+">
+<label for="host">DNS name or IP address</label><input id="host" required maxlength="253">
+<label for="port">Port</label><input id="port" type="number" required min="1" max="65535" value="443">
+<label for="address">Connect IP address (optional)</label><input id="address" maxlength="45" aria-describedby="address-help">
+<small id="address-help">Use an exact IP address for a lab name. QVerify still checks the certificate against the configured name.</small>
+<label for="ca">CA file path (optional)</label><input id="ca" maxlength="2048" aria-describedby="ca-help">
+<small id="ca-help">Use a PEM trust file on this computer. Relative paths start beside the inventory.</small>
+<div class="actions"><button class="btn">Save site</button><button class="btn quiet" type="button" id="cancel-site">Cancel</button></div>
+</form>
+<form id="check-form" hidden>
+<h3>Check a site</h3>
+<label for="check-site">Site</label><select id="check-site" required></select>
+<label for="policy">Policy</label>
+<select id="policy" aria-describedby="policy-help"><option value="observe">Observe</option><option value="transition" selected>Transition</option><option value="strict">Strict</option><option value="cnsa2">CNSA 2.0</option></select>
+<dl id="policy-help">
+<dt>Observe</dt><dd>Records what TLS negotiates without requiring post-quantum algorithms.</dd>
+<dt>Transition</dt><dd>Requires hybrid ML-KEM key exchange and allows classical-only clients.</dd>
+<dt>Strict</dt><dd>Requires hybrid ML-KEM and ML-DSA authentication, with classical-only clients refused.</dd>
+<dt>CNSA 2.0</dt><dd>Checks for ML-KEM-1024, ML-DSA-87, AES-256-GCM and refusal of classical-only clients.</dd>
+</dl>
+<button class="btn">Run Verify</button>
+</form>
+<p id="saved" hidden>Verification saved. <button type="button" class="btn quiet" id="open-saved">Read the verdict</button></p>
+</section>
+
+<section id="challenge" class="view" aria-labelledby="challenge-title" hidden>
+<h2 id="challenge-title">Challenge</h2>
+<p>Check which TLS offers your scoped hosts refuse. Each run makes real connections, starting with an ordinary control connection.</p>
+<details><summary>Challenge scope file (read-only)</summary><p id="scope-path"></p><pre id="scope-text"></pre></details>
+<p id="scope-error"></p>
+<form id="challenge-form" hidden>
+<label for="target">Scoped target</label><select id="target" required></select>
+<div class="actions"><button class="btn quiet">List cases</button></div>
+</form>
+<div id="case-list" hidden>
+<h3 id="case-title"></h3><p id="case-endpoint"></p><ul id="cases"></ul>
+<button type="button" class="btn" id="review-challenge">Review and confirm</button>
+</div>
+<dialog id="confirmation" aria-labelledby="confirm-title">
+<h3 id="confirm-title"></h3><p id="confirm-route"></p><ul id="confirm-cases"></ul>
+<p>QVerify will first make the positive-control connection, then send these cases if the control succeeds.</p>
+<div class="actions">
+<button type="button" class="btn" id="confirm-challenge">Confirm and run Challenge</button>
+<button type="button" class="btn quiet" id="cancel-challenge" autofocus>Cancel</button>
+</div>
+</dialog>
+</section>
+
+<section id="results" class="view" aria-labelledby="results-title" hidden>
+<h2 id="results-title">Results</h2><p id="no-results" hidden>No saved runs yet.</p>
+<article id="verdict" hidden tabindex="-1" aria-labelledby="verdict-title">
+<h3 id="verdict-title">Run verdict</h3><p id="verdict-summary"></p><p id="verdict-run"></p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Check</th><th scope="col">Verdict</th><th scope="col">Evidence</th></tr></thead>
+<tbody id="check-rows"></tbody></table></div>
+<details><summary>Full report</summary><pre id="report-json"></pre></details>
+</article>
+<div class="scroll"><table id="run-table" hidden>
+<thead><tr><th scope="col">Run</th><th scope="col">Time</th><th scope="col">Site or target</th><th scope="col">Policy</th><th scope="col">Verdict</th></tr></thead>
+<tbody id="run-rows"></tbody></table></div>
+</section>
+
+<section id="audit" class="view" aria-labelledby="audit-title" hidden>
+<h2 id="audit-title">Audit log</h2>
+<p>Verify and Challenge entries, newest first. Settings shows where to find the log files.</p>
+<p id="no-audit" hidden>No audit entries yet.</p>
+<div class="scroll"><table id="audit-table" hidden>
+<thead><tr><th scope="col">Time</th><th scope="col">Log</th><th scope="col">Operation</th><th scope="col">Event</th></tr></thead>
+<tbody id="audit-rows"></tbody></table></div>
+<button type="button" class="btn quiet" id="older-audit" hidden>Show older entries</button>
+</section>
+
+<section id="settings" class="view" aria-labelledby="settings-title" hidden>
+<h2 id="settings-title">Settings</h2><dl id="paths"></dl>
+<button type="button" class="btn" id="reopen-guide">Show getting started again</button>
+</section>
+</div>
+<footer><small>© 2026 Acxelin Quantum, all rights reserved</small></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const views = [...document.querySelectorAll(".view")];
+const tabs = [...document.querySelectorAll("[data-view]")];
+const labels = {PASS: "Passed", FAIL: "Failed", INCONCLUSIVE: "Inconclusive",
+  NOT_APPLICABLE: "Does not apply", UNSUPPORTED: "Unsupported"};
+const tones = {PASS: "ok", FAIL: "bad", NOT_APPLICABLE: "mute"};
+const policyName = name => name === "cnsa2" ? "CNSA 2.0" : name;
+let sites = [], runs = [], listed, saved, editing, guide, auditOffset, busy = false;
+
+function node(tag, value) {
+  const element = document.createElement(tag);
+  element.textContent = value ?? "";
+  return element;
+}
+function button(text, action) {
+  const element = node("button", text);
+  element.type = "button";
+  element.className = "btn quiet";
+  element.onclick = action;
+  return element;
+}
+function row(body, values) {
+  const headings = $(body).closest("table").tHead.rows[0].cells;
+  const tr = document.createElement("tr");
+  values.forEach((value, index) => {
+    const cell = tr.insertCell();
+    cell.dataset.label = headings[index].textContent;
+    cell.append(value instanceof Node ? value : document.createTextNode(value ?? ""));
+  });
+  return tr;
+}
+function verdict(value) {
+  const badge = node("span", labels[value] || value);
+  badge.className = "pill " + (tones[value] || "warn");
+  return badge;
+}
+function status(message) { $("status").textContent = message; }
+async function task(action, pending = "") {
+  if (busy) return;
+  busy = true;
+  const buttons = [...$("workspace").querySelectorAll("button:enabled")];
+  buttons.forEach(button => { button.disabled = true; });
+  status(pending);
+  try { await action(); } catch (error) { status(error.message); }
+  finally {
+    buttons.forEach(button => { button.disabled = false; });
+    busy = false;
+  }
+}
+function options(select, items, key) {
+  const previous = select.value;
+  select.replaceChildren(...items.map(item => new Option(key(item), key(item))));
+  if (items.some(item => key(item) === previous)) select.value = previous;
+}
+
+function showSite(site) {
+  editing = Boolean(site);
+  $("site-title").textContent = editing ? "Edit site" : "Add site";
+  $("site-id").value = site?.id || "";
+  $("site-id").readOnly = editing;
+  $("host").value = site?.host || "";
+  $("port").value = site?.port || 443;
+  $("address").value = site?.addresses[0] || "";
+  $("ca").value = site?.ca || "";
+  $("site-form").hidden = false;
+  $(editing ? "host" : "site-id").focus();
+}
+async function loadInventory() {
+  const inventory = await acx.api("inventory");
+  sites = inventory.endpoints;
+  $("inventory-error").textContent = inventory.error || "";
+  $("sites").hidden = $("check-form").hidden = !sites.length;
+  $("site-rows").replaceChildren(...sites.map(site => row("site-rows", [site.id, site.host, site.port,
+    button("Edit " + site.id, () => showSite(site))])));
+  options($("check-site"), sites, site => site.id);
+}
+function drawGuide() {
+  $("guide").hidden = !guide.open;
+  $("steps").replaceChildren(acxFirstRun.steps(guide));
+  $("next-step").textContent = {add: "Add site", check: "Check a site", read: "Open the saved verdict"}[guide.current] || "";
+}
+async function loadGuide() { guide = await acxFirstRun.get(); drawGuide(); }
+async function nextStep() {
+  await task(async () => {
+    if (guide.current === "read") {
+      await show("results");
+      const run = runs.find(run => run.kind === "verify");
+      if (run) await openResult(run);
+      return;
+    }
+    await show("verify");
+    if (guide.current === "add") showSite();
+    if (guide.current === "check") $("check-site").focus();
+  });
+}
+
+function clearCases() {
+  listed = null;
+  $("case-list").hidden = true;
+}
+async function loadScope() {
+  clearCases();
+  $("challenge-form").hidden = true;
+  const scope = await acx.api("scope");
+  $("scope-path").textContent = scope.path;
+  $("scope-text").textContent = scope.contents;
+  $("scope-text").hidden = !scope.contents;
+  $("scope-error").textContent = scope.error || "";
+  if (scope.error) return;
+  try {
+    const {targets} = await acx.api("targets");
+    options($("target"), targets, item => item);
+    $("challenge-form").hidden = !targets.length;
+  } catch (error) { $("scope-error").textContent = error.message; }
+}
+function caseDetails(report, title, endpoint, list) {
+  $(title).textContent = "Challenge target " + report.target_id;
+  $(endpoint).textContent = "Scoped IP addresses " + report.addresses.join(", ") + " · Port " + report.port;
+  $(list).replaceChildren(...report.items.map(item =>
+    node("li", item.case_id.replaceAll("_", " ") + " — " + item.description)));
+}
+
+async function loadResults() {
+  ({runs} = await acx.api("results"));
+  $("no-results").hidden = Boolean(runs.length);
+  $("run-table").hidden = !runs.length;
+  $("run-rows").replaceChildren(...runs.map(run => row("run-rows", [
+    button("Open " + run.kind + " run", () => task(() => openResult(run), "Opening verdict…")),
+    run.time ? new Date(run.time).toLocaleString() : "", run.inventory_id || run.target_id,
+    policyName(run.policy), verdict(run.verdict)
+  ])));
+}
+async function openResult(run) {
+  const report = await acx.api(run.kind === "verify" ? "result" : "challenge-result", {run_id: run.run_id});
+  $("verdict-summary").replaceChildren(verdict(report.verdict), " " + report.summary.replace(/^[A-Z_]+: /, ""));
+  $("verdict-run").textContent = [report.inventory_id || report.target_id, policyName(report.policy), report.run_id].filter(Boolean).join(" · ");
+  $("report-json").textContent = JSON.stringify(report, null, 2);
+  $("check-rows").replaceChildren(...report.checks.map(check => row("check-rows", [
+    check.check.replaceAll("_", " "), verdict(check.verdict),
+    [check.reason, check.group, check.key_name, check.alert].filter(Boolean).join(" · ")
+  ])));
+  $("verdict").hidden = false;
+  $("verdict").focus();
+  await loadGuide();
+  status("");
+}
+async function loadAudit(offset) {
+  const {entries, next_offset} = await acx.api("audit", offset === undefined ? undefined : {offset});
+  const rows = entries.map(event => row("audit-rows", [
+    new Date(event.time * 1000).toLocaleString(), event.log, event.tool ||
+    [event.target, event.case?.replaceAll("_", " ")].filter(Boolean).join(" · "),
+    [event.action || event.event, event.decision, event.run_id || event.id].filter(Boolean).join(" · ")
+  ]));
+  if (offset === undefined) $("audit-rows").replaceChildren(...rows);
+  else $("audit-rows").append(...rows);
+  $("no-audit").hidden = Boolean($("audit-rows").children.length);
+  $("audit-table").hidden = !$("no-audit").hidden;
+  auditOffset = next_offset;
+  $("older-audit").hidden = auditOffset === null;
+}
+async function loadSettings() {
+  const paths = await acx.api("settings");
+  $("paths").replaceChildren(...Object.entries(paths).flatMap(([label, path]) => [node("dt", label), node("dd", path)]));
+}
+async function show(view) {
+  views.forEach(panel => { panel.hidden = panel.id !== view; });
+  tabs.forEach(tab => {
+    if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  });
+  const load = {verify: loadInventory, challenge: loadScope, results: loadResults, audit: loadAudit, settings: loadSettings};
+  await load[view]();
+}
+
+tabs.forEach(tab => { tab.onclick = () => task(() => show(tab.dataset.view)); });
+$("older-audit").onclick = () => task(() => loadAudit(auditOffset));
+$("next-step").onclick = nextStep;
+$("close-guide").onclick = () => task(async () => { guide = await acxFirstRun.close(); drawGuide(); });
+$("reopen-guide").onclick = () => task(async () => {
+  guide = await acxFirstRun.reopen();
+  await show("verify");
+  drawGuide();
+});
+$("add-site").onclick = () => showSite();
+$("cancel-site").onclick = () => { $("site-form").hidden = true; $("add-site").focus(); };
+$("site-form").onsubmit = event => {
+  event.preventDefault();
+  task(async () => {
+    await acx.api("inventory", {id: $("site-id").value.trim(), host: $("host").value.trim(),
+      port: Number($("port").value), address: $("address").value.trim(), ca: $("ca").value.trim(), edit: editing});
+    $("site-form").hidden = true;
+    await loadInventory();
+    $("check-site").value = $("site-id").value.trim();
+    await loadGuide();
+    status("Site saved.");
+  }, "Saving site…");
+};
+$("check-form").onsubmit = event => {
+  event.preventDefault();
+  task(async () => {
+    const report = await acx.api("endpoint", {endpoint_id: $("check-site").value, policy_id: $("policy").value});
+    saved = {run_id: report.run_id, kind: "verify"};
+    $("saved").hidden = false;
+    await loadGuide();
+    status("Verification saved.");
+  }, "Checking the site…");
+};
+$("open-saved").onclick = () => task(async () => { await show("results"); await openResult(saved); }, "Opening verdict…");
+
+$("target").onchange = clearCases;
+$("challenge-form").onsubmit = event => {
+  event.preventDefault();
+  task(async () => {
+    clearCases();
+    const target = $("target").value;
+    const report = await acx.api("challenge-cases", {target_id: target});
+    if (target !== $("target").value) return;
+    listed = report;
+    caseDetails(report, "case-title", "case-endpoint", "cases");
+    $("case-list").hidden = false;
+  }, "Loading scoped cases…");
+};
+$("review-challenge").onclick = () => {
+  if (busy || !listed) return;
+  caseDetails(listed, "confirm-title", "confirm-route", "confirm-cases");
+  $("confirmation").showModal();
+};
+$("cancel-challenge").onclick = () => $("confirmation").close();
+$("confirm-challenge").onclick = () => {
+  if (busy || !listed || !$("confirmation").open) return;
+  const report = listed;
+  $("confirmation").close();
+  clearCases();
+  task(async () => {
+    const result = await acx.api("challenge-run", {target_id: report.target_id, confirmed: true,
+      scope_digest: report.scope_digest, cases: report.items.map(item => item.case_id)});
+    await show("results");
+    await openResult({run_id: result.run_id, kind: "challenge"});
+  }, "Running the confirmed Challenge…");
+};
+
+(async () => {
+  if (!await acx.start()) return;
+  await task(async () => {
+    await show("verify");
+    await loadGuide();
+    $("workspace").hidden = false;
+    if (guide.open && guide.current === "add") showSite();
+  });
+})();
+</script>
+</body></html>

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "acxelin-qverify"
-version = "0.2.0"
+version = "0.3.0"
 description = "Verify TLS endpoint and credential policy for post-quantum migrations"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,3 +22,6 @@ acxelin-qverify = "acxelin_verify.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+acxelin_verify = ["console.html"]

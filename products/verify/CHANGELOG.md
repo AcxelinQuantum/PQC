@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Restored the local browser console with a resumable guide for adding a site, running Verify and reading the verdict.
+- The console can edit inventory sites and display saved results, recent audit entries and file paths. Challenge shows
+  the operator's read-only scope and requires a fresh confirmation of the target and cases for each run.
+- The CLI creates the data folder. `doctor` shows whether the inventory and scope files exist and where to find them.
+- Upgrade using the 0.3.0 release installer or `acxelin-qverify update` once the signed release is available. Keep your
+  existing inventory, scope and reports. Run `acxelin-qverify console` to open the guide, or `console link` from an
+  interactive terminal if the console is already running.
+
 ## 0.2.0
 
 - `acxelin-qverify` with no command shows where to start, as the other products do; the installers print it.
