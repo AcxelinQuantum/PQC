@@ -41,6 +41,7 @@ def repos(tmp_path):
 @pytest.fixture
 def console(tmp_path):
     app = rc.build(tmp_path / "home")
+    app.routes[("POST", "/api/first-run")]({"action": "close"})  # these journeys start where Skip getting started leads; the guided run has its own
     server = core.start(app, tmp_path / "home", port=0)
     yield app, f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
@@ -356,8 +357,46 @@ def test_after_a_restart_the_selected_repository_is_the_one_whose_results_show(b
     try:
         page = ctx.new_page()
         page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
+        page.get_by_role("button", name="Open the report").click()  # getting started resumes at its last step
         page.get_by_text("RSA", exact=False).first.wait_for()
         assert page.locator(".list button[aria-current=true]").inner_text() == "shop"
+    finally:
+        ctx.close()
+        server.shutdown()
+
+
+def test_getting_started_browses_to_a_folder_scans_it_opens_the_report_and_settings_brings_it_back(browser, tmp_path, repos):
+    app = rc.build(tmp_path / "home")
+    server = core.start(app, tmp_path / "home", port=0)
+    ctx = browser.new_context()
+    problems = []
+    try:
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        with patch("pathlib.Path.home", return_value=repos):
+            page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
+            page.get_by_role("heading", name="Choose a folder to scan").wait_for()
+            steps = page.get_by_role("list", name="Getting started")
+            assert steps.locator("li").all_inner_texts() == ["Choose a folder to scan", "Scan it", "Read the report"]
+            assert page.locator("ol.steps li[aria-current=step]").inner_text() == "Choose a folder to scan"
+            page.get_by_role("button", name="Open shop").click()
+            expect(page.locator("#here")).to_have_text(str(repos.resolve() / "shop"))
+            page.get_by_text("Type or paste a path instead").click()
+            page.get_by_label("Folder path").fill(str(repos / "shop" / "keys.py"))
+            page.get_by_role("button", name="Scan this path").click()
+            expect(page.locator("#dir-error")).to_contain_text("that is a file")
+            page.get_by_role("button", name="Scan this folder").click()
+            page.get_by_role("heading", name="Read the report").wait_for(timeout=30000)
+            assert "(done)" in steps.locator("li").nth(1).inner_text()
+            page.get_by_role("button", name="Open the report").click()
+            page.get_by_text("RSA", exact=False).first.wait_for()
+            assert page.get_by_role("heading", name="shop").is_visible()
+            page.get_by_role("tab", name="Settings").click()
+            page.get_by_role("button", name="Show getting started again").click()
+            page.get_by_role("heading", name="Read the report").wait_for()
+            page.get_by_role("button", name="Skip getting started").click()
+            page.get_by_role("tab", name="Projects").wait_for()
+        assert problems == []
     finally:
         ctx.close()
         server.shutdown()

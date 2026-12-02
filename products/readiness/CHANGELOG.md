@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0
+
+- The console's first run is three guided steps: **Choose a folder to scan**, **Scan it**, **Read the report**. The folder is
+  picked by clicking through the folders on this computer (from your home folder; on Windows the drives too), or by typing
+  or pasting its path. The browser lists folder names only, is read-only, and refuses `..`, files, missing folders,
+  network shares, and symbolic links and junctions (it neither lists nor follows them); the chosen folder then follows the
+  usual scan rules. Progress is kept in `first-run.json` in the console's home folder, so a restarted console resumes;
+  the run closes itself when the report is opened. **Skip getting started** closes it, and **Settings** (a new tab) has
+  **Show getting started again**. The GitHub link and CBOM import are still on the first page.
+- Upgrade: nothing to do. A console that already has saved scans starts with getting started closed.
+
 ## 2.0.0
 
 - MCP: a second `scan` or `grade` while one is running is refused as `busy` instead of queueing, so a client that retries after a timeout does not start scan after scan; reading saved results never waits on a scan. The `severity` filter ignores case.
