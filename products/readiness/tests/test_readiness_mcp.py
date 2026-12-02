@@ -385,3 +385,39 @@ def test_the_https_connector_is_read_only_and_says_what_it_reads(monkeypatch, tm
     readiness_mcp.remote(tmp_path / "remote.toml")
     assert seen["instructions"] == readiness_mcp.INSTRUCTIONS and seen["title"] == "Acxelin QReadiness"
     assert not {"scan", "grade"} & set(seen["specs"])
+
+
+def test_a_running_scan_refuses_a_second_and_never_blocks_reads(mixed, monkeypatch):
+    """A client that times out and retries must not queue scan after scan, and reading saved results must not wait on a scan."""
+    import threading
+    import time
+
+    server, project, _ = scanned(mixed)
+    started, release = threading.Event(), threading.Event()
+    original = readiness_mcp.Tools._scan
+
+    def slow(self, **kwargs):
+        started.set()
+        release.wait(20)
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(readiness_mcp.Tools, "_scan", slow)
+    first = threading.Thread(target=server.call, args=("scan", {"project_id": project}))
+    first.start()
+    try:
+        assert started.wait(10)
+        again = server.call("scan", {"project_id": project})
+        assert again["verdict"] == "DENIED" and again["reason"] == "busy"
+        before = time.monotonic()
+        assert server.call("projects", {})["verdict"] == "OK"
+        assert time.monotonic() - before < 5, "a read does not wait for the scan"
+    finally:
+        release.set()
+        first.join(30)
+
+
+def test_the_severity_filter_ignores_case(mixed):
+    server, project, scan = scanned(mixed)
+    args = {"project_id": project, "snapshot_id": scan["snapshot_id"]}
+    assert server.call("findings", args | {"severity": "CRITICAL"})["items"] == server.call("findings", args | {"severity": "critical"})["items"]
+    assert server.call("findings", args | {"severity": "critical"})["total"] > 0

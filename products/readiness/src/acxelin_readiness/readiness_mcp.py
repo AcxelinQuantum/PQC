@@ -1,5 +1,6 @@
 """Local, operator-configured MCP tools for the QReadiness workspace."""
 
+import threading
 import hashlib
 import json
 import re
@@ -137,12 +138,16 @@ def instruction_evidence(root, assessment, seconds):
     return {"instructions_to_ai": found, "instructions_to_ai_coverage": coverage}
 
 
+WRITERS = {"scan", "grade"}  # the tools that write; they run one at a time
+
+
 class Tools:
     def __init__(self, home, allowed=None):
         self.home = Path(home).resolve()
         self.gate = Gate(self.home / "mcp-audit.jsonl")
         self.pager = Pager(self.home / "mcp-pager.key")
         self.allowed = dict(allowed or {})
+        self.busy = threading.Lock()  # one scan or grade at a time; a retry is refused, not queued
 
     def call(self, tool, arguments):
         from jsonschema import Draft202012Validator
@@ -154,8 +159,15 @@ class Tools:
             if not Draft202012Validator(schema(required, fields)).is_valid(arguments):
                 raise Refused("malformed", expected=fields)
             self.home.mkdir(parents=True, exist_ok=True)
-            with locked(self.home, ".mcp-operation.lock"):
+            if tool not in WRITERS:  # saved results are written atomically, so reading never waits on a scan
                 return getattr(self, "_" + tool)(**arguments)
+            if not self.busy.acquire(blocking=False):
+                raise Refused("busy")
+            try:
+                with locked(self.home, ".mcp-operation.lock"):
+                    return getattr(self, "_" + tool)(**arguments)
+            finally:
+                self.busy.release()
 
         result = self.gate.call(tool if tool in FIELDS else "unknown", work)
         if tool == "grade" and result.get("reason") == "out_of_scope":
@@ -250,6 +262,7 @@ class Tools:
         saved = self.assessment(project_id, snapshot_id)
         algorithm = algorithm.casefold() if algorithm else None
         detector = detector.casefold() if detector else None
+        severity = severity.casefold() if severity else None
         items = sorted((a for a in saved["assets"] if (not severity or a["tier"] == severity)
                         and (not algorithm or a["algorithm"].casefold() == algorithm)
                         and (not detector or a["algorithm"].casefold() == detector)

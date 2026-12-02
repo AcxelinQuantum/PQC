@@ -2,6 +2,7 @@
 
 ## 2.0.0
 
+- MCP: a second `scan` or `grade` while one is running is refused as `busy` instead of queueing, so a client that retries after a timeout does not start scan after scan; reading saved results never waits on a scan. The `severity` filter ignores case.
 - `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as
   `install.ps1` does on Windows. Nothing to do when upgrading.
 - The console's first run says what to enter and what happens next: each repository in the chosen folder is one click
