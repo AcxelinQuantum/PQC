@@ -38,20 +38,28 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Take it from the usual Windows build and check it really is 3.5 or newer
+      - name: Take OpenSSL from the runner's Git for Windows (no download), else Chocolatey, and check it really is 3.5 or newer
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          choco install openssl -y --no-progress
-          if ($LASTEXITCODE -notin 0, 3010) { exit 1 }
-          $bin = "$env:ProgramFiles\OpenSSL-Win64\bin"
-          New-Item -ItemType Directory openssl-win64 | Out-Null
-          Copy-Item "$bin\libcrypto-*-x64.dll", "$bin\libssl-*-x64.dll" openssl-win64
-          Copy-Item (Get-ChildItem "$env:ProgramFiles\OpenSSL-Win64\license*", "$bin\license*" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName openssl-win64\LICENSE.txt
           pip install ./core
+          New-Item -ItemType Directory openssl-win64 | Out-Null
+          $git = "$env:ProgramFiles\Git\mingw64"
+          Copy-Item "$git\bin\libcrypto-3-x64.dll", "$git\bin\libssl-3-x64.dll" openssl-win64 -ErrorAction SilentlyContinue
+          Copy-Item "$git\share\licenses\openssl\LICENSE" openssl-win64\LICENSE.txt -ErrorAction SilentlyContinue
           $env:ACXELIN_OPENSSL = (Resolve-Path openssl-win64).Path
           python -c "from acxelin_core import openssl; print(openssl.lib().version)"  # refuses anything older than 3.5
-          if ($LASTEXITCODE) { exit 1 }
+          if ($LASTEXITCODE) {
+            Remove-Item openssl-win64\* -Force
+            choco install openssl -y --no-progress
+            if ($LASTEXITCODE -notin 0, 3010) { exit 1 }
+            $bin = "$env:ProgramFiles\OpenSSL-Win64\bin"
+            Copy-Item "$bin\libcrypto-*-x64.dll", "$bin\libssl-*-x64.dll" openssl-win64
+            Copy-Item (Get-ChildItem "$env:ProgramFiles\OpenSSL-Win64\license*", "$bin\license*" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName openssl-win64\LICENSE.txt
+            python -c "from acxelin_core import openssl; print(openssl.lib().version)"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          if (-not (Test-Path openssl-win64\LICENSE.txt)) { Write-Error "OpenSSL's licence must ship with it"; exit 1 }
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openssl-win64
