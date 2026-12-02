@@ -498,7 +498,8 @@ Under each finding's action, the console says how it was seen, strongest first:
 
 - **Negotiated:** in a live check or a capture.
 - **Offered:** accepted by a live server but not chosen.
-- **In code:** called, or set as a constant.
+- **In code:** called, or set as a constant. A Java call whose algorithm name is read from a `.properties` file or Spring
+  `application.yml` in the scanned folder counts here too, and its evidence names that file and line.
 - **Configured:** in configuration, or as a key or certificate.
 - **Supported only:** imported, named, or present in a library, with no use seen.
 
@@ -625,6 +626,7 @@ set `india_deadline = 2033` under `[policy]`.
 ## 11. Limits
 
 - A missing finding is not proof that cryptography is absent. Code that builds algorithm names at run time, or loads them from outside the scanned files, can be missed.
+- A Java algorithm name read from configuration is resolved only from `.properties` files and simple Spring `application`/`bootstrap` YAML inside the scanned folder, for a key a file sets, used in the same file. `-D` flags, environment variables, profiles chosen at start-up, configuration servers and Python's configparser are not followed; a key set in several files is reported with every value unless the code names the file it loads, since the scan cannot tell which one is deployed.
 - The quality gate's precision and recall come from a labelled corpus that was tuned on, so they guard against regressions. They are not a claim about unseen code.
 - On code it was never tuned on, the held-out evaluation (`heldout/README.md`, run once, protocol written first) measured precision 0.890 [0.845, 0.923] and recall 0.846 [0.797, 0.884] on OWASP Benchmark for Java v1.2's weak-cryptography labels. Every miss was a test that reads the algorithm name from a properties file outside the scanned files. That is one synthetic Java benchmark, not a rate for your code.
 - A live endpoint given by IP address is asked for with no server name. A server that chooses its certificate by name (a load balancer, or an edge with several routes on one port) may refuse that, or show a different certificate; give the name it serves.

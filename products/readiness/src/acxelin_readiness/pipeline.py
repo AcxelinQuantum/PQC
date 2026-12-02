@@ -14,7 +14,7 @@ from cryptography.utils import CryptographyDeprecationWarning
 from . import pacing, verify, rank, remedy
 from .crawler import CodeCrawler
 from .detectors.lexer import LANGS
-from .detectors import iter_files, MAX_BYTES, source, config, artifacts, volumes, deps, tls, binary, implementations, params, capture, carried_hashes, oversized, snapshot, pyflow, patterns, extra_test_paths, aws as cloud
+from .detectors import iter_files, MAX_BYTES, source, config, artifacts, volumes, deps, tls, binary, implementations, params, capture, carried_hashes, oversized, snapshot, pyflow, patterns, extra_test_paths, properties, aws as cloud
 
 DETECTORS = ("source", "implementations", "config", "artifacts", "volumes", "binary")
 
@@ -94,6 +94,7 @@ def detect(root, scope=False, tls_targets=(), ssh_targets=(), captures=(), cache
                        + ", ".join(big[:5]) + (" ..." if len(big) > 5 else ""))
     h.coverage = coverage(root, scope, len(big), len(unparsed))
     h.detections += params.scan(root, scope)
+    h.detections += properties.scan(root, scope)
     h.patterns = patterns.ordered(h.patterns)
     s, h.files["implementations"] = implementations.scan(root, scope)
     h.detections += s

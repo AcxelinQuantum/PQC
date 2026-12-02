@@ -24,7 +24,7 @@ TIER_ORDER = {t: i for i, t in enumerate(TIERS)}
 
 
 POINTS = {"ok": 100, "low": 75, "medium": 50, "high": 25, "critical": 0}
-SEEN = {"call": "in code", "constant": "in code", "identifier": "in code", "config": "configured", "artifact": "configured",
+SEEN = {"call": "in code", "constant": "in code", "identifier": "in code", "property": "in code", "config": "configured", "artifact": "configured",
         "import": "supported", "string": "supported", "binary": "supported"}
 ORDER = ("negotiated", "offered", "in code", "configured", "supported")
 NEEDS = {"RSA": "key_size", "DSA": "key_size", "DH": "key_size", "ECC": "curve", "ECDSA": "curve", "ECDH": "curve", "HMAC": "hash", "PBKDF2": "hash"}
