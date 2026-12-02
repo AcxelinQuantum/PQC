@@ -1,0 +1,15 @@
+[Unit]
+Description=Renew QGuard ACME certificate %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=acxelin
+EnvironmentFile=/etc/acxelin-tls/acme-renew-%i.env
+ExecStart=/opt/acxelin-tls/bin/acxelin-qguard ca acme-renew --dir ${ACME_CERT_DIR} --server ${ACME_SERVER} --account ${ACME_ACCOUNT} --webroot ${ACME_WEBROOT}
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+UMask=0077

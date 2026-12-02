@@ -130,6 +130,14 @@ def cmd_ca(a):
     return 0
 
 
+def cmd_acme_renew(a):
+    from .acme_renew import renew
+
+    changed = renew(a)
+    print("Renewed tls.pem" if changed else "Certificate is not due for renewal")
+    return 0
+
+
 def cmd_acme(a):
     from . import acme
     if a.ca_cmd == "csr":
@@ -310,6 +318,15 @@ def add(sub, common):
     p.add_argument("--days", type=positive(int), default=90, help="lifetime of issued certificates")
     p.add_argument("--tls-cert", help="a certificate ACME clients trust (classical: clients cannot verify ML-DSA yet)")
     p.add_argument("--tls-key")
+    p = ca.add_parser("acme-renew", help="renew an ML-DSA certificate through ACME http-01")
+    p.set_defaults(func=cmd_acme_renew)
+    p.add_argument("--dir", type=Path, required=True, help="folder containing the active tls.pem bundle")
+    p.add_argument("--server", required=True, help="ACME directory URL")
+    p.add_argument("--server-ca", help="PEM trust file for the HTTPS ACME endpoint")
+    p.add_argument("--account", type=Path, required=True, help="existing ACME account's PEM key or Certbot private_key.json")
+    p.add_argument("--webroot", type=Path, required=True, help="web server root for all certificate names")
+    p.add_argument("--within-days", type=positive(int), default=30)
+    p.add_argument("--key-passphrase-env", help="passphrase environment variable for the active and replacement TLS key")
     p = ca.add_parser("eab", parents=[common], help="an ACME external account binding key for one client")
     p.set_defaults(func=cmd_acme)
     p.add_argument("--note", default="")

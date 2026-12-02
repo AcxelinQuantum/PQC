@@ -423,6 +423,15 @@ Register-ScheduledTask -TaskName "Acxelin QGuard" -Action $action -Trigger (New-
 
 Install QGuard for an account the task can use (or copy the install to `C:\Program Files`), set `ACXELIN_OPENSSL` for that account, and start the console with `--settings C:\ProgramData\Acxelin\edge.toml`. Schedule `acxelin-qguard ca maintain` daily the same way on the machine that holds the CA.
 
+For an ACME-issued server certificate, prepare the files and webroot as described in section 9. In Task Scheduler, create a task with a daily trigger and these action settings:
+
+| Setting | Example |
+|---|---|
+| Program | `C:\Windows\System32\cmd.exe` |
+| Arguments | `/d /c ""C:\Program Files\Acxelin\bin\acxelin-qguard.cmd" ca acme-renew --dir C:\ProgramData\Acxelin\shop --server https://acme.corp.example/directory --account C:\ProgramData\Acxelin\acme-account.json --webroot C:\inetpub\wwwroot"` |
+
+Set the action to use the actual path of the installed command. Select **Run whether user is logged on or not** and use the service account that owns `tls.pem` and the renewal files. Give it write access to the webroot's challenge directory. Keep the account key and TLS bundle outside the webroot.
+
 **Docker.** Build the image (section 3); it includes OpenSSL 3.5, runs as user 10001 and keeps its files in `/data`:
 
 ```
@@ -485,6 +494,31 @@ signing certificate with `acxelin-qguard ca issue client auditor.acme --out audi
 | CRL publishing | `acxelin-qguard ca publish` | Serves `ca.crt` and `crl.pem` over HTTP, so edges can follow revocations (`crl_url`). |
 
 Every enrollment attempt is written to an owner-only audit log that never contains the token's secret.
+
+### Automatic ACME renewal (http-01)
+
+First obtain a certificate from QCertificate with `ca csr` and `certbot certonly --csr`. Keep the registered Certbot account's `private_key.json` from its account directory, or use the registered account's unencrypted RSA or P-256 PEM key. Keep that key owner-only. If the CA requires external account binding, use `ca eab` when registering the account the first time. A missing or inactive account fails renewal. QCertificate accounts remain valid until deactivated.
+
+In a directory private to the service account, create `tls.pem` by concatenating the issued leaf, its issuing chain from the certificate through the root, and its private key, in that order. Include each certificate only once. For example, if Certbot's full chain includes the root, use `cat fullchain.pem key.pem > tls.pem` with `umask 077` on Linux. On Windows, use `Get-Content -Raw fullchain.pem,key.pem | Set-Content -Encoding ascii tls.pem` inside a folder restricted to that account. Point both the edge's `cert` and `key` at `tls.pem`. If the private key is encrypted, give the edge its key passphrase through its configured environment variable and give renewal the same variable with `--key-passphrase-env`.
+
+Configure an HTTP web server on every DNS name and IP in the certificate to serve `/.well-known/acme-challenge/` from the renewal webroot, reachable by the CA (normally port 80). Only that challenge path needs to be exposed. The ACME API itself uses HTTPS and validates the server name. Use `--server-ca` with a private HTTPS trust file when needed. For a CA and renewal client on the same machine, a numeric loopback ACME API can use HTTP.
+
+```
+acxelin-qguard ca acme-renew --dir /var/lib/acxelin-tls/shop --server https://acme.corp.example/directory --account /var/lib/acxelin-tls/acme-account.json --webroot /var/www/acme --within-days 30
+```
+
+Run daily. The command defaults to a 30-day window, makes a fresh ML-DSA-87 key for the same names, and atomically replaces `tls.pem` after verifying the issued chain and key. It keeps the old file if renewal fails. Exit status is `0` for renewed or already current, `1` for failure, and `2` for command-line usage errors. Wildcard renewals still need a DNS-capable client workflow.
+
+On Linux, install `acxelin-tls-acme-renew@.service` and `acxelin-tls-acme-renew@.timer` from `deploy/systemd`. For the sample above, create `/etc/acxelin-tls/acme-renew-shop.env` with these settings:
+
+```
+ACME_CERT_DIR=/var/lib/acxelin-tls/shop
+ACME_SERVER=https://acme.corp.example/directory
+ACME_ACCOUNT=/var/lib/acxelin-tls/acme-account.json
+ACME_WEBROOT=/var/www/acme
+```
+
+Give the `acxelin` user access to the bundle, account and challenge files needed by renewal. For a private HTTPS endpoint, set `SSL_CERT_FILE` to the endpoint's PEM trust file in the same environment file. Run `systemctl daemon-reload`, then `systemctl enable --now acxelin-tls-acme-renew@shop.timer`. Windows scheduling is described in section 8.
 
 ### Names no web server answers for, and wildcards (ACME dns-01)
 
@@ -615,9 +649,10 @@ What Wireshark cannot show you: the certificate, the HTTP inside, or the keys. T
 
 - Browsers cannot verify ML-DSA certificates yet (see Questions).
 - QGuard does not serve HTTP/2; browsers use HTTP/1.1 through it.
-- No PFX (PKCS#12) export: no tool can write an ML-DSA key into one yet, and Windows TLS cannot use ML-DSA certificates. Downloads are PEM.
+- No PFX (PKCS#12) export: no tool can write an ML-DSA key into one yet (`cryptography` 50 refuses it), and Windows TLS cannot use
+  ML-DSA certificates. Downloads are PEM.
 - Browsers cannot present ML-DSA client certificates, so a partner API with client certificates is for programs (curl, OpenSSL 3.5, your partner's code), not browsers.
-- ACME clients take ML-DSA certificates only through a request made beforehand (`certbot --csr`), and certbot does not renew those by itself: schedule the same command.
+- Certbot does not renew certificates obtained with `--csr`. QCertificate's `ca acme-renew` can renew those automatically over http-01.
 - Forwarded headers cover HTTP/1.x; other protocols pass through unchanged.
 - A revoked client keeps access until its edge has the new CRL.
 - KMS and HSM signing are implemented, but they have not been tested against real HSMs or cloud accounts here.
