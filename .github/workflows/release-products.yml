@@ -49,7 +49,7 @@ jobs:
           if ($ssl) {
             $n = ($ssl.Name -split '-')[1]
             Copy-Item $ssl.FullName, (Join-Path $ssl.DirectoryName "libcrypto-$n-x64.dll") openssl-win64 -ErrorAction SilentlyContinue
-            $lic = Get-ChildItem "$env:ProgramFiles\Git" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match 'licenses\openssl' -and $_.Name -match '^LICENSE' } | Select-Object -First 1
+            $lic = Get-ChildItem "$env:ProgramFiles\Git" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -like '*licenses*openssl*' -and $_.Name -like 'LICENSE*' } | Select-Object -First 1
             if ($lic) { Copy-Item $lic.FullName openssl-win64\LICENSE.txt }
           }
           python -c $check
