@@ -351,7 +351,7 @@ def test_no_browser_errors_through_every_view(browser, console):
         open_console(page, console)
         create_ca(page)
         issue(page, "web.example.invalid")
-        for name, ready in zip(TABS, ("Protected services", "QGuard on this computer", "Issued certificates", "Whom to trust", "Where things are")):
+        for name, ready in zip(TABS, ("Protected services", "Protect your first service", "Issued certificates", "Whom to trust", "Where things are")):
             tab(page, name)
             page.get_by_text(ready).first.wait_for()
         assert problems == []
