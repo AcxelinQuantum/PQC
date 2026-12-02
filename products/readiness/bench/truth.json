@@ -325,5 +325,23 @@
   ],
   "py/dead_branch.py": [
     "SHA-512"
-  ]
+  ],
+  "javacfg/LegacyDigest.java": [
+    "MD5"
+  ],
+  "javacfg/CurrentDigest.java": [
+    "SHA-512",
+    "SHA-256"
+  ],
+  "javacfg/TokenCrypto.java": [
+    "3DES"
+  ],
+  "javacfg/ArchiveCipher.java": [
+    "AES"
+  ],
+  "javacfg/Overrides.java": [
+    "AES"
+  ],
+  "javacfg/crypto.properties": [],
+  "javacfg/application.yml": []
 }

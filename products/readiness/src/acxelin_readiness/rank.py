@@ -13,7 +13,7 @@ from .detectors.lexer import LANGS
 TIERS = ["critical", "high", "medium", "low", "ok"]
 WEIGHT = {t: 40 - 10 * i for i, t in enumerate(TIERS)}
 EXPOSURE = [("live", "live network endpoint", 5), ("config", "deployed configuration", 4), ("artifact", "key or certificate material", 3.5), ("binary", "compiled artifact", 3),
-            ("call", "application code", 3), ("constant", "application code", 3), ("identifier", "application code", 2.5),
+            ("call", "application code", 3), ("property", "application code", 3), ("constant", "application code", 3), ("identifier", "application code", 2.5),
             ("import", "application code", 2), ("string", "application code", 2)]
 CONFIDENTIALITY = {"pke", "key-agree", "kem", "protocol", "other"}
 

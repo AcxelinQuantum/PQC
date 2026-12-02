@@ -27,6 +27,19 @@
   or findings page and use compliance `status` for deadline reporting.
 - Requires acxelin-core 2.0 (CNSA 2.0 first; SHA-384 pins and evidence).
 
+- Added: Java that reads an algorithm name from the project's own configuration is resolved: `getProperty("key")` (with or
+  without a default; `Properties`, `System`, Spring's `Environment`) and `@Value("${key}")`, passed to a JCA `getInstance`
+  directly or through a variable or field of the same file, against `.properties` files and Spring `application*`/`bootstrap*`
+  YAML inside the scanned folder. The finding is placed at the use and names the configuration file and line; its evidence is
+  `property` (confidence 0.8). Only a key a file sets is resolved, and a key set in several files gives each value unless the
+  code names the file it loads. Not read: `-D` flags, environment variables, profiles, configuration servers, files outside
+  the scan. Python's configparser is not followed. Upgrade: nothing to do; scans of such projects gain findings, and a CBOM
+  or SARIF consumer that lists evidence kinds sees `property`.
+- Held-out evaluation (OWASP Benchmark for Java v1.2, `heldout/README.md`): a second, registered evaluation scans the
+  tests with the benchmark's properties files. There, recall is 1.000 [0.985, 1.000] (was 0.846 [0.797, 0.884] with the
+  tests alone, which is unchanged); precision is 0.906 [0.866, 0.934] counting high findings and 1.000 [0.985, 1.000]
+  counting critical only, the latter because 27 ECB fallback literals now rank high, not from better detection. One
+  synthetic Java benchmark; not a rate for other code.
 - Changed: advice is CNSA 2.0 first: ML-KEM-1024, ML-DSA-87, AES-256-GCM and SHA-384/512 in recommendations, fixes, examples
   and endpoint actions. X25519MLKEM768 for browsers and mlkem768x25519-sha256 for OpenSSH are still named as today's practical
   step, marked "quantum-safe, not CNSA 2.0". ChaCha20-Poly1305 is no longer recommended. Detection, priorities and grades are
