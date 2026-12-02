@@ -28,15 +28,28 @@ def test_stdio_exposes_inventory_and_blocks_unlisted_calls(tmp_path, monkeypatch
     from acxelin_verify import cli
     from acxelin_verify.service import Service
 
-    service = Service({"operator-endpoint": object()}, {"operator-credential": object()}, tmp_path)
+    server_bundle = verify.Credential(tmp_path / "server.pem", tmp_path / "root.pem", "server", "fixture.example")
+    client_bundle = verify.Credential(tmp_path / "client.pem", tmp_path / "root.pem", "client", key=tmp_path / "private.pem")
+    service = Service({"operator-endpoint": object()}, {"operator-credential": server_bundle, "client": client_bundle}, tmp_path)
 
     def capture(name, specs, invoke, **server):
         assert specs["challenge_run"]["annotations"].destructive_hint is True
         assert server["instructions"] == cli.INSTRUCTIONS and server["title"] == "Acxelin QVerify"
         inventory = invoke("verify_inventory", {})
         assert inventory["endpoints"] == ["operator-endpoint"]
-        assert inventory["credentials"] == ["operator-credential"]
+        assert inventory["credentials"] == ["client", "operator-credential"]
         assert inventory["policies"] == list(verify.POLICIES)
+        assert inventory["credential_details"] == [
+            {"credential_id": "client", "purpose": "client", "identity": None, "policy_ids": list(verify.POLICIES)},
+            {"credential_id": "operator-credential", "purpose": "server", "identity": "fixture.example",
+             "policy_ids": list(verify.POLICIES)},
+        ]
+        configured = inventory["credential_details"][1]
+        args = {"credential_id": configured["credential_id"], "policy_id": "strict"}
+        report = invoke("verify_credential", args)
+        assert report["inventory_id"] == args["credential_id"] and report["policy"] == args["policy_id"]
+        assert report["verdict"] == "INCONCLUSIVE"  # The fixture deliberately has no PEM files.
+        assert invoke("verify_credential", args | {"cert": "other.pem"})["verdict"] == "DENIED"
         assert invoke("verify_inventory", {"host": "other.invalid"})["verdict"] == "DENIED"
         assert invoke("challenge_run", {"target_id": "lab"})["verdict"] == "DENIED"
 

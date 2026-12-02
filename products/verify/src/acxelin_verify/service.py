@@ -132,6 +132,8 @@ class Service:
                     state = "invalid"
             return verdict("OK", "Configured Verify endpoints, credentials, policies and Challenge targets.", challenge_scope=state,
                            endpoints=sorted(self.endpoints), credentials=sorted(self.credentials), policies=list(verify.POLICIES),
+                           credential_details=[{"credential_id": k, "purpose": c.purpose, "identity": c.identity,
+                                                "policy_ids": list(verify.POLICIES)} for k, c in sorted(self.credentials.items())],
                            policy_descriptions=dict(verify.DESCRIPTIONS), recent_runs=self.recent_runs(),
                            challenge_targets=[{"target_id": k, "addresses": list(t.addresses), "port": t.port, "policy": t.policy,
                                                "cases": list(t.cases)} for k, t in sorted(scoped.items())])
