@@ -1,6 +1,6 @@
 # The Acxelin QVPN gateway: strongSwan 6.1.0 (the release that fixes CVE-2026-78133 and CVE-2026-78135) built against Debian 13's
-# OpenSSL 3.5, WireGuard's tools, and acxelin-vpn. IPsec and WireGuard live in the host kernel, so run it with
-# --network host --cap-add NET_ADMIN and mount /etc/acxelin-vpn. Build from the repository root:
+# OpenSSL 3.5, OpenVPN, and acxelin-vpn. IPsec and the OpenVPN tunnel live in the host kernel, so run it with
+# --network host --cap-add NET_ADMIN --device /dev/net/tun and mount /etc/acxelin-vpn. Build from the repository root:
 #   docker build -f products/vpn/deploy/Dockerfile -t acxelin-qvpn .
 ARG BASE=python:3.13-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd2181797bceed46aa725dd7cb2cd3b
 FROM ${BASE} AS strongswan
@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 
 FROM ${BASE}
 # Apply distribution security updates even when the pinned base predates their publication.
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends iproute2 iptables libgmp10 openvpn wireguard-tools \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends iproute2 iptables libgmp10 openvpn \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=strongswan /opt/strongswan /opt/strongswan
 # charon loads its plugins from strongswan.d (load_modular), so the configuration comes with it
@@ -33,5 +33,5 @@ RUN pip install --no-cache-dir /src/core "/src/vpn[vpn]" && cp /src/vpn/deploy/e
  && rm -rf /src && pip uninstall -y pip && acxelin-qvpn doctor
 VOLUME /etc/acxelin-vpn
 ENTRYPOINT ["acxelin-vpn-entrypoint"]
-# Site-to-site by default; the WireGuard gateway is: gateway --config /etc/acxelin-vpn/gateway.toml
+# Site-to-site by default; the OpenVPN gateway is: gateway --config /etc/acxelin-vpn/gateway.toml
 CMD ["up", "--config", "/etc/acxelin-vpn/site.toml"]

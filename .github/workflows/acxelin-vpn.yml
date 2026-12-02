@@ -79,41 +79,20 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest products/vpn/tests/test_vpn_desktop.py -v -rs | tee desktop.txt && ! grep -q SKIPPED desktop.txt
-  windows-tunnel:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: WireGuard for Windows, refused unless WireGuard LLC signed it
-        shell: pwsh
-        run: |
-          choco install wireguard -y --no-progress
-          $sig = Get-AuthenticodeSignature "$env:ProgramFiles\WireGuard\wireguard.exe"
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'WireGuard LLC') { throw "wireguard.exe signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
-      - run: pip install ./core "./products/vpn[test]"
-      - name: VPN client with WireGuard for Windows, a real tunnel service brought up, rotated and removed; a skip fails the step
-        shell: bash
-        env:
-          ACXELIN_REAL_WIREGUARD: "1"
-        run: |
-          set -o pipefail
-          python -m pytest products/vpn/tests/test_vpn_platforms.py -v -rs | tee tunnel.txt && ! grep -q "RealTunnelTest.*SKIPPED" tunnel.txt
-  macos-tunnel:
+  macos-killswitch:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: brew install openssl@3 wireguard-tools && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV" && echo "ACXELIN_REQUIRE_OPENSSL=3.5+" >> "$GITHUB_ENV"
+      - run: brew install openssl@3 && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV" && echo "ACXELIN_REQUIRE_OPENSSL=3.5+" >> "$GITHUB_ENV"
       - run: pip install ./core "./products/vpn[test]"
-      - name: VPN client with Homebrew's WireGuard, a real tunnel brought up, rotated and removed; a skip fails the step
+      - name: The kill switch's pf rules, checked by the real pf as root; a skip fails the step
         run: |
           set -o pipefail
-          sudo -E env ACXELIN_REAL_WIREGUARD=1 "$(command -v python)" -m pytest products/vpn/tests/test_vpn_platforms.py -k RealTunnelTest -v -rs | tee tunnel.txt
-          ! grep -q SKIPPED tunnel.txt
+          sudo -E env ACXELIN_REAL_KILLSWITCH=1 "$(command -v python)" -m pytest products/vpn/tests/test_vpn_platforms.py -k RealPfTest -v -rs | tee pf.txt
+          ! grep -q SKIPPED pf.txt
   openvpn-linux:
     # Ubuntu 26.04's OpenVPN 2.7 with OpenSSL 3.5, as root in a privileged container: a real gateway (tun) and a computer in its
     # own network namespace, with traffic through the tunnel; a skip fails the step
@@ -185,7 +164,7 @@ jobs:
           grep -q "test_the_windows_kill_switch_really_blocks_and_really_restores PASSED" ovpn.txt
           ! grep -E "test_a_real_gateway|desktop_client" ovpn.txt | grep -q SKIPPED
   tunnels:
-    # OpenSSL 3.5 and strongSwan 6.1 built from source; real IPsec and WireGuard between network namespaces
+    # OpenSSL 3.5 and strongSwan 6.1 built from source; real IPsec between network namespaces
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,7 +196,7 @@ jobs:
             --enable-revocation && make -j4 && sudo make install && sudo chmod -R a+rX /opt/pqc
       - run: pip install ./core "./products/vpn[vpn,test]"
       - name: Real application for VPN traffic checks
-        run: sudo apt-get update && sudo apt-get install -y redis-server wireguard-tools nftables
+        run: sudo apt-get update && sudo apt-get install -y redis-server nftables
       - name: Per-user access rules against real packets in network namespaces
         run: sudo -E env "PATH=$PATH" ACXELIN_REQUIRE_NETNS=1 python -m pytest products/vpn/tests/test_access_enforcement.py -v -rs
       - name: Two sites in network namespaces, real ESP traffic
@@ -225,14 +204,7 @@ jobs:
           sudo modprobe -a esp4 xfrm_user || true
           sudo -E env "PATH=$PATH" LD_LIBRARY_PATH=/opt/pqc/lib ACXELIN_OPENSSL=/opt/pqc/lib ACXELIN_REQUIRE_OPENSSL=3.5 ACXELIN_STRONGSWAN=/opt/pqc ACXELIN_VPN_DATAPLANE=1 \
             python -m pytest products/vpn/tests/test_vpn.py -v -rs
-      - name: WireGuard remote access in network namespaces, real traffic
-        run: |
-          set -o pipefail
-          sudo modprobe wireguard || true
-          sudo -E env "PATH=$PATH" LD_LIBRARY_PATH=/opt/pqc/lib ACXELIN_OPENSSL=/opt/pqc/lib ACXELIN_REQUIRE_OPENSSL=3.5 python -m pytest products/vpn/tests/test_wireguard.py -v -rs 2>&1 | tee wg.log
-          grep -q "test_traffic_rotation_and_revocation PASSED" wg.log
-          grep -q "test_all_traffic_through_the_tunnel_recovery_and_kill_switch PASSED" wg.log
-      - name: VPN demo (branch over IPsec, laptop over WireGuard)
+      - name: VPN demo (a branch over IPsec)
         run: sudo -E env "PATH=$PATH" LD_LIBRARY_PATH=/opt/pqc/lib ACXELIN_OPENSSL=/opt/pqc/lib ACXELIN_REQUIRE_OPENSSL=3.5 ACXELIN_STRONGSWAN=/opt/pqc python products/vpn/demo.py --auto
   installers:
     strategy:

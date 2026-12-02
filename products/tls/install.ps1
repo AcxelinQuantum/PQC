@@ -34,6 +34,13 @@ function Remove-Install {
 }
 
 if ($Uninstall) {
+  $exe = Join-Path $home_ "Scripts\$cmd.exe"
+  if ($app -and (Test-Path $exe)) {  # the desktop app's Start Menu entry and its login entry go with it
+    $ErrorActionPreference = "Continue"
+    & $exe desktop --remove-launcher 2>$null | Out-Null
+    & $exe desktop --start-at-login off 2>$null | Out-Null
+    $ErrorActionPreference = "Stop"
+  }
   Remove-Install
   Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd") -ErrorAction SilentlyContinue
   foreach ($m in $menuItems) { Remove-Item -Force (Join-Path $menu "$($m[0]).lnk") -ErrorAction SilentlyContinue }

@@ -68,7 +68,6 @@ def next_steps(conf, name):
             f"  2. The gateway (as root, with OpenVPN 2.7 and OpenSSL 3.5 installed):\n"
             f"     acxelin-qvpn gateway --config {_arg(conf)}\n"
             f"  3. Invite someone, and send them the file:\n"
-            f"     acxelin-qvpn invite alice --dir {_arg(d / 'pki')} --enroll https://{name}:9443 --gateway {name}:1194 "
-            f"--transport openvpn --gateway-name {name}\n"
+            f"     acxelin-qvpn invite alice --dir {_arg(d / 'pki')} --enroll https://{name}:9443 --gateway {name}:1194\n"
             f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qvpn console --ca {_arg(d / 'pki')}` shows who is connected once\n"
             f"you add the gateway's status address, http://127.0.0.1:9102.")

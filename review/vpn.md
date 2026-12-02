@@ -59,10 +59,10 @@ and CRLs.
 | IKE without an installed child is not "protected" | `test_vpn::test_ike_without_installed_child_is_not_protected_and_is_retried` | |
 | A strongSwan without ML-KEM is refused at start | `test_vpn::test_a_strongswan_without_ml_kem_is_refused_at_start` | |
 | Real tunnels rotate and a revoked site is cut | `test_vpn::test_quantum_safe_tunnel_rotation_and_revocation` | **CI only**: network namespaces, strongSwan 6.1, root |
-| WireGuard traffic flows, rotates, and a revoked laptop is cut | `test_wireguard::test_traffic_rotation_and_revocation` | **CI only** |
-| Users outside the list are refused; one person cannot take another's key | `test_wireguard::test_users_outside_the_list_are_refused`, `test_wireguard::test_one_person_cannot_take_over_anothers_wireguard_key` | |
-| Revoked and silent clients are removed; a broken CRL still removes silent ones | `test_wireguard::test_revoked_and_silent_clients_are_removed`, `test_wireguard::test_a_broken_crl_still_removes_laptops_that_stopped_renewing` | |
-| The kill switch holds traffic while a full tunnel is down and recovers | `test_wireguard::test_all_traffic_through_the_tunnel_recovery_and_kill_switch` | **CI only** |
+| WireGuard traffic flows, rotates, and a revoked laptop is cut (WireGuard removed in 2.0; OpenVPN's real traffic and revocation instead) | `test_openvpn_system::test_traffic_flows_through_the_tunnel_and_stops_with_it`, `test_openvpn::test_a_real_gateway_cuts_off_a_revoked_computer` | **CI only** |
+| Users outside the list are refused; a second device replaces the first (OpenVPN since 2.0; taking another's WireGuard key went with WireGuard) | `test_openvpn::test_only_listed_people_get_in_each_keeps_their_address_and_reaches_only_their_networks`, `test_openvpn::test_a_second_device_with_the_same_certificate_replaces_the_first` | |
+| Revoked clients are removed; a broken CRL lets nobody in (OpenVPN since 2.0) | `test_openvpn::test_a_revoked_certificate_is_refused_and_a_connected_one_is_cut_off`, `test_openvpn::test_a_crl_that_cannot_be_used_lets_nobody_in` | |
+| The kill switch holds traffic while a full tunnel is down and recovers (OpenVPN since 2.0) | `test_openvpn_system::test_the_windows_kill_switch_really_blocks_and_really_restores`, `test_vpn_platforms::test_linux_fails_closed_while_the_rules_change` | **CI only** |
 | The Linux kill switch fails closed while its rules change | `test_vpn_platforms::KillSwitchTest::test_linux_fails_closed_while_the_rules_change` | Command order against a recorder, not a live firewall |
 | The CBOM holds no secret in any encoding | `test_inventory::test_no_secret_reaches_the_cbom_in_any_encoding`, `test_inventory::test_keys_and_shared_secrets_are_listed_by_type_and_size_only` | |
 | The CBOM validates against CycloneDX 1.6 | `test_inventory::test_the_cbom_validates_against_cyclonedx_1_6` | |

@@ -24,10 +24,8 @@ from . import __version__, app, platforms
 
 NAME = "Acxelin VPN"  # the autostart entry's name; kept so upgrades replace it instead of adding a second
 TITLE = "Acxelin QVPN"
-TONES = {"protected": "#26734d", "connecting": "#c98a00", "agreed": "#c98a00", "degraded": "#a85d00", "not_protected": "#b3431f"}
-WORDS = {"protected": "Protected", "connecting": "Connecting", "agreed": "Keys agreed, not protected", "not_protected": "Not protected",
-         "degraded": "Degraded: on the last key, renewal failing",
-         "disconnected": "Disconnected", "none": "Not set up", "stopped": "VPN service not running"}
+TONES = {"protected": "#26734d", "connecting": "#c98a00", "not_protected": "#b3431f"}
+WORDS = {"protected": "Protected", "connecting": "Connecting", "not_protected": "Not protected", "disconnected": "Disconnected", "none": "Not set up", "stopped": "VPN service not running"}
 
 
 def folder():
@@ -45,9 +43,6 @@ def summary(state):
 def headline(state):
     word = summary(state)
     status = (state or {}).get("status", {})
-    if word == "degraded":
-        left = round(status.get("degraded_left_s", 0) / 60)
-        return f"{WORDS['degraded']} · {left} min left"
     return f"{WORDS.get(word, word)}" + (f" · {status['address'].split('/')[0]}" if word == "protected" and status.get("address") else "")
 
 
@@ -64,9 +59,9 @@ def image(word, size=64):
     line = dict(fill="white", width=int(2.4 * n / 24), joint="curve")
     if word == "protected":
         d.line(w((8, 12), (11, 15), (16.5, 9)), **line)
-    elif word in ("connecting", "agreed"):
+    elif word == "connecting":
         d.line(w((12, 7.5), (12, 12.5), (15, 14.5)), **line)
-    elif word in ("not_protected", "degraded"):
+    elif word == "not_protected":
         d.line(w((12, 7), (12, 13)), **line)
         d.ellipse(w((10.6, 15.6), (13.4, 18.4)), fill="white")
     else:
@@ -160,7 +155,7 @@ def free_port():
 class Tray:
     """The tray icon and the VPN service behind it. The icon and menu follow the service's state every few seconds."""
 
-    def __init__(self, invitation=None, interface="wg0", apply=True, home=None):
+    def __init__(self, invitation=None, interface="qvpn", apply=True, home=None):
         self.folder = Path(home or folder())
         self.invitation, self.interface, self.apply = invitation, interface, apply
         self.session_file = self.folder / f"{interface}.desktop.json"
@@ -277,7 +272,7 @@ class Tray:
         while not self.stop.wait(3):
             word = summary(self.refresh())
             self.show()
-            if last and word != last and word in ("protected", "degraded", "not_protected", "disconnected", "stopped"):
+            if last and word != last and word in ("protected", "not_protected", "disconnected", "stopped"):
                 self.notify(headline(self.state) + ("" if word != "not_protected" else f": {self.state['status'].get('error') or 'retrying'}"))
             last = word
 
@@ -403,7 +398,7 @@ def launcher(remove=False):
     return path
 
 
-def main(invitation=None, interface="wg0", apply=True, background=False):
+def main(invitation=None, interface="qvpn", apply=True, background=False):
     """The tray, once per account and interface; launching it again opens the window of the one already running."""
     try:
         import PIL, pystray  # noqa: F401

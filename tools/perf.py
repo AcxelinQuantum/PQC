@@ -223,46 +223,34 @@ def suite_tls(quick, runs):
 
 def suite_vpn(quick, runs):
     from acxelin_core.pki import CA
-    from acxelin_vpn.wireguard import Client, Gateway, GatewayConfig
-
-    class FakeWG:
-        def __init__(self):
-            self.peers_ = {}
-
-        def set_private_key(self, key, listen_port=None):
-            pass
-
-        def set_peer(self, public, psk, allowed_ips, endpoint=None, keepalive=None):
-            self.peers_[public] = psk
-
-        def remove_peer(self, public):
-            self.peers_.pop(public, None)
-
-        def peers(self):
-            return {k: {"latest_handshake": 0, "rx_bytes": 0, "tx_bytes": 0} for k in self.peers_}
+    from acxelin_vpn import agreement
     n = 15 if quick else 100
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         ca = CA.init(d / "pki", "VPN Root")
-        ca.issue("localhost", "server", out=d / "gw")
-        ca.crl()
-        ca.issue("alice", "client", out=d / "alice")
-        (d / "alice" / "ca.crt").write_bytes((d / "pki" / "ca.crt").read_bytes())
-        cfg = GatewayConfig(name="localhost", endpoint="203.0.113.1:51820", keyring_listen="127.0.0.1:0", pool="10.99.0.0/24", cert=str(d / "gw" / "chain.pem"), key=str(d / "gw" / "key.pem"),
-                            ca=str(d / "pki" / "ca.crt"), crl=str(d / "pki" / "crl.pem"), private_key=str(d / "gw.key"), state=str(d / "state.json"), routes=["192.168.10.0/24"],
-                            users=["alice"], manage_interface=False).validate()
-        gw = Gateway(cfg, FakeWG()).start()
+        for name in ("hq.acme", "branch.acme"):
+            ca.issue(name, "site", ["127.0.0.1"], out=d / name)
+
+        def respond(conn, addr):
+            msg = agreement.read_line(conn)
+            agreement.ipsec_keys(conn, "hq.acme", agreement.common_name(conn.peer_certificate()), msg["tag"])
+            agreement.send(conn, {"ok": True})
+        server = agreement.keyring("127.0.0.1:0", d / "hq.acme" / "chain.pem", d / "hq.acme" / "key.pem", d / "pki" / "ca.crt", respond)
+
+        def agree():
+            with agreement.dial(("127.0.0.1", server.port), d / "pki" / "ca.crt", d / "branch.acme" / "chain.pem", d / "branch.acme" / "key.pem",
+                                server_name="hq.acme") as conn:
+                tag = agreement.new_tag()
+                agreement.send(conn, {"v": 1, "site": "branch.acme", "tag": tag})
+                agreement.ipsec_keys(conn, "branch.acme", "hq.acme", tag)
+                agreement.read_line(conn)
         try:
-            client = Client(f"127.0.0.1:{gw.server.port}", d / "alice", server_name="localhost", apply=False, config_out=d / "alice.conf")
-            client.agree()
-            lat = []
-            for _ in range(n):
-                t, _ = timed(client.agree)
-                lat.append(t * 1000)
+            agree()
+            lat = [timed(agree)[0] * 1000 for _ in range(n)]
         finally:
-            gw.shutdown()
+            server.stop(1)
     return {"metrics": {f"key_agreement_ms_p{p}": metric(f"key_agreement_ms_p{p}", "ms", "lower", [percentile(lat, p)]) for p in (50, 95, 99)},
-            "notes": [f"{n} sequential agreements from one laptop to a gateway on the same machine (TLS handshake, one JSON line each way, key export); WireGuard itself is a stand-in"]}
+            "notes": [f"{n} sequential key agreements between two sites on the same machine (TLS handshake, one JSON line each way, the IKE PSK and PPK exported)"]}
 
 
 def suite_readiness(quick, runs):

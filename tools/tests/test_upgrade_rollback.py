@@ -155,16 +155,15 @@ def old_vpn(tmp_path_factory):
     return released("vpn", "1.0.2", tmp_path_factory)
 
 
-@pytest.mark.parametrize("extra", [{}, {"keep_minutes": 15}], ids=["as-issued", "with-a-field-from-a-later-release"])
-def test_an_invitation_is_read_the_same_by_the_old_and_the_new_release(old_vpn, tmp_path, extra):
+def test_a_1x_invitation_still_reads_in_1x_and_2_0_refuses_it_saying_what_to_do(old_vpn, tmp_path):
+    """QVPN 2.0 removed WireGuard remote access: a 1.x (WireGuard) invitation keeps working with the release that made it, and the
+    new one refuses it in one line that says to ask for an OpenVPN invitation, instead of misreading it."""
     f = tmp_path / "x.acxinvite"
-    f.write_text(json.dumps(INVITE | extra), encoding="utf-8")
-    seen = []
-    for paths in (old_vpn, current("vpn")):
-        rc, out, err = code(paths, READ, f)
-        assert rc == 0, err
-        seen.append(json.loads(out))
-    assert seen[0]["gateway"] == seen[1]["gateway"] and seen[0]["ca_fingerprint"] == seen[1]["ca_fingerprint"]
+    f.write_text(json.dumps(INVITE), encoding="utf-8")
+    rc, out, err = code(old_vpn, READ, f)
+    assert rc == 0 and json.loads(out)["gateway"] == INVITE["gateway"], err
+    rc, out, err = code(current("vpn"), READ, f)
+    assert rc != 0 and "ask your administrator for a new invitation from the OpenVPN gateway" in err, err
 
 
 SCAN = [sys.executable, "-m", "acxelin_readiness", "scan"]

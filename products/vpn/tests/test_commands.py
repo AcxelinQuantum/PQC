@@ -29,7 +29,7 @@ def commands():
 
 def test_every_command_has_help():
     found = list(commands())
-    expected = {"doctor", "up", "status", "check", "setup", "invite", "join", "app", "desktop", "gateway", "openvpn-profile", "connect", "install", "disconnect",
+    expected = {"doctor", "up", "status", "check", "setup", "invite", "join", "app", "desktop", "gateway", "openvpn-profile", "disconnect",
                 "uninstall", "console", "inventory", "access", "kme", "update"} | {f"ca {c}" for c in ("init", "issue", "revoke", "crl", "maintain", "list", "serve")} \
         | {"evidence create", "evidence verify"}
     assert {" ".join(c) for c in found} == expected
@@ -44,7 +44,7 @@ def test_no_command_prints_where_to_start():
 
 
 @pytest.mark.parametrize("argv,words", [
-    (("invite", "bob", "--enroll", "http://ca.example:9443", "--gateway", "vpn.example:7443"), "--enroll must be the https:// address"),
+    (("invite", "bob", "--enroll", "http://ca.example:9443", "--gateway", "vpn.example:1194"), "--enroll must be the https:// address"),
     (("join", "no-such.acxinvite", "--no-apply"), "could not be read"),
     (("ca", "list", "--dir", "no-such-ca"), "no-such-ca"),
     (("status", "--vici", "unix:///no/such/charon.vici"), r"cannot reach charon|run the QVPN installer again"),
@@ -58,35 +58,34 @@ def test_errors_are_one_line_in_words(argv, words, tmp_path, monkeypatch):
 
 @pytest.mark.skipif(bool(REASON), reason=REASON or "")
 def test_invite_then_join_needs_no_other_product():
-    """The gateway, enrollment service, invitation and join of the end-to-end test, in a Python where Acxelin QGuard, Acxelin
+    """The enrollment service, invitation and join of the end-to-end test, in a Python where Acxelin QGuard and Acxelin
     Readiness cannot be imported."""
-    test = Path(__file__).with_name("test_wireguard.py")
+    test = Path(__file__).with_name("test_openvpn.py")
     code = ("import sys\nfor m in ('acxelin_tls', 'acxelin_readiness'): sys.modules[m] = None\nimport pytest\n"
-            f"sys.exit(pytest.main(['-q', '-p', 'no:cacheprovider', {str(test) + '::GatewayTest::test_invite_then_join_enrolls_and_agrees_keys_in_one_step'!r}]))")
+            f"sys.exit(pytest.main(['-q', '-p', 'no:cacheprovider', {str(test) + '::test_invite_then_join_enrolls_and_writes_the_openvpn_profile_in_one_step'!r}]))")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300, cwd=test.parent)
     assert r.returncode == 0 and "1 passed" in r.stdout, r.stdout + r.stderr
 
 
 # Moved from the suite's tests/test_cli.py with their assertions; the commands are now acxelin-qvpn's.
 
-def test_a_diagnostic_agreement_does_not_claim_a_connection():
-    from unittest.mock import patch
-    with patch("acxelin_vpn.wireguard.Client") as client:
-        client.return_value.once.return_value = {"address": "10.0.0.2", "endpoint": "gateway:51820", "routes": ["10.0.0.0/24"], "rotate_s": 120}
-        code, out = run("connect", "gateway:7443", "--cert-dir", "client", "--once", "--no-apply")
-    assert code == 0
-    assert "no tunnel activated" in out and "--once does not keep keys fresh" in out and "connected as" not in out
-    assert not client.call_args.args[4]
-
-
 def test_config_files_name_what_is_missing_or_wrong(tmp_path):
     cfg = tmp_path / "c.toml"
     cfg.write_text('[site]\nname = "x"\n')
     code, out = run("up", "--config", str(cfg))
     assert code == 1 and "[site]: missing address" in out and "Traceback" not in out
-    cfg.write_text('[wireguard]\nname = "x"\n')
+    cfg.write_text('[openvpn]\nname = "x"\n')
     code, out = run("gateway", "--config", str(cfg))
-    assert code == 1 and "[wireguard]: missing endpoint" in out and "Traceback" not in out
+    assert code == 1 and "[openvpn]: missing endpoint" in out and "Traceback" not in out
+
+
+def test_a_1x_wireguard_gateway_is_refused_with_what_to_do(tmp_path):
+    cfg = tmp_path / "gateway.toml"
+    cfg.write_text('[wireguard]\nname = "vpn.acme.example"\nendpoint = "vpn.acme.example:51820"\n')
+    for argv in (("gateway", "--config", str(cfg)), ("doctor", "--config", str(cfg))):
+        code, out = run(*argv)
+        assert code != 0 and "Traceback" not in out, out
+        assert "QVPN 1.x WireGuard gateway" in out and "acxelin-qvpn setup" in out and "new invitation" in out, out
 
 
 def test_check_without_the_gateway_extra_says_how_to_add_it():
@@ -96,26 +95,25 @@ def test_check_without_the_gateway_extra_says_how_to_add_it():
     assert code == 1 and "run the QVPN installer again" in out
 
 
-def test_a_guided_device_key_connect_prompts_without_disclosing_the_secret(tmp_path):
+def test_a_guided_join_prompts_for_the_device_key_without_disclosing_the_secret(tmp_path):
+    import json
     from unittest.mock import patch
     from acxelin_core.pki import CA
+    from acxelin_vpn import join
     ca = CA.init(tmp_path / "ca", "Test")
     ca.issue("device", "client", out=tmp_path / "device", passphrase=b"PRIVATE_DEVICE_PASSPHRASE")
-    args = ["connect", "gateway.example:7443", "--cert-dir", str(tmp_path / "device"), "--no-apply", "--once"]
-    with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value="PRIVATE_DEVICE_PASSPHRASE"), \
-            patch("acxelin_vpn.wireguard.Client") as client:
-        client.return_value.once.return_value = {"address": "10.0.0.2", "endpoint": "gateway.example:51820", "routes": [], "rotate_s": 120}
+    (tmp_path / "device" / "ca.crt").write_bytes(ca.anchor.read_bytes())
+    data, _ = join.make(ca, "device", "https://vpn.example:9443", "vpn.example:1194")
+    inv = json.loads(data)
+    del inv["token"]
+    (tmp_path / "device.acxinvite").write_text(json.dumps(inv))
+    args = ["join", str(tmp_path / "device.acxinvite"), "--no-apply"]
+    with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value="PRIVATE_DEVICE_PASSPHRASE") as asked:
         code, out = run(*args)
-    assert code == 0 and client.call_args.args[6] == b"PRIVATE_DEVICE_PASSPHRASE" and "PRIVATE_DEVICE" not in out
-    with patch("sys.stdin.isatty", return_value=False), patch("acxelin_vpn.wireguard.Client") as client:
+    assert code == 0 and asked.called and "PRIVATE_DEVICE" not in out
+    with patch("sys.stdin.isatty", return_value=False):
         code, out = run(*args)
     assert code != 0 and "--key-passphrase-env" in out
-    client.assert_not_called()
-    with patch("acxelin_vpn.platforms.install") as install, patch("acxelin_vpn.wireguard.Client") as client:
-        code, out = run("install", "gateway.example:7443", "--cert-dir", str(tmp_path / "device"))
-    assert code != 0
-    install.assert_not_called()
-    client.assert_not_called()
 
 
 def test_a_unix_socket_address_on_a_machine_without_them_fails_in_words(monkeypatch):

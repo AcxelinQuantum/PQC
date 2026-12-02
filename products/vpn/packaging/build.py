@@ -144,9 +144,9 @@ Filename: "{{sys}}\taskkill.exe"; Parameters: "/F /IM ""Acxelin VPN.exe"""; Flag
 [Code]
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpFinished) and not FileExists(ExpandConstant('{{commonpf64}}\WireGuard\wireguard.exe')) then
+  if (CurPageID = wpFinished) and not FileExists(ExpandConstant('{{commonpf64}}\OpenVPN\bin\openvpn.exe')) then
     WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
-      'Acxelin QVPN uses WireGuard for the tunnel. Install WireGuard for Windows from https://www.wireguard.com/install/ before you connect.';
+      'Acxelin QVPN connects with OpenVPN 2.7, which is installed separately. Install it from https://openvpn.net/community-downloads/ before you connect.';
 end;
 '''
 
@@ -168,6 +168,8 @@ def macos(folder, out):
     stage.mkdir(parents=True)
     run("ditto", folder / f"{NAME}.app", stage / f"{NAME}.app")
     (stage / "Applications").symlink_to("/Applications")
+    (stage / "Before you connect.txt").write_text("Acxelin QVPN connects with OpenVPN 2.7, which is installed separately: brew install openvpn, "
+                                                  "or Tunnelblick from https://tunnelblick.net/.\n", encoding="utf-8")
     dmg = out / f"Acxelin-QVPN-{__version__}.dmg"
     dmg.unlink(missing_ok=True)
     run("hdiutil", "create", "-volname", NAME, "-srcfolder", stage, "-ov", "-format", "UDZO", dmg)
@@ -195,10 +197,11 @@ def linux(folder, out):
     size = sum(f.stat().st_size for f in stage.rglob("*") if f.is_file() and not f.is_symlink()) // 1024
     (stage / "DEBIAN" / "control").write_text(
         f"Package: acxelin-vpn\nVersion: {__version__}\nArchitecture: {arch}\nMaintainer: Acxelin Quantum <noreply@acxelin.example>\n"
-        f"Installed-Size: {size}\nDepends: wireguard-tools, pkexec | policykit-1\nSection: net\nPriority: optional\n"
+        f"Installed-Size: {size}\nDepends: openvpn, pkexec | policykit-1\nSection: net\nPriority: optional\n"
         "Homepage: https://acxelinquantum.github.io/PQC/\nDescription: Acxelin QVPN, the post-quantum VPN client\n"
         " A tray icon that shows whether this computer is protected, and a window to join from an\n"
-        " invitation file, connect and disconnect. OpenSSL 3.5 is included.\n", encoding="utf-8")
+        " invitation file, connect and disconnect. OpenSSL 3.5 is included; OpenVPN is not:\n"
+        " connecting needs OpenVPN 2.7 or newer (the openvpn package).\n", encoding="utf-8")
     deb = out / f"acxelin-vpn_{__version__}_{arch}.deb"
     run("dpkg-deb", "--root-owner-group", "--build", stage, deb)
     return deb
@@ -218,7 +221,7 @@ def smoke(program):
         raise SystemExit(f"post-quantum TLS is not available in the package: {tls}")
     print("key agreement:", tls[0]["message"], flush=True)
     with tempfile.TemporaryDirectory() as d:
-        session = Path(d) / "wg0.desktop.json"
+        session = Path(d) / "qvpn.desktop.json"
         port = desktop.free_port()
         session.write_text(json.dumps({"port": port, "token": "smoke-test-key-0123456789abcdef"}))
         service = subprocess.Popen([program, "app", "--no-apply", "--no-browser", "--session", str(session), "--folder", d])
@@ -230,7 +233,7 @@ def smoke(program):
                 except OSError:
                     time.sleep(0.5)
             else:
-                raise SystemExit("the packaged VPN service did not answer: " + (Path(d) / "wg0.service.log").read_text(errors="replace")[-2000:])
+                raise SystemExit("the packaged VPN service did not answer: " + (Path(d) / "qvpn.service.log").read_text(errors="replace")[-2000:])
             print("service:", state["status"]["state"], flush=True)
             app.request(port, "smoke-test-key-0123456789abcdef", "POST", "/api/quit")
             service.wait(60)

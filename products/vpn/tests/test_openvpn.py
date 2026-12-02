@@ -1,4 +1,4 @@
-"""OpenVPN remote access (QVPN 2.0's default): CNSA 2.0 first, 1.x computers still admitted, everything decided by the gateway."""
+"""OpenVPN remote access (QVPN 2.0's only remote access): CNSA 2.0 first, 1.x computers still admitted, everything decided by the gateway."""
 import os
 import shutil
 import socket
@@ -227,16 +227,19 @@ def test_a_real_gateway_cuts_off_a_revoked_computer(tmp_path, pki):
         gw.shutdown()
 
 
-def test_invitations_carry_the_transport_and_accept_both_fingerprint_forms(tmp_path, pki):
+def test_invitations_are_openvpn_only_and_accept_both_fingerprint_forms(tmp_path, pki):
     import json
     from acxelin_vpn import join
     ca, _ = pki
-    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", transport="openvpn", gateway_name="vpn.acme")
+    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", gateway_name="vpn.acme")
     inv = join.parse(data.decode())
     assert inv["transport"] == "openvpn" and inv["gateway_name"] == "vpn.acme" and len(inv["ca_fingerprint"]) == 96
-    old = json.loads(data) | {"ca_fingerprint": "ab" * 32}
+    assert join.parse(json.dumps(json.loads(data) | {"ca_fingerprint": "ab" * 32}))["ca_fingerprint"] == "ab" * 32
+    old = json.loads(data) | {"ca_fingerprint": "ab" * 32, "gateway": "vpn.acme:7444"}
     del old["transport"], old["gateway_name"]
-    assert join.transport(join.parse(json.dumps(old))) == "wireguard"  # a 1.x invitation still joins over WireGuard
+    for invitation in (old, old | {"transport": "wireguard"}):  # 1.x: no transport, a WireGuard gateway
+        with pytest.raises(ValueError, match="QVPN 1.x WireGuard gateway.*ask your administrator for a new invitation from the OpenVPN gateway"):
+            join.parse(json.dumps(invitation))
     for bad in ({"ca_fingerprint": "ab" * 40}, {"transport": "ipsec"}, {"gateway_name": "vpn.acme\nscript-security 2"}):
         with pytest.raises(ValueError):
             join.parse(json.dumps(json.loads(data) | bad))
@@ -248,7 +251,7 @@ def test_setup_writes_a_checked_openvpn_gateway(tmp_path):
     cfg = openvpn.load_gateway(conf)
     assert cfg.endpoint == "vpn.acme.example:1194" and cfg.routes == ["10.20.0.0/24"] and not cfg.cnsa2_only
     steps = setup.next_steps(conf, "vpn.acme.example")
-    assert "--transport openvpn" in steps and "1194" in steps and "51820" not in steps
+    assert "--gateway vpn.acme.example:1194" in steps and "--transport" not in steps and "51820" not in steps
 
 
 def test_the_profile_command_writes_an_owner_only_cnsa_first_profile(tmp_path, pki):
@@ -411,7 +414,7 @@ def test_the_window_connects_an_openvpn_invitation_with_the_openvpn_client(tmp_p
             pass
 
     monkeypatch.setattr(openvpn, "Client", Fake)
-    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", transport="openvpn", gateway_name="vpn.acme")
+    data, _ = join.make(ca, "alice", "https://vpn.acme:9443", "vpn.acme:1194", gateway_name="vpn.acme")
     inv = json.loads(data)
     del inv["token"]
     folder = tmp_path / "home"
@@ -482,3 +485,190 @@ def test_disconnecting_asks_openvpn_to_stop_so_it_removes_its_routes(tmp_path, p
         assert c.ask_to_stop(listener.getsockname()[1], "s3cret") is True
         t.join(5)
     assert heard == [b"s3cret\n", b"signal SIGTERM\n"]
+
+
+def test_invite_then_join_enrolls_and_writes_the_openvpn_profile_in_one_step(tmp_path, pki):
+    """The enrollment service, a real invitation and `join`: the CA is pinned, the one-time token works once, the device key is
+    encrypted, and the computer gets an OpenVPN profile for the gateway the invitation names."""
+    import contextlib
+    import io
+    import json
+    from unittest import mock
+    from acxelin_core.pki import encrypted, est
+    from acxelin_vpn import cli, join
+    ca, gw = pki
+    ca.issue("localhost", "server", ["localhost"], out=tmp_path / "enroll")
+    srv = est.serve(ca.root, "127.0.0.1:0", tmp_path / "enroll" / "chain.pem", tmp_path / "enroll" / "key.pem")
+    srv.start()
+    invite = tmp_path / "laptop.acxinvite"
+
+    def run(*argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), pytest.raises(SystemExit) as e:
+            cli.main(list(argv))
+        return e.value.code, out.getvalue()
+    try:
+        code, text = run("invite", "bob", "--dir", str(ca.root), "--enroll", f"https://localhost:{srv.port}", "--gateway", "vpn.acme:1194",
+                         "--out", str(invite))
+        assert code == 0 and "acxelin-qvpn join laptop.acxinvite" in text, text
+        good = invite.read_text()
+        assert (json.loads(good)["transport"], json.loads(good)["gateway_name"]) == ("openvpn", "vpn.acme")
+        os.environ["ACXELIN_TEST_PW"] = "device pass"
+        for name, change, words in (("tampered", lambda i: i | {"ca_fingerprint": "00" * 32}, "do not trust"),
+                                    ("expired", lambda i: i | {"expires": "2020-01-01T00:00:00+00:00"}, "expired"),
+                                    ("malformed", lambda i: {"name": "x"}, "not an Acxelin QVPN invitation")):
+            bad = tmp_path / f"{name}.acxinvite"
+            bad.write_text(json.dumps(change(json.loads(good))))
+            code, text = run("join", str(bad), "--no-apply", "--key-passphrase-env", "ACXELIN_TEST_PW")
+            assert code == 1 and words in text, (name, text)
+            assert not (tmp_path / name / "key.pem").exists()
+        with mock.patch.object(join, "administrator", return_value=False), mock.patch.object(cli.platform, "system", return_value="Linux"):
+            code, text = run("join", str(invite))
+        assert code == 1 and "needs administrator rights" in text
+        code, text = run("join", str(invite), "--no-apply", "--key-passphrase-env", "ACXELIN_TEST_PW")
+        assert code == 0 and "Enrolled" in text, text
+        assert encrypted(tmp_path / "laptop" / "key.pem")
+        assert "token" not in json.loads(invite.read_text()), "the used token is removed from the file"
+        profile = options((tmp_path / "laptop" / "qvpn.ovpn").read_text(encoding="utf-8"))
+        assert profile["remote"] == "vpn.acme 1194" and profile["verify-x509-name"] == "vpn.acme name"
+        code, text = run("join", str(invite), "--no-apply", "--key-passphrase-env", "ACXELIN_TEST_PW")
+        assert code == 0, "joining again uses the enrolled device"
+        code, text = run("join", str(invite), "--device", str(tmp_path / "other"), "--no-apply", "--key-passphrase-env", "ACXELIN_TEST_PW")
+        assert code == 1 and "already used" in text
+    finally:
+        os.environ.pop("ACXELIN_TEST_PW", None)
+        srv.stop(1)
+
+
+def test_a_crl_that_cannot_be_used_lets_nobody_in(tmp_path, pki):
+    ca, _ = pki
+    _, rec = ca.issue("alice", "client", out=tmp_path / "alice")
+    ca.crl()
+    crl = ca.root / "crl.pem"
+    gw = openvpn.Gateway(config(tmp_path, pki, crl=str(crl)))
+    gw.start_revocation()
+    crl.write_text("not a revocation list")
+    assert Wire(gw).connect(0, "alice", int(rec.serial, 16)).startswith('client-deny 0 1 "revocation list unusable"')
+    assert not gw.clients
+
+
+def test_a_second_device_with_the_same_certificate_replaces_the_first(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki))
+    wire = Wire(gw)
+    first = wire.connect(0, "alice", 1, port=50000).split("ifconfig-push ", 1)[1].split()[0]
+    second = wire.connect(1, "alice", 1, port=50001)
+    assert "client-kill 0" in wire.sent and list(gw.clients) == ["1"] and second.split("ifconfig-push ", 1)[1].split()[0] == first
+    assert gw.status()["_events"]["replaced_devices"] == 1
+
+
+def test_people_who_left_do_not_keep_the_pool_full(tmp_path, pki):
+    gw = openvpn.Gateway(config(tmp_path, pki, pool="10.8.0.0/29"))  # 10.8.0.2 to .6 for people
+    wire = Wire(gw)
+    for cid, who in enumerate("abcde"):
+        wire.connect(cid, who, cid + 1, port=50000 + cid)
+    for cid in range(5):  # all five went offline (revoked, or left the company)
+        gw.handle(f">CLIENT:DISCONNECT,{cid}")
+        gw.handle(">CLIENT:ENV,END")
+    assert "ifconfig-push 10.8.0." in wire.connect(10, "f", 11, port=50010), "a newcomer gets an address someone offline held"
+    for cid, who in enumerate("bcde"):
+        wire.connect(20 + cid, who, cid + 2, port=50020 + cid)
+    assert wire.connect(30, "g", 30, port=50030).startswith('client-deny 30 1 "the address pool is full"')
+
+
+def test_a_gateway_whose_name_differs_from_its_certificate_does_not_start(tmp_path, pki):
+    with pytest.raises(ValueError, match="vpn.other.example.*vpn.acme"):
+        openvpn.Gateway(config(tmp_path, pki, name="vpn.other.example")).start()
+    assert not (tmp_path / "state" / "openvpn-server.conf").exists(), "nothing is written before the name is checked"
+
+
+def test_the_access_history_records_connections_refusals_and_removals(tmp_path, pki):
+    from acxelin_vpn import audit
+    ca, _ = pki
+    _, rec = ca.issue("alice", "client", out=tmp_path / "alice")
+    ca.crl()
+    gw = openvpn.Gateway(config(tmp_path, pki, users=["alice"], crl=str(ca.root / "crl.pem")))
+    gw.start_revocation()
+    wire = Wire(gw)
+    wire.connect(0, "alice", int(rec.serial, 16))
+    wire.connect(1, "mallory", 99, port=50001)
+    ca.revoke(rec.serial)
+    ca.crl()
+    gw.expire(gw.revocation)
+    events = [(e["action"], e["name"]) for e in reversed(audit.recent(tmp_path / "state", 20))]
+    assert events == [("connected", "alice"), ("refused", "mallory"), ("revoked, removed", "alice")]
+    assert gw.status()["_gateway"]["history"][0]["action"] == "revoked, removed"
+
+
+def test_the_vpn_window_joins_connects_and_refuses_strangers(tmp_path, pki, monkeypatch):
+    """The window's own defences, with the OpenVPN client stood in for: a page from elsewhere, a missing or guessed key, a file
+    that is not an invitation, a path in a file name, a mismatched or wrong passphrase, and a second connection are all refused."""
+    import http.client
+    import json
+    import threading
+    from acxelin_core.pki import encrypted, est
+    from acxelin_core.pki.est import create_token, fingerprint
+    from cryptography.x509 import load_pem_x509_certificate
+    from acxelin_vpn import app
+
+    class Fake:
+        def __init__(self, gateway_name, endpoint, folder, apply=True, key_passphrase=None):
+            self.stop, self.folder = threading.Event(), folder
+
+        def run(self):
+            pass
+
+        def status(self):
+            return {"state": "connecting", "gateway": "vpn.acme:1194", "device": "bob"}
+
+        def close(self):
+            pass
+    monkeypatch.setattr(openvpn, "Client", Fake)
+    ca, _ = pki
+    ca.issue("localhost", "server", ["localhost"], out=tmp_path / "enroll")
+    srv = est.serve(ca.root, "127.0.0.1:0", tmp_path / "enroll" / "chain.pem", tmp_path / "enroll" / "key.pem")
+    srv.start()
+    invite = json.dumps({"acxelin_invite": 1, "name": "bob", "enroll": f"https://localhost:{srv.port}", "transport": "openvpn",
+                         "gateway_name": "vpn.acme", "ca_fingerprint": fingerprint(load_pem_x509_certificate(ca.anchor.read_bytes())),
+                         "gateway": "vpn.acme:1194", "expires": "2099-01-01T00:00:00+00:00", "token": create_token(ca, "bob", "client", hours=1)})
+    window = app.App(folder=tmp_path / "vpn", apply=False)
+    httpd = app.serve(window)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+
+    def call(method, path, body=None, token=window.token, host=f"127.0.0.1:{port}"):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        c.request(method, path, json.dumps(body) if body is not None else None,
+                  {"Host": host, "Content-Type": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {}))
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, (json.loads(data) if r.getheader("Content-Type") == "application/json" else data), r
+    try:
+        status, page, r = call("GET", "/", token=None)
+        assert status == 200 and "script-src 'sha384-" in r.getheader("Content-Security-Policy")
+        assert window.token.encode() not in page, "the page itself carries no key; it comes from the address"
+        assert call("GET", "/api/state", host=f"attacker.example:{port}")[0] == 421, "DNS rebinding is refused"
+        assert call("GET", "/api/state", token=None)[0] == 401 and call("GET", "/api/state", token="guess")[0] == 401
+        assert call("POST", "/api/invitation", {"name": "x", "text": "{}"})[1]["error"].split(" is ")[1][:5] == "not a"
+        status, state, _ = call("POST", "/api/invitation", {"name": "../../laptop.acxinvite", "text": invite})
+        assert status == 200 and (state["invitation"]["file"], state["enrolled"]) == ("laptop.acxinvite", False), state
+        assert (tmp_path / "vpn" / "laptop.acxinvite").exists(), "a name with a path is reduced to a file name in the VPN folder"
+        status, body, _ = call("POST", "/api/connect", {"passphrase": "device pass", "repeat": "different"})
+        assert status == 400 and "type it twice" in body["error"]
+        assert not (tmp_path / "vpn" / "laptop" / "key.pem").exists(), "a mismatched passphrase changes nothing"
+        status, body, _ = call("POST", "/api/connect", {"passphrase": "device pass", "repeat": "device pass"})
+        assert status == 200 and body["enrolled"] and encrypted(tmp_path / "vpn" / "laptop" / "key.pem"), body
+        assert "device pass" not in json.dumps(body)
+        assert "token" not in json.loads((tmp_path / "vpn" / "laptop.acxinvite").read_text())
+        assert call("POST", "/api/connect", {"passphrase": "device pass"})[0] == 400, "a second connection is refused"
+        assert "disconnect before" in call("POST", "/api/invitation", {"name": "x", "text": invite})[1]["error"]
+        assert call("POST", "/api/disconnect", {})[1]["status"]["state"] == "disconnected"
+        status, body, _ = call("POST", "/api/connect", {"passphrase": "wrong"})
+        assert status == 400 and "does not unlock" in body["error"]
+        assert call("POST", "/api/connect", {"passphrase": "device pass"})[0] == 200
+        assert app.App(folder=tmp_path / "vpn", apply=False).state()["invitation"]["file"] == "laptop.acxinvite", "reopening finds it"
+    finally:
+        window.disconnect()
+        httpd.shutdown()
+        httpd.server_close()
+        srv.stop(1)

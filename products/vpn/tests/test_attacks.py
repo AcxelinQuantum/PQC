@@ -1,6 +1,7 @@
-"""Attacks an adversarial review reproduced, each now refused: a gateway reply that would add a root command to the laptop's
-WireGuard configuration, a renewal racing a revocation, one failed QKD call ending a site's key agreement for good, `sudo join`
-handing a planted link's target to the person, and a peer that holds the key agreement service by sending a byte at a time."""
+"""Attacks an adversarial review reproduced, each now refused: a gateway that pushes, or an invitation that carries, something
+that would add a command to the computer's OpenVPN configuration, a renewal racing a revocation, one failed QKD call ending a
+site's key agreement for good, `sudo join` handing a planted link's target to the person, and a peer that holds the key
+agreement service by sending a byte at a time."""
 import json
 import os
 import shutil
@@ -13,24 +14,37 @@ from unittest import mock
 
 from acxelin_core import tls
 from acxelin_core.pki import CA, CAError, check_revocation, est
-from acxelin_vpn import agreement, join, qkd
-from acxelin_vpn.wireguard import Client, checked_reply
+from acxelin_vpn import agreement, join, openvpn, qkd
 from support_vpn import REASON
 
-GOOD = {"ok": True, "address": "10.8.0.2/24", "gateway": "gw", "gateway_public": "A" * 43 + "=", "endpoint": "vpn.example:51820",
-        "routes": ["10.8.0.0/24"], "dns": ["10.8.0.1"], "rotate_s": 120}
 
+class PushTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        CA.init(self.tmp / "ca", "Root").issue("alice", "client", [], out=self.tmp / "dev")
 
-class ReplyTest(unittest.TestCase):
-    def test_nothing_from_the_gateway_reaches_the_configuration_unless_it_is_what_it_claims_to_be(self):
-        checked_reply(dict(GOOD))
-        checked_reply(GOOD | {"endpoint": "[2001:db8::1]:51820", "routes": ["0.0.0.0/0", "::/0"], "dns": []})
-        injected = "\nPostUp = id > /tmp/pwned"
-        for bad in ({"dns": ["10.8.0.1" + injected]}, {"address": "10.8.0.2/24" + injected}, {"routes": ["10.8.0.0/24" + injected]},
-                    {"endpoint": "vpn.example:51820" + injected}, {"endpoint": "vpn example:51820"}, {"endpoint": "vpn.example:99999"},
-                    {"routes": "10.8.0.0/24"}, {"routes": []}, {"dns": ["8.8.8.8"] * 9}, {"rotate_s": 1}, {"rotate_s": "120"}):
-            with self.subTest(bad=bad), self.assertRaisesRegex(tls.TLSError, "malformed"):
-                checked_reply(GOOD | bad)
+    def test_what_the_gateway_pushes_is_believed_only_when_it_is_what_it_claims_to_be(self):
+        c = openvpn.Client("vpn.example", "vpn.example:1194", self.tmp / "dev", apply=False)
+        c.feed("PUSH: Received control message: 'PUSH_REPLY,route 10.8.0.0 255.255.255.0,ifconfig 10.8.0.2 255.255.255.0'")
+        self.assertEqual((c.address, c.routes), ("10.8.0.2/24", ["10.8.0.0/24"]))
+        injected = "PUSH: Received control message: 'PUSH_REPLY,route 10.9.0.0;id 255.0.0.0,route 10.10.0.0 255.255.0.0,ifconfig 10.8.0.9 x\nup /bin/sh'"
+        c.feed(injected)
+        self.assertEqual((c.address, c.routes), ("10.8.0.2/24", ["10.10.0.0/16"]), "a value that is not an address changes nothing")
+        self.assertEqual(c.status()["state"], "connecting", "and the client keeps running")
+
+    def test_a_gateway_that_injects_a_command_configures_nothing(self):
+        ca = CA(self.tmp / "ca")
+        good, _ = join.make(ca, "bob", "https://vpn.example:9443", "vpn.example:1194")
+        for field, value in (("gateway_name", "vpn.example\nup /bin/sh"), ("gateway", "vpn.example:1194\nscript-security 2"),
+                             ("gateway_name", 'vpn"example')):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                join.parse(json.dumps(json.loads(good) | {field: value}))
+        shutil.copy(ca.anchor, self.tmp / "dev" / "ca.crt")
+        for bad in (("vpn.example\nup /bin/sh", "vpn.example:1194"), ("vpn.example", "vpn.example:1194\nup /bin/sh")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                openvpn.client_profile(*bad, self.tmp / "dev")
+        self.assertFalse((self.tmp / "dev" / "qvpn.ovpn").exists())
 
 
 @unittest.skipIf(REASON, REASON)
@@ -38,23 +52,6 @@ class LiveAttackTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
-
-    def test_a_gateway_that_injects_a_command_configures_nothing(self):
-        ca = CA.init(self.tmp / "ca", "Root")
-        ca.issue("127.0.0.1", "server", ["127.0.0.1"], out=self.tmp / "gw")
-        ca.issue("alice", "client", [], out=self.tmp / "dev")
-        shutil.copy(self.tmp / "ca/ca.crt", self.tmp / "dev/ca.crt")
-
-        def respond(conn, addr):
-            agreement.read_line(conn)
-            agreement.send(conn, GOOD | {"endpoint": "127.0.0.1:51820", "dns": ["10.8.0.1\nPostUp = id > /tmp/pwned"]})
-        srv = agreement.keyring("127.0.0.1:0", self.tmp / "gw/chain.pem", self.tmp / "gw/key.pem", self.tmp / "ca/ca.crt", respond)
-        self.addCleanup(srv.stop)
-        out = self.tmp / "wg0.conf"
-        c = Client(f"127.0.0.1:{srv.port}", self.tmp / "dev", server_name="127.0.0.1", apply=False, config_out=out)
-        with self.assertRaisesRegex(tls.TLSError, "malformed"):
-            c.once()
-        self.assertFalse(out.exists())
 
     def test_a_renewal_racing_a_revocation_never_leaves_a_valid_certificate(self):
         from acxelin_vpn.console import VPNConsole

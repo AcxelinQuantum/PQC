@@ -294,11 +294,9 @@ class VPNConsole:
             mine = [r for r in records if r.common_name == name]
             c = seen.get(name)
             out.append({"name": name, "certificate": "valid" if any(r.status == "valid" for r in mine) else "revoked" if mine else "unknown",
-                        "connected": bool(c and now - c.get("latest_handshake", 0) < 180), "agreed": bool(c),
-                        "since": c.get("since") if c else None, "address": c.get("address") if c else None, "gateway": c.get("gateway") if c else None,
-                        "bytes_in": c.get("rx_bytes") if c else None, "bytes_out": c.get("tx_bytes") if c else None,
-                        "key_age_s": c.get("keys_age_s") if c else None,
-                        "handshake_age_s": int(now - c["latest_handshake"]) if c and c.get("latest_handshake") else None})
+                        "connected": bool(c), "since": int(now - c["connected_s"]) if c and isinstance(c.get("connected_s"), (int, float)) else None,
+                        "address": c.get("address") if c else None, "gateway": c.get("gateway") if c else None,
+                        "cnsa2": c.get("cnsa2") if c else None})
         activity = sorted(self.activity(30) + history, key=lambda e: str(e.get("time", "")), reverse=True)[:30]
         return 200, {"people": out, "gateways": gateways, "activity": activity, "pending": self._pending()}
 
@@ -339,13 +337,13 @@ class VPNConsole:
         if not (isinstance(name, str) and HOST.match(name)):
             return None
         return {"transport": "openvpn", "gateway_name": name, "gateway": f"{name}:{port}", "enroll": f"https://{name}:9443",
-                "server_name": None, "detected": True, "metrics": o.get("metrics")}
+                "detected": True, "metrics": o.get("metrics")}
 
     def _settings(self):
-        """Where invitations point. Settings saved by 1.x (enroll and gateway only) are a WireGuard gateway, kept working."""
+        """Where invitations point. Settings saved by 1.x (enroll and gateway only, a WireGuard gateway) no longer count."""
         saved = self._load("settings.json", {})
-        if saved:
-            return {"transport": "wireguard"} | saved
+        if saved.get("transport") == "openvpn":
+            return saved
         found = self._detected()
         return {k: v for k, v in found.items() if k != "metrics"} if found else {}
 
@@ -358,27 +356,16 @@ class VPNConsole:
 
     @task
     def settings(self, body):
-        if "gateway_name" in body:  # 2.x: the one name people's computers reach the gateway by; the rest follows from it
-            name, port = body.get("gateway_name"), body.get("port", 1194)
-            if not (isinstance(name, str) and len(name) <= 253 and HOST.match(name)):
-                raise ValueError("Give the gateway's host name, such as vpn.acme.example")
-            if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
-                raise ValueError("The gateway's port is a number from 1 to 65535 (OpenVPN uses 1194)")
-            enroll = body.get("enroll") or f"https://{name}:9443"
-            if not isinstance(enroll, str) or not enroll.startswith("https://"):
-                raise ValueError("The enrollment service is the https:// address of `acxelin-qvpn ca serve`")
-            self._save("settings.json", {"transport": "openvpn", "gateway_name": name, "gateway": f"{name}:{port}", "enroll": enroll,
-                                         "server_name": None})
-            return 200, {"saved": True}
-        enroll, gateway = _text(body, "enroll", "the enrollment service address"), _text(body, "gateway", "the gateway's address")
-        server_name = body.get("server_name") or None
-        if not enroll.startswith("https://"):
+        """The one name people's computers reach the OpenVPN gateway by; the rest follows from it."""
+        name, port = body.get("gateway_name"), body.get("port", 1194)
+        if not (isinstance(name, str) and len(name) <= 253 and HOST.match(name)):
+            raise ValueError("Give the OpenVPN gateway's host name, such as vpn.acme.example")
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+            raise ValueError("The gateway's port is a number from 1 to 65535 (OpenVPN uses 1194)")
+        enroll = body.get("enroll") or f"https://{name}:9443"
+        if not isinstance(enroll, str) or not enroll.startswith("https://"):
             raise ValueError("The enrollment service is the https:// address of `acxelin-qvpn ca serve`")
-        from acxelin_core.http import hostport
-        hostport(gateway)
-        if server_name is not None and not (isinstance(server_name, str) and NAME.fullmatch(server_name)):
-            raise ValueError("The gateway's certificate name is not valid")
-        self._save("settings.json", {"enroll": enroll, "gateway": gateway, "server_name": server_name})
+        self._save("settings.json", {"transport": "openvpn", "gateway_name": name, "gateway": f"{name}:{port}", "enroll": enroll})
         return 200, {"saved": True}
 
     @task
@@ -389,10 +376,11 @@ class VPNConsole:
             raise ValueError("An invitation lasts between a few minutes and 30 days (hours)")
         ca, s = self._ca(), self._settings()
         if not s.get("enroll") or not s.get("gateway"):
-            raise ValueError("Say where invitations point first: the name people's computers reach your VPN gateway by "
+            raise ValueError("Invitations still point to a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer connects to: set the OpenVPN "
+                             "gateway's name first" if self._load("settings.json", {}) else
+                             "Say where invitations point first: the name people's computers reach your VPN gateway by "
                              "(its enrollment service and port follow from it)")
-        data, expires = join.make(ca, name, s["enroll"], s["gateway"], s.get("server_name"), hours,
-                                  transport=s["transport"], gateway_name=s.get("gateway_name"))
+        data, expires = join.make(ca, name, s["enroll"], s["gateway"], s["gateway_name"], hours)
         self.audit("invite", {"name": name, "expires": expires, "token": join.token_id(data)})
         return 200, core.Download(f"{name}.acxinvite", data, "application/json")
 

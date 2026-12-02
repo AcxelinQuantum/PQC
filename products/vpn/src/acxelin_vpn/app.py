@@ -20,11 +20,10 @@ from acxelin_core.console import Backoff, Handler, LoopbackServer, policy, with_
 from acxelin_core.pki import encrypted
 from acxelin_core.files import write
 from . import join, openvpn
-from .wireguard import Client
 
 
 class App:
-    def __init__(self, invitation=None, folder=None, interface="wg0", apply=True):
+    def __init__(self, invitation=None, folder=None, interface="qvpn", apply=True):
         self.folder = Path(folder) if folder else Path.home() / ".acxelin-vpn"
         self.invitation = Path(invitation) if invitation else self.newest()
         self.interface, self.apply = interface, apply
@@ -55,13 +54,9 @@ class App:
                 inv = join.read(self.invitation)
                 device = join.device_for(self.invitation)
                 out |= {"invitation": {"file": self.invitation.name, "name": inv["name"], "gateway": inv["gateway"], "expires": inv.get("expires"),
-                                       "transport": join.transport(inv)},
-                        "enrolled": (device / "cert.pem").exists(), "needs_passphrase": not (device / "cert.pem").exists() or encrypted(device / "key.pem")}
-                if join.transport(inv) == "openvpn":
-                    out |= {"openvpn_missing": self.openvpn_missing(), "openvpn_download": openvpn.DOWNLOAD}
-                else:
-                    out["deprecated"] = ("This is a WireGuard invitation. WireGuard remote access is deprecated; "
-                                         "ask your administrator for an OpenVPN invitation.")
+                                       "transport": "openvpn"},
+                        "enrolled": (device / "cert.pem").exists(), "needs_passphrase": not (device / "cert.pem").exists() or encrypted(device / "key.pem"),
+                        "openvpn_missing": self.openvpn_missing(), "openvpn_download": openvpn.DOWNLOAD}
             except ValueError as e:
                 out["error"] = str(e)
         client = self.client
@@ -98,9 +93,8 @@ class App:
             if not self.invitation:
                 raise ValueError("open the invitation file your administrator sent first")
             inv, device = join.read(self.invitation), join.device_for(self.invitation)
-            kind = join.transport(inv)
             if self.apply:
-                join.preflight("acxelin-qvpn app", kind)
+                join.preflight("acxelin-qvpn app")
             secret = passphrase.encode() if passphrase else None
             if join.must_enroll(inv, device):
                 if not secret or repeat is None or passphrase != repeat:
@@ -112,12 +106,7 @@ class App:
                     load_pem_private_key((device / "key.pem").read_bytes(), secret)
                 except (TypeError, ValueError):
                     raise ValueError("that passphrase does not unlock this device's key; try again") from None
-            if kind == "openvpn":
-                from . import openvpn
-                self.client = openvpn.Client(inv["gateway_name"], inv["gateway"], device, apply=self.apply, key_passphrase=secret)
-            else:
-                self.client = Client(inv["gateway"], device, self.interface, inv.get("server_name"), self.apply, key_passphrase=secret,
-                                     keep_minutes=join.keep_minutes(inv))
+            self.client = openvpn.Client(inv["gateway_name"], inv["gateway"], device, apply=self.apply, key_passphrase=secret)
             self.thread = threading.Thread(target=self.client.run, daemon=True)
             self.thread.start()
         return self.state()

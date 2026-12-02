@@ -60,11 +60,11 @@ class DesktopTest(unittest.TestCase):
 
     def test_the_tray_starts_reuses_and_stops_the_service(self):
         tray = self.desktop.Tray(home=self.d, apply=False)
-        self.assertTrue(tray.start(wait=60), (self.d / "wg0.service.log").read_text() if (self.d / "wg0.service.log").exists() else "no log")
+        self.assertTrue(tray.start(wait=60), (self.d / "qvpn.service.log").read_text() if (self.d / "qvpn.service.log").exists() else "no log")
         self.addCleanup(tray.quit)
         if os.name != "nt":
-            self.assertEqual((self.d / "wg0.desktop.json").stat().st_mode & 0o777, 0o600)
-            self.assertEqual((self.d / "wg0.service.log").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((self.d / "qvpn.desktop.json").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((self.d / "qvpn.service.log").stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.desktop.summary(tray.state), "none")
         terminal = self.desktop.Tray(home=self.d, interface="wg9", apply=False)
         (self.d / "wg9.app.json").write_text(json.dumps(tray.session))
@@ -77,7 +77,7 @@ class DesktopTest(unittest.TestCase):
         url = window.call_args.args[0]
         self.assertTrue(url.startswith(f"http://127.0.0.1:{tray.session['port']}/#"))
         self.assertNotIn(tray.session["token"], url)
-        self.assertNotIn(tray.session["token"], (self.d / "wg0.service.log").read_text())
+        self.assertNotIn(tray.session["token"], (self.d / "qvpn.service.log").read_text())
         tray.quit()
         for _ in range(40):
             if tray.refresh() is None:

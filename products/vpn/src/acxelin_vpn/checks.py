@@ -85,7 +85,7 @@ def ca(root):
                                  "moved elsewhere, or a crash while issuing", "Revoke any whose files are gone for good"))
     soon = c.expiring(30, current=True)
     out.append(Check("warn", f"{len(soon)} certificate(s) expire within 30 days: {', '.join(r.common_name for r in soon[:5])}",
-                     f"`acxelin-qvpn ca maintain --dir {root}` renews gateways and sites; laptops renew their own when the app or join runs")
+                     f"`acxelin-qvpn ca maintain --dir {root}` renews gateways and sites; laptops renew their own when the app connects")
                if soon else Check("ok", "no certificate expires within 30 days"))
     return out
 
@@ -96,13 +96,9 @@ def _files(where, d, names):
         p = d.get(k)
         if not p:
             continue
-        if not Path(p).exists() and k == "private_key":
-            ok = Path(p).parent.is_dir() and os.access(Path(p).parent, os.W_OK)
-            out.append(Check("ok", f"{where}: {k} = {p} is created on first start") if ok else
-                       Check("fail", f"{where}: {k} = {p} cannot be created there", "Create its folder and let the service write to it"))
-        elif not Path(p).exists():
+        if not Path(p).exists():
             out.append(Check("fail", f"{where}: {k} = {p} does not exist", "Copy the file there, or correct the path"))
-        elif k in ("key", "private_key"):
+        elif k == "key":
             out += _private(p)
     return out
 
@@ -111,7 +107,6 @@ def config(path):
     """Load a site or gateway configuration, then look for settings that work but weaken the deployment."""
     from . import load_config
     from .openvpn import load_gateway as load_openvpn
-    from .wireguard import load_gateway
     fix = "Correct the configuration (config/ in the release has every setting explained), then run doctor again"
     try:
         doc = read_toml(path)
@@ -119,50 +114,29 @@ def config(path):
         return [Check("fail", f"{path}: {e.strerror or e}", "Check the path")]
     except ValueError as e:
         return [Check("fail", str(e), fix)]
-    kind = next((k for k in ("site", "openvpn", "wireguard") if k in doc), None)
+    kind = next((k for k in ("site", "openvpn") if k in doc), None)
+    if not kind and "wireguard" in doc:
+        return [Check("fail", f"{path} is a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer runs",
+                      "Run `acxelin-qvpn setup` for an OpenVPN gateway and send everyone a new invitation")]
     if not kind:
-        return [Check("fail", f"{path}: no [site], [openvpn] or [wireguard] section", fix)]
+        return [Check("fail", f"{path}: no [site] or [openvpn] section", fix)]
     try:
-        {"site": load_config, "openvpn": load_openvpn, "wireguard": load_gateway}[kind](path)
+        {"site": load_config, "openvpn": load_openvpn}[kind](path)
     except (OSError, ValueError, CAError) as e:
         return [Check("fail", f"{path}: {e}", fix)]
     s = doc[kind]
-    out = [Check("ok", f"{path}: {kind} configuration loads")] + _files(f"{path} [{kind}]", s, ("cert", "key", "ca", "crl", "private_key"))
+    out = [Check("ok", f"{path}: {kind} configuration loads")] + _files(f"{path} [{kind}]", s, ("cert", "key", "ca", "crl"))
     if not s.get("crl"):
         out.append(Check("fail", f"{path} [{kind}]: no crl, so revoked peers keep getting keys", "Set crl to the CA's crl.pem (and crl_url to fetch it)"))
     elif not s.get("crl_url"):
         out.append(Check("warn", f"{path} [{kind}]: the CRL is a local file", "Set crl_url, unless this machine is the CA"))
-    if kind == "wireguard":
-        out.append(Check("warn", f"{path}: WireGuard remote access is deprecated and cannot meet CNSA 2.0",
-                         "Move to an [openvpn] gateway (acxelin-qvpn setup writes one); see the manual's migration steps"))
-    elif kind == "openvpn" and not shutil.which(s.get("openvpn", "openvpn")):  # gateways run on Linux; elsewhere this only prepares one
+    if kind == "openvpn" and not shutil.which(s.get("openvpn", "openvpn")):  # gateways run on Linux; elsewhere this only prepares one
         out.append(Check("fail" if sys.platform.startswith("linux") else "warn", f"{path}: OpenVPN was not found on this machine",
                          "Install OpenVPN 2.7 or newer, built with OpenSSL 3.5 or newer, on the Linux machine that runs the gateway"))
     return out
 
 
-def wireguard_in_use(configs, folder=None):
-    """True when this computer still has a WireGuard gateway setting or a WireGuard invitation (1.x)."""
-    import json
-    import tomllib
-    from .join import transport
-    for c in configs:
-        try:
-            if "wireguard" in tomllib.loads(Path(c).read_text(encoding="utf-8")):
-                return True
-        except (OSError, ValueError):
-            continue
-    folder = Path(folder) if folder else Path.home() / ".acxelin-vpn"
-    for f in (folder.glob("*.acxinvite") if folder.is_dir() else []):
-        try:
-            if transport(json.loads(f.read_text(encoding="utf-8"))) == "wireguard":
-                return True
-        except (OSError, ValueError, AttributeError):
-            continue
-    return False
-
-
-def prerequisites(role=None, wireguard=None):
+def prerequisites(role=None):
     """What this machine needs to run Acxelin QVPN, as rows with product, level (ok, warn or fail), message and action. `role`
     fits the advice to the machine: "admin" (the CA and the console: only key agreement matters), "gateway", or None (any)."""
     from acxelin_core import openssl
@@ -195,9 +169,6 @@ def prerequisites(role=None, wireguard=None):
             add("openvpn", "warn", f"OpenVPN {found[0]}.{found[1]} is too old; QVPN needs OpenVPN 2.7 or newer", hint)
         else:
             add("openvpn", "ok", f"OpenVPN {found[0]}.{found[1]} can connect this computer" if found else f"OpenVPN found at {path}")
-    if wireguard if wireguard is not None else wireguard_in_use([]):
-        add("wireguard", "warn", "This computer still has a WireGuard invitation; WireGuard remote access is deprecated and can't meet CNSA 2.0",
-            "Ask your administrator for an OpenVPN invitation" + ("" if shutil.which("wg") else "; until then the WireGuard tools are needed"))
     if role != "gateway" and not frozen and not all(_have(m) for m in ("pystray", "PIL")):
         add("desktop", "warn", "The desktop app (tray icon) is not installed; `acxelin-qvpn app` opens the VPN window in a browser instead",
             "Run the QVPN installer again (it includes the desktop app), or use the desktop installer")
