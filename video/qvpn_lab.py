@@ -1,5 +1,5 @@
 """The QVPN film's network, run in WSL as root by video/qvpn.py: Acme's headquarters and branch office joined over real IPsec,
-a WireGuard gateway and enrollment service at headquarters, and Alice's laptop, each in its own network namespace, run by this
+an OpenVPN 2.7 gateway and enrollment service at headquarters, and Alice's laptop, each in its own network namespace, run by this
 checkout's acxelin-qvpn. The administrator's console runs here in WSL's own network, and Alice's app is reached through a
 forwarder, so Windows opens both on 127.0.0.1.
 
@@ -202,20 +202,20 @@ def up(console_port, app_port):
     spawn("branch", "traffic-branch", "sh", "-c", "while true; do ping -c 1 -W 1 -I 192.168.20.1 192.168.10.1; sleep 2; done")
     (LAB / "hq").mkdir()
     (LAB / "gateway.toml").write_text("\n".join([
-        "[wireguard]", 'name = "vpn.acme.example"', 'endpoint = "vpn.acme.example:51820"', 'keyring_listen = "10.40.0.1:7444"', 'pool = "10.99.0.0/24"',
+        "[openvpn]", 'name = "vpn.acme.example"', 'endpoint = "vpn.acme.example:1194"', 'listen = "10.40.0.1:1194"', 'pool = "10.99.0.0/24"',
         'routes = ["192.168.10.0/24"]', f'cert = "{LAB}/pki/vpn.acme.example/chain.pem"', f'key = "{LAB}/pki/vpn.acme.example/key.pem"',
-        f'ca = "{ca}/ca.crt"', f'crl = "{ca}/crl.pem"', 'interface = "acme-wg0"', f'private_key = "{LAB}/hq/wireguard.key"',
-        f'state = "{LAB}/hq/wireguard-state.json"', "rotate_minutes = 2", 'metrics = "10.50.0.1:9102"']) + "\n", encoding="utf-8")
+        f'ca = "{ca}/ca.crt"', f'crl = "{ca}/crl.pem"', "crl_every = 5", f'state = "{LAB}/hq/leases.json"',
+        'metrics = "10.50.0.1:9102"']) + "\n", encoding="utf-8")
     spawn("hq", "gateway", *VPN, "gateway", "--config", str(LAB / "gateway.toml"))
     spawn("hq", "enroll", *VPN, "ca", "serve", "--dir", str(ca), "--listen", "10.40.0.1:9443",
           "--cert", str(LAB / "pki/ca.acme.example/chain.pem"), "--key", str(LAB / "pki/ca.acme.example/key.pem"))
     (LAB / "alice").mkdir()
     spawn("alice", "traffic-alice", "sh", "-c", "while true; do ping -c 1 -W 1 192.168.10.1; sleep 2; done")
     wait(lambda: protected("http://10.50.0.1:9101") and protected("http://10.51.0.1:9101"), "the sites' tunnel did not come up protected", 120)
-    wait(lambda: status("http://10.50.0.1:9102").get("_gateway"), "the WireGuard gateway did not answer", 30)
+    wait(lambda: status("http://10.50.0.1:9102").get("_gateway"), "the OpenVPN gateway did not answer", 30)
     alice = spawn("alice", "app", "unshare", "-m", "sh", "-c", f"mount -t tmpfs tmpfs /run && exec {sys.executable} {Path(__file__).resolve()} app {app_port}")
     wait(lambda: (LAB / "app.ticket").exists() or alice.poll() is not None, "the app did not start", 30)
-    call("/api/people/settings", {"enroll": "https://ca.acme.example:9443", "gateway": "vpn.acme.example:7444"})
+    call("/api/people/settings", {"gateway_name": "vpn.acme.example", "enroll": "https://ca.acme.example:9443"})
     call("/api/services/add", {"kind": "site", "name": "Headquarters", "url": "http://10.50.0.1:9101"})
     call("/api/services/add", {"kind": "gateway", "name": "Remote access", "url": "http://10.50.0.1:9102"})
     server = core.start(app, home, console_port)
@@ -236,7 +236,7 @@ def app_mode(port):
     import logging
     from acxelin_vpn import app as va
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    window = va.App(folder=LAB / "alice", interface="acme-wg1")
+    window = va.App(folder=LAB / "alice")
     srv = va.serve(window, ("127.0.0.1", port))
     (LAB / "app.ticket").write_text(window.ticket(), encoding="utf-8")
     try:

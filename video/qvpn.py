@@ -1,6 +1,6 @@
 """Film 3, Acxelin QVPN: the problem diagram, the redrawn network, and the real console and app at work.
 
-Everything runs for real in WSL (video/qvpn_lab.py): two sites over IPsec with ML-KEM and a PPK, a WireGuard gateway with its
+Everything runs for real in WSL (video/qvpn_lab.py): two sites over IPsec with ML-KEM and a PPK, an OpenVPN 2.7 gateway with its
 enrollment service, and Alice's laptop running the product's app, each in its own network namespace. Windows only drives the
 browser. The revocation shots carry the measured wall-clock time between the click on Confirm revoke and the frame shown."""
 import json
@@ -218,7 +218,7 @@ def record(raw, s, con, app, info, tickets):
         raise RuntimeError("the app never said Protected: " + app.locator("#line").inner_text())
     at = r.t
     r.hide()
-    while r.t < connect.end - films.body(sh):  # the key-renewal countdown ticks in real time
+    while r.t < connect.end - films.body(sh):  # the connection details, filmed in real time
         app.wait_for_timeout(800)
         r.shot(1.0)
     out["join"] = r.save("join") | {"focus": {"protected": centre(app.locator("#word"), app.locator("#pq"))}, "at": {"protected": at, "connect": connect.start - films.body(sh)},

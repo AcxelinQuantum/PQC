@@ -32,7 +32,8 @@ out of quiet holds only, without rendering again; the 4:00 versions move to `4-m
 A film built from anything but `main` is marked DRAFT on every frame.
 
 Needs: Python with this repository installed, Playwright with Chromium, ffmpeg (`winget install Gyan.FFmpeg`), OpenSSL 3.5+
-(`ACXELIN_OPENSSL`), and, for QVPN's tunnel, WSL Ubuntu. Renders, recordings and audio are not committed.
+(`ACXELIN_OPENSSL`), and, for QVPN's tunnels, WSL Ubuntu with strongSwan and OpenVPN 2.7 or newer (Ubuntu 26.04's `openvpn`,
+or OpenVPN's own repository on 24.04). Renders, recordings and audio are not committed.
 
 | File | Role |
 |---|---|
@@ -40,7 +41,7 @@ Needs: Python with this repository installed, Playwright with Chromium, ffmpeg (
 | `films.py` | What every film shares: hook, meet card, section cards, lower thirds, trust, close |
 | `qreadiness.py`, `qguard.py`, `qvpn.py` | Each film's diagram and console scenes |
 | `qreadiness_world.py`, `qguard_world.py` | Acme's demo world on Windows: example repositories, owners spreadsheet and graded test servers; three small apps behind QGuard, with curl in WSL |
-| `qvpn_lab.py` | QVPN's network in WSL network namespaces: two sites over real IPsec, the WireGuard gateway, enrolment and Alice's laptop |
+| `qvpn_lab.py` | QVPN's network in WSL network namespaces: two sites over real IPsec, the OpenVPN gateway, enrolment and Alice's laptop |
 | `capture.py` | Records a console: a frame per visible change, the cursor's path, and a check for personal data before every frame |
 | `stage/` | The compositor: every frame is a pure function of time |
 | `render.py` | Frames into ffmpeg (H.264 High, BT.709), stills |
