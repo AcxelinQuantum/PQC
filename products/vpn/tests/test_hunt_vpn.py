@@ -5,6 +5,7 @@ import tempfile
 import time
 import tomllib
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from acxelin_vpn import checks, setup
@@ -24,8 +25,16 @@ class SetupTest(unittest.TestCase):
     def test_doctor_passes_a_gateway_setup_just_made(self):
         with tempfile.TemporaryDirectory() as d:
             conf = setup.gateway(Path(d) / "s", "localhost", passphrase=None)
-            found = checks.config(conf)
+            with unittest.mock.patch.object(checks.shutil, "which", lambda name: "/usr/sbin/" + name):  # the machine's OpenVPN is a separate check
+                found = checks.config(conf)
             self.assertFalse([m for level, m in found if level == "fail"], found)
+
+    def test_doctor_fails_a_gateway_machine_without_openvpn(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = setup.gateway(Path(d) / "s", "localhost", passphrase=None)
+            with unittest.mock.patch.object(checks.shutil, "which", lambda name: None), unittest.mock.patch.object(checks.sys, "platform", "linux"):
+                found = checks.config(conf)
+            self.assertIn("OpenVPN was not found", " ".join(m for level, m in found if level == "fail"))
 
 
 class ConfigTest(unittest.TestCase):
