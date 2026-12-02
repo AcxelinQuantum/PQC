@@ -8,8 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from acxelin_core import openssl
 from acxelin_core.pki import CA
 from acxelin_vpn import openvpn
+
+needs_openssl = pytest.mark.skipif(openssl.available() is not None, reason="the enrollment service needs OpenSSL 3.5+ (set ACXELIN_OPENSSL); ACXELIN_REQUIRE_OPENSSL turns that into a failure in CI")
 
 
 def computer(ca, name, folder, **kw):
@@ -487,6 +490,7 @@ def test_disconnecting_asks_openvpn_to_stop_so_it_removes_its_routes(tmp_path, p
     assert heard == [b"s3cret\n", b"signal SIGTERM\n"]
 
 
+@needs_openssl
 def test_invite_then_join_enrolls_and_writes_the_openvpn_profile_in_one_step(tmp_path, pki):
     """The enrollment service, a real invitation and `join`: the CA is pinned, the one-time token works once, the device key is
     encrypted, and the computer gets an OpenVPN profile for the gateway the invitation names."""
@@ -599,6 +603,7 @@ def test_the_access_history_records_connections_refusals_and_removals(tmp_path, 
     assert gw.status()["_gateway"]["history"][0]["action"] == "revoked, removed"
 
 
+@needs_openssl
 def test_the_vpn_window_joins_connects_and_refuses_strangers(tmp_path, pki, monkeypatch):
     """The window's own defences, with the OpenVPN client stood in for: a page from elsewhere, a missing or guessed key, a file
     that is not an invitation, a path in a file name, a mismatched or wrong passphrase, and a second connection are all refused."""

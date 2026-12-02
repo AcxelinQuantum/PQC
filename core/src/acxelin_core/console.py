@@ -229,8 +229,9 @@ class App:
 
 class LoopbackServer(ThreadingHTTPServer):
     """No SO_REUSEADDR on Windows, where it lets another program bind a port in use and take its connections; there the
-    port is held with SO_EXCLUSIVEADDRUSE instead."""
-    allow_reuse_address = os.name != "nt"
+    port is held with SO_EXCLUSIVEADDRUSE instead. None on macOS either, where it lets a 0.0.0.0 console start beside a
+    127.0.0.1 listener on the same port and never see a loopback connection."""
+    allow_reuse_address = os.name != "nt" and sys.platform != "darwin"
 
     def server_bind(self):
         if os.name == "nt":

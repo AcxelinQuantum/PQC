@@ -22,6 +22,8 @@ CNSA 2.0 first, with 1.x kept working:
 - Consoles never stop on a busy port: a second start of the same console opens the running one (`AlreadyRunning`,
   `reopen`), another program on the port moves the console to a free one, recorded in `console.port` for `console link`.
   On Windows the port is held with SO_EXCLUSIVEADDRUSE: no other program can bind it and take the console's connections.
+  On macOS consoles bind without SO_REUSEADDR, which there let a `--container` (0.0.0.0) console start on a port another
+  loopback listener held and never receive its connections; it now stops with the busy port, as on Linux and Windows.
 - TLS servers drain unread handshake records (at most 0.25 s and 64 KiB) before closing a failed handshake, as clients
   already did, so the refusal alert is not lost to a TCP reset on Windows.
 - MCP: `Refused(reason)` gives a DENIED result a fixed `reason` (`unknown_id`, `out_of_scope`, `malformed`,
