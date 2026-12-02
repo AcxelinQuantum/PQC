@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as
+  `install.ps1` does on Windows. Nothing to do when upgrading.
 - Removed: the browser console; QVerify is used through MCP and the CLI. `acxelin-qverify console` is gone; run
   `challenge-run` from the CLI, or approve MCP runs with `challenge-approve`.
 - `acxelin-qverify update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. 
