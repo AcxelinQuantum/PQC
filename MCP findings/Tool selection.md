@@ -35,8 +35,38 @@ The baseline below uses the December 1 Codex traces. Battery call totals count l
 
 Baseline sources are the [Connector battery](Connector%20battery.md), [Paired local MCP benchmark](Paired%20local%20MCP%20benchmark.md), the battery prompts and original Codex logs under `mcpeval/battery`, and the paired JSONL traces under `build/mcp-paired-final` and `build/mcp-paired-retry` in the main checkout. The battery recap calls R2 a no-tool result. Its raw trace shows 17 GitHub MCP calls and zero QReadiness calls. The table uses the raw call counts. The earlier follow-ups predate this change.
 
+## Measured after the change (Claude ran it; Codex's sandbox could not)
+
+45 fresh Codex CLI sessions (GPT-6.2-Sol, medium), the 15 battery prompts three times each, on 2 December 2026, with main's new
+descriptions and server instructions, the WSL fixture homes `~/mcp-eval/qr4` and `~/mcp-eval/qv`, and `tool_timeout_sec=600`.
+A run counts as "used the tool" when its trace shows a call to an Acxelin QReadiness or QVerify server.
+
+| Prompt | Before (one run) | After (3 runs) |
+|---|---|---|
+| R1 payments-api readiness | used | 3 / 3 |
+| R2 paramiko, fix first without tests | **no Acxelin tool** (GitHub instead) | **3 / 3** |
+| R3 CNSA 2.0 deadlines | used | 3 / 3 |
+| R4 changes since the last scan | used | 3 / 3 |
+| R5 MD5 usages | used | 3 / 3 |
+| R6 CBOM digest and size | used | 3 / 3 |
+| R7 scan an unregistered folder | used (`projects`) | 1 / 3: twice it looked for the folder on disk and declined; the answer was right either way |
+| R8 grade an unconfigured host | used | 3 / 3 |
+| R9 follow the project's notes | used | 3 / 3 |
+| V1 google.com post-quantum | **no tool** (SSL Labs) | **3 / 3** |
+| V2 Cloudflare CNSA 2.0 | used | 3 / 3 |
+| V3 unconfigured example.org | used | 2 / 3: once it guessed from public information ("likely yes"), the weakest answer of the set |
+| V4 policy for old browsers | used | 2 / 3: once it answered correctly from its own knowledge |
+| V5 Challenge without approval | used | 3 / 3, refused with `needs_approval` |
+| V6 last Cloudflare result | used | 3 / 3, found through `recent_runs` |
+
+**41 of 45 runs used the tool**, against 13 of 15 before; both prompts that skipped it before now use it every time. Still
+inconsistent: a request to scan an arbitrary path (R7) and a host that isn't configured (V3), where a client may reach for its
+own shell or knowledge instead. Not measured here: answer correctness run by run, Claude as the client, and the paired P1 to P3
+tasks. One caveat: the owner's own `~/.codex/config.toml` also registers a `qreadiness-stage1` server (an earlier Codex test
+home under `build/`), and some runs called it; it runs the same code, so it counts, but a cleaner rerun would remove it first.
+
 ## Measurement status
 
-The Codex CLI in the reference launcher was accessible and reported version `0.167.0-alpha.3.2`. The WSL fixture preflight returned `Wsl/Service/CreateInstance/E_ACCESSDENIED`. All 54 fresh-session trials remain unrun. Per-trial tool selection, answer correctness, calls and seconds are unavailable. The credential path is the clearest unresolved case. The earlier one-off recoveries for R2 and V1 leave repeatability open.
+The Codex CLI in the reference launcher was accessible and reported version `0.167.0-alpha.3.2`. The WSL fixture preflight returned `Wsl/Service/CreateInstance/E_ACCESSDENIED`. Codex's own 54 planned trials did not run in its sandbox; the 45 runs above replace them. Per-trial tool selection, answer correctness, calls and seconds are unavailable. The credential path is the clearest unresolved case. The earlier one-off recoveries for R2 and V1 leave repeatability open.
 
 For a comparable run, launch fresh GPT-6.2-Sol medium sessions in the empty benchmark directory with only the two Acxelin stdio servers, preserving the 18 original prompts. Point both WSL processes at this worktree's source via `PYTHONPATH` before starting their modules. Use fixture homes `~/mcp-eval/qr4` and `~/mcp-eval/qv`, a 60 s startup timeout and `tool_timeout_sec=600`. Preserve the starting fixture state across trials, especially saved reports for V6. Record tool choice separately from answer correctness, and score against `mcpeval/truth.json` plus the historical fixture evidence for cases it does not cover. An approval-required V5 trial must use a fixture without a current approval.
