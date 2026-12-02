@@ -163,3 +163,17 @@ def test_the_release_folder_carries_one_windows_openssl_pair_with_its_licence(tm
     (src.parent / "license.txt").write_text("Apache License 2.0")
     dest = openssl(src, tmp_path / "out")
     assert sorted(p.name for p in dest.iterdir()) == ["LICENSE.txt", "libcrypto-4-x64.dll", "libssl-4-x64.dll"]
+
+
+def test_windows_puts_a_real_exe_on_path_for_programs_that_start_it_without_a_shell():
+    """Customer journey: an MCP client starting `acxelin-qverify` with a plain process spawn (no shell) found no .cmd and failed
+    with ENOENT. The launcher .exe pip made is copied next to the .cmd wrapper, and uninstall removes it."""
+    ps1 = (ROOT / "products/tls/install.ps1").read_text()
+    assert 'Copy-Item -Force (Join-Path $home_ "Scripts\$c.exe") (Join-Path $bin "$c.exe")' in ps1
+    assert '(Join-Path $bin "$cmd.exe"), (Join-Path $bin "$old.exe")' in ps1
+
+
+def test_the_installers_say_how_long_the_silent_step_takes():
+    """Customer journey: one to two and a half minutes without a word looked like a hang."""
+    for name in ("install.ps1", "install.sh"):
+        assert "takes one to three minutes" in (ROOT / f"products/tls/{name}").read_text(), name
