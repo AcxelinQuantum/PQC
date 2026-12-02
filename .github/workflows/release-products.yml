@@ -38,18 +38,21 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Take OpenSSL from the runner's Git for Windows (no download), else Chocolatey, and check it really is 3.5 or newer
+      - name: Take OpenSSL from the runner's Git for Windows (no download), else Chocolatey, and check the shipped files are 3.5 or newer
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          pip install ./core
           New-Item -ItemType Directory openssl-win64 | Out-Null
-          $git = "$env:ProgramFiles\Git\mingw64"
-          Copy-Item "$git\bin\libcrypto-3-x64.dll", "$git\bin\libssl-3-x64.dll" openssl-win64 -ErrorAction SilentlyContinue
-          $lic = Get-ChildItem "$git\share\licenses", "$env:ProgramFiles\Git\usr\share\licenses" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match 'openssl' -and $_.Name -match '^LICENSE' } | Select-Object -First 1
-          if ($lic) { Copy-Item $lic.FullName openssl-win64\LICENSE.txt }
-          $env:ACXELIN_OPENSSL = (Resolve-Path openssl-win64).Path
-          python -c "from acxelin_core import openssl; print(openssl.lib().version)"  # refuses anything older than 3.5
+          # the exact files shipped are loaded by path and asked their version: nothing found elsewhere on PATH can stand in
+          $check = "import ctypes, glob, os, sys; d = os.path.abspath('openssl-win64'); os.add_dll_directory(d); c = ctypes.CDLL(glob.glob(d + '/libcrypto-*-x64.dll')[0]); ctypes.CDLL(glob.glob(d + '/libssl-*-x64.dll')[0]); c.OpenSSL_version_num.restype = ctypes.c_ulong; v = c.OpenSSL_version_num(); print(hex(v)); sys.exit(v < 0x30500000)"
+          $ssl = Get-ChildItem "$env:ProgramFiles\Git" -Recurse -Filter "libssl-*-x64.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($ssl) {
+            $n = ($ssl.Name -split '-')[1]
+            Copy-Item $ssl.FullName, (Join-Path $ssl.DirectoryName "libcrypto-$n-x64.dll") openssl-win64 -ErrorAction SilentlyContinue
+            $lic = Get-ChildItem "$env:ProgramFiles\Git" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match 'licenses\openssl' -and $_.Name -match '^LICENSE' } | Select-Object -First 1
+            if ($lic) { Copy-Item $lic.FullName openssl-win64\LICENSE.txt }
+          }
+          python -c $check
           if ($LASTEXITCODE) {
             Remove-Item openssl-win64\* -Force
             choco install openssl -y --no-progress
@@ -57,14 +60,15 @@ jobs:
             $bin = "$env:ProgramFiles\OpenSSL-Win64\bin"
             Copy-Item "$bin\libcrypto-*-x64.dll", "$bin\libssl-*-x64.dll" openssl-win64
             Copy-Item (Get-ChildItem "$env:ProgramFiles\OpenSSL-Win64\license*", "$bin\license*" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName openssl-win64\LICENSE.txt
-            python -c "from acxelin_core import openssl; print(openssl.lib().version)"
+            python -c $check
             if ($LASTEXITCODE) { exit 1 }
           }
           if (-not (Test-Path openssl-win64\LICENSE.txt)) {  # OpenSSL's own licence for the version shipped, from its official repository
-            $v = (python -c "from acxelin_core import openssl; print(openssl.lib().version.split()[1])")
+            $v = python -c "import ctypes, glob, os; d = os.path.abspath('openssl-win64'); os.add_dll_directory(d); c = ctypes.CDLL(glob.glob(d + '/libcrypto-*-x64.dll')[0]); c.OpenSSL_version.restype = ctypes.c_char_p; print(c.OpenSSL_version(0).split()[1].decode())"
             Invoke-WebRequest "https://raw.githubusercontent.com/openssl/openssl/openssl-$v/LICENSE.txt" -OutFile openssl-win64\LICENSE.txt
           }
           if (-not (Test-Path openssl-win64\LICENSE.txt)) { Write-Error "OpenSSL's licence must ship with it"; exit 1 }
+          Get-ChildItem openssl-win64 | Format-Table Name, Length
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openssl-win64
