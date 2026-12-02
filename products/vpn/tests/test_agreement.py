@@ -49,3 +49,30 @@ def test_one_session_gives_both_sides_the_same_keys(tmp_path):
     finally:
         server.stop(1)
     assert len(mine) == 64 and mine == got["responder"]
+
+
+def test_two_2_0_gateways_report_their_session_as_cnsa_2_0(tmp_path):
+    try:
+        tls.lib()
+    except tls.OpenSSLUnavailable as e:
+        pytest.skip(str(e))
+    ca = CA.init(tmp_path / "ca", "VPN Root")
+    for name in ("hq.acme", "branch.acme"):
+        ca.issue(name, "site", ["127.0.0.1"], out=tmp_path / name)
+    seen = {}
+
+    def respond(conn, addr):
+        agreement.read_line(conn)
+        seen["responder"] = agreement.describe(conn)
+        agreement.send(conn, {"ok": True})
+    d = lambda n: (tmp_path / n / "chain.pem", tmp_path / n / "key.pem")
+    server = agreement.keyring("127.0.0.1:0", *d("hq.acme"), tmp_path / "ca/ca.crt", respond)
+    try:
+        with agreement.dial(("127.0.0.1", server.port), tmp_path / "ca/ca.crt", *d("branch.acme"), server_name="hq.acme") as conn:
+            agreement.send(conn, {"v": 1, "site": "branch.acme", "tag": agreement.new_tag()})
+            assert agreement.read_line(conn) == {"ok": True}
+            seen["initiator"] = agreement.describe(conn)
+    finally:
+        server.stop(1)
+    for side in ("initiator", "responder"):
+        assert seen[side] == {"group": "MLKEM1024", "certificate": "ML-DSA-87", "cipher": "TLS_AES_256_GCM_SHA384", "cnsa2": True}, side

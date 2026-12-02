@@ -190,7 +190,9 @@ To stop sharing later, make a CA for QVPN (`acxelin-qvpn ca init`), run `setup -
 ### Upgrading from 1.x
 
 QVPN 2.0 has no WireGuard remote access: it refuses a 1.x WireGuard invitation and a `[wireguard]` gateway file, and says
-what to do. Sites (IPsec) are not affected.
+what to do. Sites (IPsec) are not affected: a 1.x site and a 2.0 site agree a hybrid ML-KEM group, and the 2.0 site's status
+(`key_agreement` for that peer) and log say the session is not CNSA 2.0 until the other site is upgraded and has an ML-DSA-87
+certificate. A 2.0 site whose peers all use a CNSA 2.0 profile refuses a 1.x site.
 
 1. Run `acxelin-qvpn setup` for an OpenVPN gateway. Point it at your existing certificate authority (its `pki` folder), so
    people's certificates stay valid; open UDP 1194.
