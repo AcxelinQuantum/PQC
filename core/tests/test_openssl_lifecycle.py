@@ -246,3 +246,24 @@ def test_windows_passes_over_a_build_that_says_it_is_older_than_3_5(tmp_path, mo
     monkeypatch.setattr(openssl.platform, 'system', lambda: 'Windows')
     monkeypatch.setattr(openssl, '_dll_version', lambda f: (3, 2) if str(old) in f else (3, 5))
     assert _names('ssl')[0] == str(new / 'libssl-3-x64.dll')
+
+
+@pytest.mark.skipif(bool(REASON), reason=REASON or '')
+@pytest.mark.parametrize('offer, agreed', [(['http/1.1', 'h2'], 'h2'), (['http/1.1'], None), ([], None)])
+def test_a_server_agrees_the_first_of_its_protocols_the_client_offers_and_none_otherwise(tmp_path, offer, agreed):
+    from acxelin_core.pki import CA
+    from acxelin_core.server import Server
+    root = CA.init(tmp_path / 'root', 'ALPN Root')
+    folder, _ = root.issue('localhost', 'server')
+    ctx = support.server_context(folder / 'chain.pem', folder / 'key.pem')
+    ctx.set_alpn(['h2', 'acme-tls/1'])
+    server = Server(('127.0.0.1', 0), lambda: ctx, lambda conn, addr: conn.sendall(str(conn.alpn).encode()))
+    server.start()
+    try:
+        client = support.client_context(root.anchor)
+        if offer:
+            client.set_alpn(offer)
+        with tls.connect('127.0.0.1', server.port, client, 'localhost') as conn:
+            assert conn.alpn == agreed and conn.recv() == str(agreed).encode()
+    finally:
+        server.stop(1)
