@@ -33,6 +33,8 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   folder only to its gateway.
 - Fixed: a revocation message speaks of the person's connection, and `console.run()` defaults to 8901, as the command does
   (it said 8900, QReadiness's port).
+- Fixed: `acxelin-qvpn desktop --launcher` failed on a Windows account without a Start menu Programs folder; it now creates
+  that folder (and `~/Applications` on macOS, `~/.local/share/applications` on Linux) first.
 - The console opens the one already running instead of failing, and moves to a free port when another program holds
   its own.
 - The desktop app (tray and VPN window) runs this computer's OpenVPN 2.7 (the OpenVPN installer on Windows, Tunnelblick or

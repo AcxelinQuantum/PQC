@@ -368,6 +368,7 @@ def launcher(remove=False):
         if remove:
             path.unlink(missing_ok=True)
             return path
+        path.parent.mkdir(parents=True, exist_ok=True)  # a new or roaming profile may not have its Programs folder yet
         image("protected", 256).save(icons / "acxelin-vpn.ico", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
         q = lambda v: "'" + str(v).replace("'", "''") + "'"
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
