@@ -7,6 +7,7 @@ import logging
 import secrets
 import time
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 from .files import append, locked, write
@@ -141,11 +142,92 @@ class Gate:
             return verdict("ERROR", "The audit log is unavailable.")
 
 
-def stdio_server(name, tool_specs, invoke, instructions=None, version="", title=None, website_url=None):
-    from mcp.server import Server
-    from mcp.types import CallToolResult, TextContent, Tool
+@dataclass(frozen=True)
+class Annotations:
+    """A tool's hints for clients and connector directories, without importing the MCP SDK."""
+    title: str
+    read_only_hint: bool
+    destructive_hint: bool
+    idempotent_hint: bool
+    open_world_hint: bool
 
-    tools = [Tool(name=tool, **spec) for tool, spec in tool_specs.items()]
+    def wire(self):
+        return {"title": self.title, "readOnlyHint": self.read_only_hint, "destructiveHint": self.destructive_hint,
+                "idempotentHint": self.idempotent_hint, "openWorldHint": self.open_world_hint}
+
+
+HANDSHAKE_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+
+
+def _result(payload):
+    text = json.dumps(payload, ensure_ascii=True, default=str)
+    return {"content": [{"type": "text", "text": payload["summary"]}, {"type": "text", "text": text}],
+            "structuredContent": json.loads(text), "isError": payload["verdict"] in {"DENIED", "RATE_LIMITED", "ERROR"}}
+
+
+class StdioServer:
+    """A local MCP server over stdio in the standard library only: the initialize handshake, tools/list and tools/call. The
+    SDK took 600 modules to import, which on Windows, with Defender scanning each file, took longer than clients wait."""
+
+    def __init__(self, name, tool_specs, invoke, instructions=None, version="", title=None, website_url=None):
+        self.name, self.invoke, self.instructions, self.version, self.title, self.website_url = name, invoke, instructions, version, title, website_url
+        self.tools = []
+        for tool, spec in tool_specs.items():
+            entry = {"name": tool, "description": spec.get("description", ""), "inputSchema": spec.get("input_schema", {"type": "object"})}
+            if spec.get("title"):
+                entry["title"] = spec["title"]
+            if spec.get("annotations"):
+                entry["annotations"] = spec["annotations"].wire()
+            self.tools.append(entry)
+
+    def initialize(self, params):
+        asked = params.get("protocolVersion") if isinstance(params, dict) else None
+        info = {"name": self.name, "version": self.version} | ({"title": self.title} if self.title else {}) | (
+            {"websiteUrl": self.website_url} if self.website_url else {})
+        return {"protocolVersion": asked if asked in HANDSHAKE_VERSIONS else HANDSHAKE_VERSIONS[-1],
+                "capabilities": {"tools": {"listChanged": False}}, "serverInfo": info} | (
+            {"instructions": self.instructions} if self.instructions else {})
+
+    def call(self, params):
+        if not isinstance(params, dict) or not isinstance(params.get("name"), str):
+            raise ValueError("tools/call needs a tool name")
+        arguments = params.get("arguments")
+        return _result(self.invoke(params["name"], arguments if isinstance(arguments, dict) else {}))
+
+    def answer(self, message):
+        """The reply to one parsed message, or None for a notification."""
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+            return {"jsonrpc": "2.0", "id": message.get("id") if isinstance(message, dict) else None,
+                    "error": {"code": -32600, "message": "Invalid request"}}
+        if "id" not in message:
+            return None
+        method, ident = message["method"], message["id"]
+        handlers = {"initialize": self.initialize, "ping": lambda _: {}, "tools/list": lambda _: {"tools": self.tools},
+                    "tools/call": self.call}
+        if method not in handlers:
+            return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+        try:
+            return {"jsonrpc": "2.0", "id": ident, "result": handlers[method](message.get("params"))}
+        except ValueError as e:
+            return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": str(e)}}
+        except Exception:  # noqa: BLE001 - a tool's own failure is already a verdict; this one is the server's
+            return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32603, "message": "Internal error"}}
+
+
+def stdio_server(name, tool_specs, invoke, instructions=None, version="", title=None, website_url=None):
+    return StdioServer(name, tool_specs, invoke, instructions, version, title, website_url)
+
+
+def sdk_server(name, tool_specs, invoke, instructions=None, version="", title=None, website_url=None):
+    """The same tools as an MCP SDK server, for the remote (HTTPS) transport."""
+    from mcp.server import Server
+    from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
+
+    def spec_for(spec):
+        notes = spec.get("annotations")
+        return spec | ({"annotations": ToolAnnotations(**vars(notes))} if isinstance(notes, Annotations) else {})
+
+    tools = [Tool(name=tool, **spec_for(spec)) for tool, spec in tool_specs.items()]
 
     async def list_tools(ctx, params):
         from mcp.types import ListToolsResult
@@ -166,13 +248,32 @@ def stdio_server(name, tool_specs, invoke, instructions=None, version="", title=
                   on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-def run_stdio(server):
-    import asyncio
+def run_stdio(server, stdin=None, stdout=None):
+    """Serve newline-delimited JSON-RPC on stdin and stdout. Tool calls run on threads, so a long scan does not hold up a
+    ping or a listing; each reply is written whole on one line. Ends when stdin closes and the calls in flight are done."""
+    import sys
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
 
-    from mcp.server.stdio import stdio_server as transport
+    reader, writer, lock = stdin or sys.stdin.buffer, stdout or sys.stdout.buffer, threading.Lock()
 
-    async def run():
-        async with transport() as (reader, writer):
-            await server.run(reader, writer, server.create_initialization_options())
+    def send(reply):
+        if reply is not None:
+            data = json.dumps(reply, ensure_ascii=True).encode() + b"\n"
+            with lock:
+                writer.write(data)
+                writer.flush()
 
-    asyncio.run(run())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for line in reader:
+            if not line.strip():
+                continue
+            try:
+                message = json.loads(line)
+            except (ValueError, RecursionError):
+                send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+                continue
+            if isinstance(message, dict) and message.get("method") == "tools/call" and "id" in message:
+                pool.submit(lambda m=message: send(server.answer(m)))
+            else:
+                send(server.answer(message))

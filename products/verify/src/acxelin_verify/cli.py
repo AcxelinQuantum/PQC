@@ -21,7 +21,7 @@ Start here:
 
 
 def tool_specs(names):
-    from mcp.types import ToolAnnotations
+    from acxelin_core.mcp_support import Annotations as ToolAnnotations
 
     descriptions = {
         "verify_inventory": ("List configured TLS endpoint IDs, credential IDs with expected identities and policy IDs, and scoped Challenge "

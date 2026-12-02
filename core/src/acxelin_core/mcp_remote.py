@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from .mcp_support import stdio_server, verdict
+from .mcp_support import sdk_server, verdict
 
 SCOPE = "mcp:read"
 INTROSPECTIONS, ATTEMPTS, CALLS, SKEW = 16, 30, 8, 60
@@ -252,7 +252,7 @@ def build(settings, name, specs, product, lookup=None, **server_info):
             calls.release()
 
     oauth = {"securitySchemes": [{"type": "oauth2", "scopes": [SCOPE]}]}
-    server = stdio_server(name, {tool: spec | {"meta": oauth} for tool, spec in specs.items()}, invoke, **server_info)
+    server = sdk_server(name, {tool: spec | {"meta": oauth} for tool, spec in specs.items()}, invoke, **server_info)
     manager = StreamableHTTPSessionManager(app=server, json_response=True, stateless=True)
     auth = AuthSettings(resource_server_url=settings.resource, issuer_url=settings.issuer, validate_token_resource=True)
     resource, issuer = auth.resource_server_url, auth.issuer_url
