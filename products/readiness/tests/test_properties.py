@@ -47,6 +47,15 @@ def test_spring_value_resolves_against_application_yml(tmp_path):
     assert (s.algo, s.file, s.line, s.params["defined_at"]) == ("3DES", "T.java", 4, "application.yml:3")
 
 
+def test_a_weak_default_beside_a_configured_value_on_one_line_is_still_reported(tmp_path):
+    (tmp_path / "C.java").write_text('class C {\n  Object f(java.util.Properties p) throws Exception {\n'
+                                     '    return javax.crypto.Cipher.getInstance(p.getProperty("box.cipher", "AES/ECB/PKCS5Padding"));\n  }\n}\n', encoding="utf-8")
+    alone = {a.variant: a.tier for a in pipeline.run(tmp_path, "p").assets}
+    (tmp_path / "app.properties").write_text("box.cipher=AES/GCM/NoPadding\n", encoding="utf-8")
+    both = {a.variant: a.tier for a in pipeline.run(tmp_path, "p").assets}
+    assert "AES-GCM" in both and both["AES-ECB"] == alone["AES-ECB"]
+
+
 def test_a_key_no_file_sets_is_not_guessed(tmp_path):
     project(tmp_path, 'return MessageDigest.getInstance(p.getProperty("hash.missing")).digest(d);', {"app.properties": "hash.other=MD5\n"})
     assert found(tmp_path) == []

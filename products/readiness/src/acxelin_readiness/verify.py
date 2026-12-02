@@ -25,7 +25,8 @@ def dedupe(detections):
     for s in sorted(detections, key=lambda s: (s.file, s.line, s.algo) in curves and not s.params.get("curve")):  # stable: curve-less ones last
         place = (s.file, s.line, s.algo)
         curve = s.params.get("curve") if place in curves else None
-        k = (*place, "comment" in s.context, s.params.get("role") if s.evidence == "artifact" else None, curve)  # a certificate's key and signature stay apart
+        k = (*place, "comment" in s.context, s.params.get("role") if s.evidence == "artifact" else None, curve,  # a certificate's key and signature stay apart
+             s.params.get("literal") if s.evidence == "property" else None)  # so do a configured value and the default written beside it
         if place in curves and curve is None:  # no curve of its own: merge into the first that has one
             k = next((key for key in best if key[:5] == k[:5] and key[5] is not None), k)
         cur = best.setdefault(k, s)
