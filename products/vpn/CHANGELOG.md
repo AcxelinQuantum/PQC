@@ -35,6 +35,9 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   (it said 8900, QReadiness's port).
 - Fixed: `acxelin-qvpn desktop --launcher` failed on a Windows account without a Start menu Programs folder; it now creates
   that folder (and `~/Applications` on macOS, `~/.local/share/applications` on Linux) first.
+- Under the full-tunnel kill switch, OpenVPN's restarts connect to the gateway addresses resolved before the kill switch went
+  on (`remote ADDRESS PORT`, the same addresses the kill switch lets through), so a reconnect never needs DNS;
+  `verify-x509-name` still pins the gateway's certificate name.
 - The console opens the one already running instead of failing, and moves to a free port when another program holds
   its own.
 - The desktop app (tray and VPN window) runs this computer's OpenVPN 2.7 (the OpenVPN installer on Windows, Tunnelblick or

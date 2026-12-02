@@ -311,7 +311,7 @@ Limits: the enforcement is Linux only. Where `manage_interface = false` (a gatew
 
 ### Split tunnel or full tunnel
 
-By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects; `acxelin-qvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
+By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects, and a reconnect needs no DNS: the app resolves the gateway's name once, before the kill switch goes on, and restarts OpenVPN with those addresses (`remote ADDRESS PORT`) while `verify-x509-name` still checks the gateway's certificate name. If the gateway's address changes while a laptop is connected, disconnect and connect again. `acxelin-qvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
 
 ### A partner gateway that cannot do hybrid ML-KEM
 
