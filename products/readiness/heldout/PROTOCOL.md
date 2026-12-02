@@ -51,5 +51,11 @@ The 1.1.1 result stays as it was. Each run happens once; the after-the-fact spli
 **Rules that keep it held out.** As for the first evaluation. A defect these runs expose is fixed only from a hand-written case, and a later run names its detector version.
 These files are not read to choose patterns, property keys or file names: the detector resolves any key in any properties file, and nothing in it names the benchmark.
 
+**Addendum (registered 2026-12-02, after the runs above and before the next one).** The checkout run exposed a defect: where the configured value and the `getProperty` default
+written on the same line name the same algorithm, the scan merged the two detections and the default's mode was lost (an `AES/ECB` default beside a configured AES-CCM was no longer reported).
+It is fixed from a hand-written test (`tests/test_properties.py`, a weak default beside a configured value on one line), not from these files. One more run of each evaluation, once, on the
+commit that registers this addendum (detectors of the fix commit 9d42ffa; main merged since changed no detector): `results/owasp-1.2-readiness-2.0.0-fix.json` and `results/owasp-1.2-readiness-2.0.0-fix-checkout.json`.
+The runs above stay as recorded; the README reports all of them and says which one describes the current code.
+
 **What it cannot show.** Everything the first evaluation cannot, and also: how often real projects keep algorithm names in a properties file the scan can see, rather than in environment
 variables, `-D` flags, a configuration server or a file outside the repository, none of which Readiness reads.
