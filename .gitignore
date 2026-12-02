@@ -46,3 +46,4 @@ video/audio/
 *.wav
 *.m4a
 !website/assets/films/*.mp4
+!core/src/acxelin_core/assets/release-key.pem
