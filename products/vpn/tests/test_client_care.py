@@ -82,6 +82,26 @@ class ClientCareTest(unittest.TestCase):
         self.assertEqual(c.kill_switch.on.call_args.args, ("tun0", (("203.0.113.9",), 1194)))
         self.assertEqual(c.status()["state"], "protected")
 
+    def test_a_restart_under_the_kill_switch_connects_to_the_pinned_address_without_dns(self):
+        c = self.client()
+        c.adapter = lambda: "tun0"
+        self.assertIn("remote vpn.example 1194", c.profile(), "before the kill switch: the gateway's name")
+        c.feed("PUSH: Received control message: 'PUSH_REPLY,redirect-gateway def1,ifconfig 10.99.0.2 255.255.255.0'")
+        found = [(2, 2, 17, "", ("203.0.113.9", 1194)), (23, 2, 17, "", ("2001:db8::9", 1194, 0, 0))]
+        with mock.patch("acxelin_vpn.openvpn.socket.getaddrinfo", return_value=found):
+            c.feed("Initialization Sequence Completed")
+        with mock.patch("acxelin_vpn.openvpn.socket.getaddrinfo", side_effect=OSError("DNS blocked by the kill switch")) as dns:
+            profile = c.profile()
+        dns.assert_not_called()
+        pinned, port = c.kill_switch.on.call_args.args[1]
+        remotes = [line for line in profile.splitlines() if line.startswith("remote ")]
+        self.assertEqual(remotes, [f"remote {a} {port}" for a in pinned])
+        self.assertEqual(set(pinned), {"203.0.113.9", "2001:db8::9"})
+        self.assertIn("verify-x509-name vpn.example name", profile, "the gateway's certificate name is still pinned")
+        c.feed("PUSH: Received control message: 'PUSH_REPLY,route 10.99.0.0 255.255.255.0,ifconfig 10.99.0.2 255.255.255.0'")
+        c.feed("Initialization Sequence Completed")
+        self.assertIn("remote vpn.example 1194", c.profile(), "a split tunnel lifts the kill switch, so the name is used again")
+
 
 class ConsoleDefaultTest(unittest.TestCase):
     def test_the_console_uses_the_manuals_pki_folder_when_it_exists(self):

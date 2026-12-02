@@ -1,5 +1,9 @@
 # VPN client: keep the last good key when a key agreement fails
 
+> **Historical (QVPN 1.x).** WireGuard remote access, the client this note is about, was removed in QVPN 2.0, and so were its
+> tests and the evidence script. The note is kept as the record of the decision; the script is in the `qvpn-v1.3.0` release
+> (`git show qvpn-v1.3.0:review/evidence/vpn_client_grace.py`), which still runs it.
+
 Status: built on the owner's decision (client-side only, no wire change, customer-set hard cap, revoked clients always cut off, a "degraded" status in the tray), with one change found while testing: with a full tunnel, a timed-out agreement means the tunnel is dead, so there is no grace (the real full-tunnel namespace test caught it). Tests: test_client_grace.py (removed with WireGuard in 2.0). The text below is the design as proposed. It follows stage 4, where the gateway and the sites gained an
 opt-in outage grace (`outage_grace_minutes`). That grace is no use to a laptop if the laptop takes its own tunnel down first.
 
@@ -27,7 +31,7 @@ blocked, slow or down while WireGuard (UDP) still handshakes: the tunnel was hea
 
 ### Evidence (run on this machine, real `Client`, real CA and device certificate, a stand-in tunnel that records calls)
 
-The script is `review/evidence/vpn_client_grace.py` (run `python review/evidence/vpn_client_grace.py` from the repository root with the VPN installed); its output is pasted unedited. "Handshake 12 s old" means WireGuard is working.
+The script was `review/evidence/vpn_client_grace.py`, removed in 2.0 (see the note at the top); its output is pasted unedited. "Handshake 12 s old" means WireGuard is working.
 
 ```
 == 1. shipped step(): agreement fails, WireGuard handshake is 12 s old (tunnel healthy)

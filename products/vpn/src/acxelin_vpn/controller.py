@@ -31,6 +31,7 @@ class Controller:
         self.keys = {p.name: [] for p in site.peers}
         self.serials = {}
         self.last_agreed = {}
+        self.sessions = {}  # per peer: what its last key agreement negotiated, and whether that was CNSA 2.0
         self.counts = Counter()
         self.grace = Grace(log, self.counts)
         self.crl_follow = follow_crl(site.crl_url, site.crl, site.ca, site.crl_every) if site.crl_url else None
@@ -44,7 +45,7 @@ class Controller:
     def passphrase(self):
         return env_passphrase(self.site.key_passphrase_env)
 
-    def install(self, peer, tag, material, cert):
+    def install(self, peer, tag, material, cert, session=None):
         """Load the PSK and PPK derived from one key agreement; keep the previous PPK so SAs being rebuilt still find it."""
         psk, ppk = material[:32], material[32:]
         ppk_id = f"{tag}.{ppk_pattern(self.site.name, peer.name)}"
@@ -57,7 +58,11 @@ class Controller:
             self.keys[peer.name] = self.keys[peer.name][-2:]
         self.serials[peer.name] = (cert.serial_number, cert.issuer)
         self.last_agreed[peer.name] = time.time()
+        self.sessions[peer.name] = session
         self.counts["key_agreements"] += 1
+        if session and not session["cnsa2"]:
+            log.info("%s: key agreement over %s with an %s certificate: not CNSA 2.0 (a 1.x gateway or certificate)", peer.name,
+                     session["group"], session["certificate"])
         self.grace.end(peer.name, "it agreed new keys")
         log.info("%s: new keys %s (PSK + PPK from ML-DSA mutual TLS)", peer.name, tag)
 
@@ -121,7 +126,8 @@ class Controller:
                 self.counts["qkd_keys"] += 1
             if read_line(conn).get("ok") is not True:
                 raise tls.TLSError(f"{peer.name} refused the key agreement")
-        self.install(peer, tag, material, cert)
+            session = agreement.describe(conn)
+        self.install(peer, tag, material, cert, session)
         return tag
 
     def respond(self, conn, addr):
@@ -146,7 +152,7 @@ class Controller:
                 return
             material = qkd.mix(material, qkey, context(self.site.name, name, msg["tag"]))
             self.counts["qkd_keys"] += 1
-        self.install(peer, msg["tag"], material, cert)
+        self.install(peer, msg["tag"], material, cert, agreement.describe(conn))
         agreement.send(conn, {"ok": True})
 
     def tunnel(self, name):
@@ -276,7 +282,7 @@ class Controller:
         tunnels = {t["peer"]: t for t in self.charon.tunnels()}
         return {p.name: {"initiate": p.initiate, "profile": p.profile, "keys_age_s": int(time.time() - self.last_agreed[p.name])
                          if p.name in self.last_agreed else None, "certificate": format(self.serials[p.name][0], "x") if p.name in self.serials else None,
-                         "tunnel": tunnels.get(p.name), **self.grace_state(p), **self.safety(p, tunnels.get(p.name))} for p in self.site.peers} | {
+                         "tunnel": tunnels.get(p.name), "key_agreement": self.sessions.get(p.name), **self.grace_state(p), **self.safety(p, tunnels.get(p.name))} for p in self.site.peers} | {
             "_events": dict(self.counts)}
 
     def safety(self, p, t):

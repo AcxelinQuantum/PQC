@@ -133,6 +133,15 @@ class DesktopTest(unittest.TestCase):
             self.desktop.launcher(remove=True)
             self.assertFalse(path.exists())
 
+    def test_launcher_creates_the_menu_folder_when_this_account_has_none(self):
+        env = {"APPDATA": str(self.d / "appdata"), "XDG_DATA_HOME": str(self.d / "share")}
+        with mock.patch.dict(os.environ, env), mock.patch.object(Path, "home", return_value=self.d):
+            path = self.desktop.launcher()
+            self.assertTrue(path.exists(), path)
+            folder = {"nt": self.d / "appdata/Microsoft/Windows/Start Menu/Programs"}.get(os.name)
+            folder = folder or (self.d / "Applications" if sys.platform == "darwin" else self.d / "share" / "applications")
+            self.assertEqual(path.parent, folder)
+            self.desktop.launcher(remove=True)
 
     def test_start_at_login_shows_only_the_tray_and_can_be_turned_off(self):
         env = {"XDG_CONFIG_HOME": str(self.d / "config"), "HOME": str(self.d), "USERPROFILE": str(self.d)}

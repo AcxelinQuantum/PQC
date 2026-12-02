@@ -2,6 +2,8 @@
 
 ## 2.0.0 (unreleased)
 
+- `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as
+  `install.ps1` does on Windows. Nothing to do when upgrading.
 - The console's first run says what to enter and what happens next: each repository in the chosen folder is one click
   from its scan, a scan shows which of its three steps it is on, and results open with **Start here**, the first actions,
   before the detail. Priorities, places and owners are explained where they appear; evidence, filters, owners, exports and

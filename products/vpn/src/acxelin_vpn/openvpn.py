@@ -165,14 +165,17 @@ def environment(cfg, folder):
     return {"OPENSSL_CONF": str(conf)}
 
 
-def client_profile(gateway_name, endpoint, folder):
-    """A profile OpenVPN, OpenVPN GUI (Windows) or Tunnelblick (macOS) can import, with this computer's certificate inline."""
+def client_profile(gateway_name, endpoint, folder, addresses=None):
+    """A profile OpenVPN, OpenVPN GUI (Windows) or Tunnelblick (macOS) can import, with this computer's certificate inline.
+    With `addresses` (the gateway's, resolved before the kill switch blocked DNS) it connects to those, so a restart needs no
+    name lookup; verify-x509-name still pins the gateway's certificate name."""
     if not NAME.match(gateway_name or ""):
         raise ValueError("the gateway name must be its certificate's name")
     host, port = hostport(plain(endpoint, "endpoint"))
+    remotes = [f"remote {ipaddress.ip_address(a)} {port}" for a in addresses] if addresses else [f"remote {host} {port}"]
     folder = Path(folder)
     block = lambda tag, path: f"<{tag}>\n{Path(path).read_text(encoding='utf-8').strip()}\n</{tag}>"
-    return "\n".join(["client", "dev tun", "proto udp", f"remote {host} {port}", "nobind", "persist-key", "resolv-retry infinite",
+    return "\n".join(["client", "dev tun", "proto udp", *remotes, "nobind", "persist-key", "resolv-retry infinite",
                       "remote-cert-tls server", f"verify-x509-name {gateway_name} name", "tls-version-min 1.3",
                       f"tls-groups {GROUPS}", f"tls-ciphersuites {SUITE}", f"data-ciphers {DATA}", "tls-cert-profile preferred",
                       "verb 3", block("ca", folder / "ca.crt"), block("cert", folder / "chain.pem"), block("key", folder / "key.pem")]) + "\n"
@@ -509,7 +512,8 @@ DOWNLOAD = "https://openvpn.net/community-downloads/"
 
 def install_hint(system):
     """The one step that gets OpenVPN 2.7 on this kind of computer."""
-    return {"Windows": f"Install OpenVPN 2.7 from {DOWNLOAD} (the Windows installer), then try again",
+    return {"Windows": "OpenVPN 2.7 is included with the Acxelin QVPN Setup for Windows: run the Setup again, which installs it "
+                       f"when it is missing, or install it from {DOWNLOAD}, then try again",
             "Darwin": "Install OpenVPN 2.7: `brew install openvpn`, or Tunnelblick, then try again"}.get(
         system, "Install OpenVPN 2.7: `sudo apt install openvpn` (or your distribution's package), then try again")
 
@@ -591,6 +595,10 @@ class Client:
                                capture_output=True, text=True, timeout=30)
             self.device = r.stdout.strip().splitlines()[0] if r.stdout.strip() else None
         return self.device
+
+    def profile(self):
+        """The profile for the next OpenVPN start: under the kill switch, the addresses it lets through, never a name to look up."""
+        return client_profile(self.gateway_name, self.endpoint, self.folder, self.pinned if self.blocking else None)
 
     def ask_to_stop(self, port, password):
         """Ask the running OpenVPN to stop cleanly over its management interface; False when it could not be asked."""
@@ -699,7 +707,7 @@ class Client:
             write(secret, (self.password + "\n").encode(), secret=True)
             while not self.stop.is_set() and not self.refused:
                 self.renew()
-                write(profile, client_profile(self.gateway_name, self.endpoint, self.folder).encode(), secret=True)
+                write(profile, self.profile().encode(), secret=True)
                 with socket.socket() as probe:
                     probe.bind(("127.0.0.1", 0))
                     self.management = probe.getsockname()[1]

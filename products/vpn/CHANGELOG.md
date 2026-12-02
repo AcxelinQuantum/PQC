@@ -33,6 +33,13 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   folder only to its gateway.
 - Fixed: a revocation message speaks of the person's connection, and `console.run()` defaults to 8901, as the command does
   (it said 8900, QReadiness's port).
+- `install.sh` (Linux, macOS) now closes a console or app still running from the old install before replacing it, as
+  `install.ps1` does on Windows; a test reinstalls over a running console and checks it stopped and its settings stayed.
+- Fixed: `acxelin-qvpn desktop --launcher` failed on a Windows account without a Start menu Programs folder; it now creates
+  that folder (and `~/Applications` on macOS, `~/.local/share/applications` on Linux) first.
+- Under the full-tunnel kill switch, OpenVPN's restarts connect to the gateway addresses resolved before the kill switch went
+  on (`remote ADDRESS PORT`, the same addresses the kill switch lets through), so a reconnect never needs DNS;
+  `verify-x509-name` still pins the gateway's certificate name.
 - The console opens the one already running instead of failing, and moves to a free port when another program holds
   its own.
 - The desktop app (tray and VPN window) runs this computer's OpenVPN 2.7 (the OpenVPN installer on Windows, Tunnelblick or
@@ -42,13 +49,31 @@ CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPs
   resolved once so a blocked DNS cannot stop it, and its changes go in the computer's audit log. Disconnecting asks OpenVPN to
   stop, so it removes its routes and address, and the gateway pushes `topology subnet` and `route-gateway`, without which a real
   adapter would not come up. The app's states are Protected, Connecting, Not protected and Disconnected (Degraded was
-  WireGuard's). `acxelin-qvpn disconnect` disconnects the running window or tray and lifts the kill switch. The installers name
-  OpenVPN 2.7 and where to get it; they do not include it.
+  WireGuard's). `acxelin-qvpn disconnect` disconnects the running window or tray and lifts the kill switch.
+- The Windows Setup includes OpenVPN 2.7.9: OpenVPN's own installer (`OpenVPN-2.7.9-I002-amd64.msi`, unchanged, signed by
+  OpenVPN Inc., pinned by SHA-256 in `packaging/build.py`), which it runs silently with OpenVPN, its service and its drivers
+  (`ADDLOCAL=OpenVPN,Drivers,Drivers.OvpnDco,Drivers.TAPWindows6`) only when OpenVPN 2.7 or newer is missing, after a page that
+  says so. OpenVPN's licence (GPLv2) and a written source offer are installed in the `OpenVPN` folder. Removing QVPN leaves
+  OpenVPN installed. `doctor` and the app say on Windows that OpenVPN comes with the Setup. The macOS disk image and the Linux
+  package do not include it; the Linux package now depends on `openvpn (>= 2.7)` (Ubuntu 26.04, or OpenVPN's own repository
+  on Debian 13 and Ubuntu 24.04).
+  Upgrade: nothing to do; a computer that already has OpenVPN 2.7 keeps it, and one with 2.6 is upgraded by OpenVPN's installer.
 - Site key agreement puts CNSA 2.0 first: two 2.0 gateways agree ML-KEM-1024, ML-DSA-87 and AES-256; a 1.x gateway still
-  agrees a hybrid ML-KEM group. Sites with a CNSA 2.0 profile on every peer keep admitting CNSA 2.0 alone.
+  agrees a hybrid ML-KEM group. Sites with a CNSA 2.0 profile on every peer keep admitting CNSA 2.0 alone. A site's status now
+  reports each peer's last key agreement (`key_agreement`: group, certificate, cipher, `cnsa2`), and the log says when it was not
+  CNSA 2.0. Tested against the released 1.3.0 in both directions (X25519MLKEM768 or SecP384r1MLKEM1024 with ML-DSA-65).
+- `setup --ca DIR` uses an existing certificate authority, such as QGuard's QCertificate folder (both use acxelin-core's CA
+  format), instead of making `pki`; `ca`, `invite` and `console --ca` take the same folder. The two products then share one
+  revocation list and one passphrase; list the gateway's `users` so QGuard's client certificates are not admitted (manual,
+  "Using your QCertificate authority").
+- `kme` (ETSI GS QKD 014) is checked by a conformance test that drives it as the standard's client does. Two mismatches it
+  found are fixed: a request with `extension_mandatory` is refused with 400 and the unsupported names in `details` (it was
+  ignored), and a GET `enc_keys` whose `number` or `size` is not a whole number is refused with 400 (it fell back to the
+  default). Not yet tried with Juniper, Fortinet or Palo Alto gateways; the manual lists what to check on site.
 - `ca issue` makes ML-DSA-87 certificates by default (was ML-DSA-65); existing certificates keep working.
 - Invitations accept the CA's SHA-384 fingerprint (core 2.0) as well as the SHA-256 one in 1.x invitations.
-- The gateway image includes OpenVPN. Requires acxelin-core 2.0.
+- The gateway image includes OpenVPN 2.7.9, built from its pinned release tarball against the image's OpenSSL 3.5 (Debian 13's
+  package is 2.6); the image build fails unless it reports 2.7 with OpenSSL 3.5 or newer. Requires acxelin-core 2.0.
 
 ### Upgrade from 1.x
 

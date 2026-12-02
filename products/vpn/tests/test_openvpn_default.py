@@ -33,6 +33,15 @@ def test_doctor_checks_openvpn_and_says_how_to_get_it_on_this_os(no_tools, monke
     assert "wireguard" not in rows and "WireGuard" not in json.dumps(list(rows.values()))
 
 
+def test_on_windows_doctor_and_the_window_say_openvpn_comes_with_the_setup(no_tools, monkeypatch):
+    monkeypatch.setattr(platforms, "system", lambda: "Windows")
+    row = next(r for r in checks.prerequisites() if r["product"] == "openvpn")
+    assert "included with the Acxelin QVPN Setup" in row["action"], row
+    assert "It is included with the Acxelin QVPN Setup" in (ROOT / "src" / "acxelin_vpn" / "app.html").read_text(encoding="utf-8")
+    for system in ("Darwin", "Linux"):
+        assert "Setup" not in openvpn.install_hint(system)
+
+
 def test_doctor_names_an_openvpn_that_is_too_old(no_tools, monkeypatch):
     monkeypatch.setattr(openvpn, "find_openvpn", lambda: "/usr/sbin/openvpn")
     monkeypatch.setattr(openvpn, "version", lambda path: (2, 6))
@@ -124,7 +133,7 @@ def test_the_app_says_openvpn_is_missing_before_connect_and_spends_no_invitation
     (tmp_path / "home" / "alice.acxinvite").write_bytes(data)
     window = app_module.App(tmp_path / "home" / "alice.acxinvite", tmp_path / "home")
     s = window.state()
-    assert s["openvpn_missing"] and s["openvpn_download"] == "https://openvpn.net/community-downloads/"
+    assert s["openvpn_missing"] and s["openvpn_download"] == "https://openvpn.net/community-downloads/" and s["openvpn_in_setup"]
     with pytest.raises(ValueError, match="OpenVPN 2.7"):
         window.connect("a good passphrase", "a good passphrase")
     assert "token" in json.loads((tmp_path / "home" / "alice.acxinvite").read_text()), "the invitation is still usable"
@@ -161,12 +170,76 @@ def test_help_and_pages_never_mention_wireguard(capsys):
         assert "wireguard" not in (ROOT / "src" / "acxelin_vpn" / page).read_text(encoding="utf-8").lower(), page
 
 
-def test_installers_name_openvpn_and_do_not_claim_to_bundle_it():
-    build = (ROOT / "packaging" / "build.py").read_text(encoding="utf-8")
-    depends = next(line for line in build.splitlines() if "Depends:" in line)
-    assert "openvpn" in depends and "wireguard" not in depends.lower()
-    assert "wireguard" not in build.lower() and "https://openvpn.net/community-downloads/" in build and "OpenVPN 2.7" in build
-    assert "includes OpenVPN" not in build and "OpenVPN is included" not in build and "OpenVPN is not" in build
+def packaging():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("qvpn_packaging_build", ROOT / "packaging" / "build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_windows_setup_bundles_openvpns_own_installer_and_the_others_say_how_to_get_it():
+    build = packaging()
+    text = (ROOT / "packaging" / "build.py").read_text(encoding="utf-8")
+    url, sha = build.OPENVPN_MSI
+    assert url.startswith("https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.") and url.endswith("-amd64.msi")
+    assert re.fullmatch(r"[0-9a-f]{64}", sha) and re.fullmatch(r"[0-9a-f]{64}", build.OPENVPN_SOURCE[1])
+    iss = build.ISS.format(version="2.0.0", out="o", icon="i", bundle="b", openvpn="v", openvpn_version=build.OPENVPN,
+                           openvpn_features=build.OPENVPN_FEATURES)
+    assert 'Source: "v\\OpenVPN.msi"; Flags: dontcopy' in iss, "the MSI is only unpacked when it is run"
+    assert f"/qn /norestart ADDLOCAL={build.OPENVPN_FEATURES}" in iss and "msiexec.exe" in iss
+    assert "(MS < $00020007)" in iss and "ShouldSkipPage" in iss, "run, and shown, only when OpenVPN 2.7 or newer is missing"
+    assert "OpenVPN''s own installer, unchanged and signed" in iss and "GNU GPL version 2" in iss
+    assert 'DestDir: "{app}\\OpenVPN"' in iss, "its licence and source offer are installed"
+    assert "GNU General Public License version 2" in build.OPENVPN_NOTICE and build.OPENVPN_SOURCE[0] in build.OPENVPN_NOTICE
+    assert set(build.OPENVPN_FEATURES.split(",")) == {"OpenVPN", "Drivers", "Drivers.OvpnDco", "Drivers.TAPWindows6"}
+    depends = next(line for line in text.splitlines() if "Depends:" in line)
+    assert "openvpn (>= 2.7)" in depends and "wireguard" not in depends.lower()
+    assert "wireguard" not in text.lower() and "brew install openvpn" in text and "OpenVPN is not" in text, "macOS and Linux say how to get it"
+
+
+def test_a_download_that_is_not_the_pinned_file_stops_the_build(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    build = packaging()
+    monkeypatch.setattr(build, "BUILD", tmp_path)
+    served = {"body": b"a tampered installer"}
+    monkeypatch.setattr(build.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(served["body"]))
+    with pytest.raises(SystemExit, match="is not the pinned file"):
+        build.fetch("https://example.invalid/OpenVPN.msi", hashlib.sha256(b"the real one").hexdigest())
+    assert not (tmp_path / "downloads" / "OpenVPN.msi").exists(), "the wrong file is not kept"
+    (tmp_path / "downloads" / "OpenVPN.msi").write_bytes(b"swapped in the build folder")
+    served["body"] = b"the real one"
+    assert build.fetch("https://example.invalid/OpenVPN.msi", hashlib.sha256(b"the real one").hexdigest()).read_bytes() == b"the real one"
+
+    def offline(url, timeout):
+        raise OSError("no network")
+    monkeypatch.setattr(build.urllib.request, "urlopen", offline)
+    with pytest.raises(SystemExit, match="could not download .*cannot be built without it"):
+        build.fetch("https://example.invalid/other.msi", "0" * 64)
+
+
+def test_the_setup_carries_openvpns_licence_from_the_pinned_source(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import tarfile
+    build = packaging()
+    monkeypatch.setattr(build, "BUILD", tmp_path)
+    source = io.BytesIO()
+    with tarfile.open(fileobj=source, mode="w:gz") as t:
+        for name, body in (("COPYING", b"OpenVPN license: GPL version 2"), ("COPYRIGHT.GPL", b"GNU GENERAL PUBLIC LICENSE")):
+            info = tarfile.TarInfo(f"openvpn-{build.OPENVPN}/{name}")
+            info.size = len(body)
+            t.addfile(info, io.BytesIO(body))
+    files = {"OpenVPN.msi": b"msi", "openvpn.tar.gz": source.getvalue()}
+    monkeypatch.setattr(build, "OPENVPN_MSI", ("https://x.invalid/OpenVPN.msi", hashlib.sha256(files["OpenVPN.msi"]).hexdigest()))
+    monkeypatch.setattr(build, "OPENVPN_SOURCE", ("https://x.invalid/openvpn.tar.gz", hashlib.sha256(files["openvpn.tar.gz"]).hexdigest()))
+    monkeypatch.setattr(build.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(files[url.full_url.rsplit("/", 1)[1]]))
+    out = build.openvpn_files()
+    assert (out / "OpenVPN.msi").read_bytes() == b"msi"
+    assert (out / "licence" / "COPYING").read_bytes() == b"OpenVPN license: GPL version 2"
+    assert (out / "licence" / "COPYRIGHT.GPL").read_bytes() == b"GNU GENERAL PUBLIC LICENSE"
+    assert "Source code" in (out / "licence" / "OpenVPN-NOTICE.txt").read_text(encoding="utf-8")
 
 
 def test_uninstall_removes_the_launcher_and_the_login_entry():

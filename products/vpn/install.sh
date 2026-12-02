@@ -39,6 +39,11 @@ if ! "$py" -c 'import ensurepip, venv' 2>/dev/null; then
 fi
 
 echo "Installing $cmd into $home"
+# a console or app still running from the old copy would keep serving the old code: close it first (only this product's own)
+if [ -d "$home" ] && command -v pkill >/dev/null 2>&1 && pkill -f -- "$home/bin/" 2>/dev/null; then
+  echo "Closing $title (running) to replace it"
+  sleep 1
+fi
 rm -rf "$home"
 mkdir -p "$(dirname "$home")" "$bin"
 "$py" -m venv "$home" || { echo "Python could not create $home; run this installer again, and if it repeats, reinstall Python." >&2; exit 1; }

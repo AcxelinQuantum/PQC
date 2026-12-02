@@ -5,16 +5,20 @@
     python products/vpn/packaging/build.py smoke PROGRAM     check an installed acxelin-vpn
 
 Writes dist/installers/ (at the repository root): : Acxelin-QVPN-VERSION-Setup.exe (Inno Setup), Acxelin-QVPN-VERSION.dmg, or acxelin-vpn_VERSION_ARCH.deb.
-Needs PyInstaller and the desktop extra; on Windows, Inno Setup 6. The installers are not code-signed."""
+Needs PyInstaller and the desktop extra; on Windows, Inno Setup 6 and internet access for OpenVPN's installer. The installers
+are not code-signed."""
 import argparse
+import hashlib
 import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 from acxelin_vpn import __version__
@@ -24,6 +28,61 @@ ROOT = HERE.parents[2]
 DIST, BUILD = ROOT / "dist", ROOT / "build" / "installer"
 NAME = "Acxelin VPN"
 CHECK = "from acxelin_core import openssl; print(openssl.lib().version)"
+
+# OpenVPN's own Windows installer, unchanged, which the Setup runs only when OpenVPN 2.7 or newer is missing; its licence and
+# source go with it. Both files are pinned: a download with another SHA-256 stops the build. The source tarball is the one
+# the gateway image builds (deploy/Dockerfile pins the same hash).
+OPENVPN = "2.7.9"
+OPENVPN_MSI = ("https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.9-I002-amd64.msi",
+               "d050efadc6cabc4e304eb810dd7fedfc54b859d34730ab9cdcb22d61eb86ab7a")
+OPENVPN_SOURCE = ("https://swupdate.openvpn.org/community/releases/openvpn-2.7.9.tar.gz",
+                  "c42a6ed892ddfe2d6e3317a5040f19bec5827564affb2fe3f2b3904a94daacb1")
+OPENVPN_FEATURES = "OpenVPN,Drivers,Drivers.OvpnDco,Drivers.TAPWindows6"  # the MSI's Feature table: openvpn.exe, its service, both drivers
+OPENVPN_NOTICE = f"""OpenVPN {OPENVPN}, included with the Acxelin QVPN Setup for Windows
+
+The Setup carries OpenVPN's own Windows installer, {OPENVPN_MSI[0].rsplit('/', 1)[1]}, exactly as OpenVPN Inc. publishes and
+signs it (SHA-256 {OPENVPN_MSI[1]}), and runs it only when OpenVPN 2.7 or newer is not installed. Acxelin Quantum did not
+change it. OpenVPN is free software under the GNU General Public License version 2; COPYING and COPYRIGHT.GPL, next to this
+file, are its licence. OpenVPN's installer also installs its own licence files in OpenVPN's folder.
+
+Source code: OpenVPN {OPENVPN}'s complete source is at {OPENVPN_SOURCE[0]}
+(SHA-256 {OPENVPN_SOURCE[1]}), and the sources of the other parts of OpenVPN's Windows installer are listed at
+https://github.com/OpenVPN/openvpn-build. For three years from the date this Setup was published, Acxelin Quantum will also
+give anyone who asks a copy of that source on a physical medium or by download, for no more than the cost of providing it:
+ask through https://acxelinquantum.github.io/PQC/.
+"""
+
+
+def fetch(url, sha256):
+    """A pinned download, kept in the build folder; a file with any other SHA-256 ends the build."""
+    path = BUILD / "downloads" / url.rsplit("/", 1)[1]
+    digest = lambda: hashlib.sha256(path.read_bytes()).hexdigest()
+    if not path.is_file() or digest() != sha256:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        print("downloading", url, flush=True)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "acxelin-build"}), timeout=300) as r:  # the default agent gets 403
+                path.write_bytes(r.read())
+        except OSError as e:
+            raise SystemExit(f"could not download {url} ({e}); the Windows Setup includes it, so it cannot be built without it") from None
+        if digest() != sha256:
+            found = digest()
+            path.unlink()
+            raise SystemExit(f"{url} is not the pinned file: SHA-256 {found}, expected {sha256}. Check the new release and update the pin in build.py")
+    return path
+
+
+def openvpn_files():
+    """OpenVPN's installer for the Setup, with its licence (from the pinned source tarball) and where to get its source."""
+    out = BUILD / "openvpn"
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "licence").mkdir(parents=True)
+    shutil.copy2(fetch(*OPENVPN_MSI), out / "OpenVPN.msi")
+    with tarfile.open(fetch(*OPENVPN_SOURCE)) as t:
+        for name in ("COPYING", "COPYRIGHT.GPL"):
+            (out / "licence" / name).write_bytes(t.extractfile(f"openvpn-{OPENVPN}/{name}").read())
+    (out / "licence" / "OpenVPN-NOTICE.txt").write_text(OPENVPN_NOTICE, encoding="utf-8")
+    return out
 
 
 def run(*cmd, **kw):
@@ -123,6 +182,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{bundle}\*"; DestDir: "{{app}}"; Flags: recursesubdirs ignoreversion
+Source: "{openvpn}\OpenVPN.msi"; Flags: dontcopy
+Source: "{openvpn}\licence\*"; DestDir: "{{app}}\OpenVPN"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{{autoprograms}}\Acxelin VPN.lnk"
@@ -142,11 +203,54 @@ Filename: "{{app}}\Acxelin VPN.exe"; Description: "Open Acxelin QVPN"; Flags: no
 Filename: "{{sys}}\taskkill.exe"; Parameters: "/F /IM ""Acxelin VPN.exe"""; Flags: runhidden; RunOnceId: "StopAcxelinVPN"
 
 [Code]
+var
+  OpenVPNPage: TOutputMsgWizardPage;
+  OpenVPNFailed: String;
+
+function NeedsOpenVPN(): Boolean;
+var
+  MS, LS: Cardinal;
+begin
+  Result := not GetVersionNumbers(ExpandConstant('{{commonpf64}}\OpenVPN\bin\openvpn.exe'), MS, LS) or (MS < $00020007);
+end;
+
+procedure InitializeWizard();
+begin
+  OpenVPNPage := CreateOutputMsgPage(wpSelectTasks, 'OpenVPN {openvpn_version}',
+    'Acxelin QVPN connects with OpenVPN, which this Setup installs for you.',
+    'OpenVPN 2.7 or newer is not installed on this computer. This Setup includes OpenVPN''s own installer, unchanged and signed ' +
+    'by OpenVPN Inc., and runs it after Acxelin QVPN: it adds OpenVPN {openvpn_version} and its network drivers. OpenVPN is ' +
+    'free software from OpenVPN Inc. under the GNU GPL version 2; its licence and where to get its source are in the OpenVPN ' +
+    'folder of Acxelin QVPN''s install folder. OpenVPN stays installed if you remove Acxelin QVPN; remove it in Settings > Apps.');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = OpenVPNPage.ID) and not NeedsOpenVPN();
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep = ssPostInstall) and NeedsOpenVPN() then
+  begin
+    WizardForm.StatusLabel.Caption := 'Running OpenVPN''s own installer for OpenVPN {openvpn_version}...';
+    ExtractTemporaryFile('OpenVPN.msi');
+    if not Exec(ExpandConstant('{{sys}}\msiexec.exe'), '/i "' + ExpandConstant('{{tmp}}\OpenVPN.msi') + '" /qn /norestart ADDLOCAL={openvpn_features}',
+                '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Code := -1;
+    Log('OpenVPN''s installer exited with ' + IntToStr(Code));
+    if (Code <> 0) and (Code <> 3010) then
+      OpenVPNFailed := 'OpenVPN''s installer stopped with code ' + IntToStr(Code) + '. ';
+  end;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpFinished) and not FileExists(ExpandConstant('{{commonpf64}}\OpenVPN\bin\openvpn.exe')) then
-    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
-      'Acxelin QVPN connects with OpenVPN 2.7, which is installed separately. Install it from https://openvpn.net/community-downloads/ before you connect.';
+  if (CurPageID = wpFinished) and NeedsOpenVPN() then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + OpenVPNFailed +
+      'OpenVPN 2.7 is not installed yet. Run this Setup again, or install OpenVPN 2.7 from https://openvpn.net/community-downloads/ before you connect.';
 end;
 '''
 
@@ -157,7 +261,8 @@ def windows(folder, out):
     if not iscc:
         raise SystemExit("Inno Setup 6 is needed to build the Windows installer (choco install innosetup)")
     script = BUILD / "acxelin-vpn.iss"
-    script.write_text(ISS.format(version=__version__, out=out, icon=BUILD / "acxelin-vpn.ico", bundle=folder / NAME), encoding="utf-8")
+    script.write_text(ISS.format(version=__version__, out=out, icon=BUILD / "acxelin-vpn.ico", bundle=folder / NAME, openvpn=openvpn_files(),
+                                 openvpn_version=OPENVPN, openvpn_features=OPENVPN_FEATURES), encoding="utf-8")
     run(iscc, "/Q", script)
     return out / f"Acxelin-QVPN-{__version__}-Setup.exe"
 
@@ -197,11 +302,12 @@ def linux(folder, out):
     size = sum(f.stat().st_size for f in stage.rglob("*") if f.is_file() and not f.is_symlink()) // 1024
     (stage / "DEBIAN" / "control").write_text(
         f"Package: acxelin-vpn\nVersion: {__version__}\nArchitecture: {arch}\nMaintainer: Acxelin Quantum <noreply@acxelin.example>\n"
-        f"Installed-Size: {size}\nDepends: openvpn, pkexec | policykit-1\nSection: net\nPriority: optional\n"
+        f"Installed-Size: {size}\nDepends: openvpn (>= 2.7), pkexec | policykit-1\nSection: net\nPriority: optional\n"
         "Homepage: https://acxelinquantum.github.io/PQC/\nDescription: Acxelin QVPN, the post-quantum VPN client\n"
         " A tray icon that shows whether this computer is protected, and a window to join from an\n"
         " invitation file, connect and disconnect. OpenSSL 3.5 is included; OpenVPN is not:\n"
-        " connecting needs OpenVPN 2.7 or newer (the openvpn package).\n", encoding="utf-8")
+        " connecting needs OpenVPN 2.7 or newer (Ubuntu 26.04's openvpn package, or OpenVPN's own\n"
+        " repository where the distribution has an older one).\n", encoding="utf-8")
     deb = out / f"acxelin-vpn_{__version__}_{arch}.deb"
     run("dpkg-deb", "--root-owner-group", "--build", stage, deb)
     return deb

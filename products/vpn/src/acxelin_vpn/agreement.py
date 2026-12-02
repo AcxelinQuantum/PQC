@@ -36,6 +36,16 @@ def ipsec_keys(conn, a, b, tag):
     return conn.export(IPSEC, ipsec_context(a, b, tag), 64)
 
 
+def describe(conn):
+    """What one session agreed, as the status reports it: CNSA 2.0 only with ML-KEM-1024, an ML-DSA-87 peer certificate and
+    AES-256; a 1.x gateway (hybrid ML-KEM, ML-DSA-65) is admitted and reported as not CNSA 2.0."""
+    from acxelin_core.pki import algorithm_of
+    cert = conn.peer_certificate()
+    alg = algorithm_of(cert.public_key()) if cert else None
+    group, cipher = getattr(conn, "group", None), getattr(conn, "cipher", None)
+    return {"group": group, "certificate": alg, "cipher": cipher, "cnsa2": (group, alg, cipher) == ("MLKEM1024", "ML-DSA-87", "TLS_AES_256_GCM_SHA384")}
+
+
 def send(conn, msg):
     conn.sendall(json.dumps(msg).encode() + b"\n")
 

@@ -98,10 +98,12 @@ def running_window(interface, method="GET", path="/api/state"):
 def cmd_setup(a):
     from . import setup
     from .ca_commands import ca_passphrase
-    pki = Path(a.dir) / "pki"
-    passphrase = None if a.no_encrypt else ca_passphrase(pki, new=not (pki / "ca.crt").exists())
-    conf = setup.gateway(a.dir, a.name, a.address, a.pool, a.route, a.dns, a.full_tunnel, passphrase, a.force)
-    print(setup.next_steps(conf, a.name))
+    pki = Path(a.ca or Path(a.dir) / "pki")
+    if a.ca and not (pki / "ca.crt").exists():
+        raise ValueError(f"there is no certificate authority in {pki} (no ca.crt): name the folder `ca init` made, or leave out --ca")
+    passphrase = None if a.no_encrypt and not a.ca else ca_passphrase(pki, new=not (pki / "ca.crt").exists())
+    conf = setup.gateway(a.dir, a.name, a.address, a.pool, a.route, a.dns, a.full_tunnel, passphrase, a.force, a.ca)
+    print(setup.next_steps(conf, a.name, pki.resolve()))
     return 0
 
 
@@ -436,6 +438,7 @@ def parser():
     p.add_argument("--route", action="append", default=[], help="a network behind the gateway that laptops reach (repeatable)")
     p.add_argument("--dns", action="append", default=[], help="a DNS server for laptops (repeatable)")
     p.add_argument("--full-tunnel", action="store_true", help="send all of the laptops' traffic through the gateway, with a kill switch")
+    p.add_argument("--ca", metavar="DIR", help="use this existing CA folder instead of making one, such as QGuard's QCertificate CA")
     p.add_argument("--no-encrypt", action="store_true", help="leave a new CA key unencrypted (by default it is encrypted)")
     p.add_argument("--force", action="store_true", help="replace an existing gateway.toml and gateway certificate (the CA is kept)")
     p = v.add_parser("invite", parents=[common], help="administrator: one file that lets a person enroll and connect with `join`")

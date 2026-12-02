@@ -19,7 +19,7 @@ A key agreement that cannot meet the VPN's policy (TLS 1.3, hybrid ML-KEM, ML-DS
 ## 2. Before you start
 
 - **Gateways:** Linux, with strongSwan 6.0.2 or newer built against OpenSSL 3.5 and iproute2 for sites, and OpenVPN 2.7 or newer built against OpenSSL 3.5 for remote access.
-- **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer installed. The desktop installers carry everything else, OpenSSL 3.5 included; they do not include OpenVPN.
+- **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer. The Windows Setup includes OpenVPN's own installer and runs it when OpenVPN 2.7 is missing; on macOS and Linux, install OpenVPN 2.7 yourself (below). The desktop installers carry everything else, OpenSSL 3.5 included.
 - **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, `choco install openssl`.
 - **A network plan:** the gateways' public addresses, the subnets behind each site, the address pool for remote access, and firewall openings for UDP 500 and 4500 (IPsec), UDP 1194 (OpenVPN), TCP 7443 (the sites' key agreement) and TCP 9443 (enrollment).
 
@@ -92,7 +92,7 @@ If OpenSSL 3.5 is in a folder of its own, run `ACXELIN_OPENSSL=/path/to/openssl-
 
 ### A gateway
 
-**With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and Debian's OpenVPN package. IPsec and the OpenVPN tunnel live in the host's kernel, so the container shares the host's network (`--device /dev/net/tun` too, for OpenVPN). Debian 13's OpenVPN is older than 2.7: for remote access, check `acxelin-qvpn doctor` and use a 2.7 build where it says so. Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
+**With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and OpenVPN 2.7.9, both built in the image against that OpenSSL from their pinned release tarballs (Debian 13's own OpenVPN is 2.6, too old). IPsec and the OpenVPN tunnel live in the host's kernel, so the container shares the host's network (`--device /dev/net/tun` too, for OpenVPN). Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
 
 ```
 git clone --branch qvpn-v1.4.0 https://github.com/AcxelinQuantum/PQC.git
@@ -117,9 +117,9 @@ Section 8 says which unit runs what.
 
 | System | File | How to install |
 |---|---|---|
-| Windows 10/11 (x64) | `Acxelin-QVPN-1.4.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. Install [OpenVPN 2.7](https://openvpn.net/community-downloads/) too; the installer reminds you if it is missing. |
+| Windows 10/11 (x64) | `Acxelin-QVPN-1.4.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. OpenVPN 2.7 is included with the Setup: when this computer does not have OpenVPN 2.7 or newer, a page says so and the Setup runs OpenVPN's own installer, unchanged and signed by OpenVPN Inc. (OpenVPN 2.7.9 and its network drivers). OpenVPN's licence (GPL version 2) and where to get its source are in the `OpenVPN` folder of the install folder. Removing Acxelin QVPN leaves OpenVPN installed; remove it in **Settings > Apps**. |
 | macOS (Apple silicon) | `Acxelin-QVPN-1.4.0.dmg` | Open it and drag the app to Applications. Install OpenVPN 2.7 with `brew install openvpn`, or Tunnelblick. |
-| Ubuntu, Debian (x64) | `acxelin-vpn_1.4.0_amd64.deb` | `sudo apt install ./acxelin-vpn_1.4.0_amd64.deb`, which also installs the distribution's `openvpn` package; `acxelin-qvpn doctor` says if it is older than 2.7. |
+| Ubuntu, Debian (x64) | `acxelin-vpn_1.4.0_amd64.deb` | `sudo apt install ./acxelin-vpn_1.4.0_amd64.deb`. The package needs `openvpn (>= 2.7)`: Ubuntu 26.04 has it; Debian 13 and Ubuntu 24.04 have 2.6, so add [OpenVPN's own repository](https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos) (`stable`) first. |
 
 The installers are not code-signed yet, so the first launch shows a warning. Check the installer first, the same way as in Step 1 above, with its own file name. On Windows, SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. On macOS, open **System Settings > Privacy & Security** and choose **Open Anyway**.
 
@@ -157,10 +157,42 @@ can see who still needs a new certificate or a newer OpenVPN before you turn `cn
 connection over OpenVPN's management interface on 127.0.0.1, protected by a password it makes at each start; a revoked
 certificate is refused at connection and cut off within `crl_every` seconds.
 
+### Using your QCertificate authority
+
+If you already run Acxelin QGuard, QVPN can issue from its certificate authority, QCertificate, instead of making its own:
+both products keep their CA in the same acxelin-core format. Point QVPN at the folder `acxelin-qguard ca init --dir` made
+(here `C:\acxelin\qcert`, or `/etc/acxelin/qcert` on Linux), and give QVPN that CA's passphrase:
+
+```
+$env:ACXELIN_VPN_CA_PASSPHRASE = "the QCertificate passphrase"     # Linux and macOS: export ACXELIN_VPN_CA_PASSPHRASE=...
+acxelin-qvpn setup vpn.acme.example --ca C:\acxelin\qcert --route 192.168.10.0/24
+acxelin-qvpn ca serve --dir C:\acxelin\qcert --cert acxelin-vpn\gateway\chain.pem --key acxelin-vpn\gateway\key.pem
+acxelin-qvpn invite alice --dir C:\acxelin\qcert --enroll https://vpn.acme.example:9443 --gateway vpn.acme.example:1194
+acxelin-qvpn console --ca C:\acxelin\qcert
+```
+
+`setup --ca` makes no second CA: `gateway.toml` names the QCertificate's `ca.crt` and `crl.pem`, and every other `ca`
+command takes the same folder with `--dir`. Without `ACXELIN_VPN_CA_PASSPHRASE`, QVPN asks for the passphrase.
+
+What sharing means:
+
+- **One revocation list.** Revoking a certificate in either product revokes it for both, and both read the same `crl.pem`.
+  Keep `acxelin-qvpn ca maintain` or QGuard's `ca maintain` running (one is enough) so the list never goes stale; a gateway
+  whose CRL has expired lets nobody in.
+- **One passphrase and one key.** Whoever can issue for QGuard can issue for the VPN, and the reverse. Store the passphrase
+  once, where both administrators get it, and back up the folder once.
+- **Any client certificate of the CA can reach the gateway** unless the gateway lists its people. QGuard's mTLS client
+  certificates come from the same CA, so set `users = ["alice", "bob"]` in the gateway's `[openvpn]`: a certificate that is not
+  listed is refused ("not allowed").
+
+To stop sharing later, make a CA for QVPN (`acxelin-qvpn ca init`), run `setup --force` with it and send everyone a new invitation.
+
 ### Upgrading from 1.x
 
 QVPN 2.0 has no WireGuard remote access: it refuses a 1.x WireGuard invitation and a `[wireguard]` gateway file, and says
-what to do. Sites (IPsec) are not affected.
+what to do. Sites (IPsec) are not affected: a 1.x site and a 2.0 site agree a hybrid ML-KEM group, and the 2.0 site's status
+(`key_agreement` for that peer) and log say the session is not CNSA 2.0 until the other site is upgraded and has an ML-DSA-87
+certificate. A 2.0 site whose peers all use a CNSA 2.0 profile refuses a 1.x site.
 
 1. Run `acxelin-qvpn setup` for an OpenVPN gateway. Point it at your existing certificate authority (its `pki` folder), so
    people's certificates stay valid; open UDP 1194.
@@ -311,7 +343,7 @@ Limits: the enforcement is Linux only. Where `manage_interface = false` (a gatew
 
 ### Split tunnel or full tunnel
 
-By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects; `acxelin-qvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
+By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects, and a reconnect needs no DNS: the app resolves the gateway's name once, before the kill switch goes on, and restarts OpenVPN with those addresses (`remote ADDRESS PORT`) while `verify-x509-name` still checks the gateway's certificate name. If the gateway's address changes while a laptop is connected, disconnect and connect again. `acxelin-qvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
 
 ### A partner gateway that cannot do hybrid ML-KEM
 
@@ -406,7 +438,7 @@ Run the second command in that SSH session, then open the address it prints on y
 
 Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo acxelin-qvpn app` in Terminal. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
 
-**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7; the window links to it when it is missing.
+**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7 (the Windows Setup includes it); the window links to it when it is missing.
 
 ## 8. Running it in production
 
@@ -529,8 +561,28 @@ is derived with HKDF-SHA384 from the secret its ID names and both gateways' SAE 
 
 This is post-quantum key delivery through the QKD interface, not quantum key distribution. The link between a gateway and its
 own key server uses whatever TLS the gateway speaks (TLS 1.2 or 1.3, usually with classical certificates): keep it on the site's
-own network, as you would a QKD key server. It has been tested with this product's own ETSI GS QKD 014 client, not yet with a
-Juniper, Fortinet or Palo Alto gateway.
+own network, as you would a QKD key server.
+
+**What has and has not been tested.** A conformance test drives the key server as ETSI GS QKD 014 V1.1.1's client does: Get
+status, Get key and Get key with key IDs, each by GET and by POST, over TLS 1.2 and 1.3 with a client certificate, every response
+checked against the standard's data formats, and the errors 400, 401 and 503 with the standard's JSON error body (a mandatory
+extension it cannot honour is refused, not ignored). It has **not** been tried with a Juniper, Fortinet or Palo Alto gateway, on
+their hardware or their virtual appliances. Vendors differ in what they do around the standard, so before production an engineer
+should check, on site, with the gateway's own model and release:
+
+1. The gateway's TLS to the key server: which TLS versions, cipher suites and certificate key types it offers, and whether it
+   sends a client certificate whose common name is the SAE ID you put in `saes` (some vendors use another field or a
+   configured name). The key server's own certificate must have the name or address the gateway dials in its SAN.
+2. Which calls it makes: GET or POST, which `size` (bits) and `number` it asks for, and whether it sends `extension_mandatory`
+   (refused here), `additional_slave_SAE_IDs` (refused: `max_SAE_ID_count` is 0) or a path prefix other than `/api/v1/keys/`.
+3. The key IDs it carries in IKE: that the peer gateway asks the other site's server for exactly those IDs, with `dec_keys`, and
+   that each ID is asked for once (a second request is refused with 400).
+4. What it does with an error or no keys yet (503): whether it retries, falls back to its normal IKE keys, or drops the tunnel,
+   and that rekeying after `rotate_minutes` and after a key server restart works.
+5. That both gateways end up with the same key: the tunnel comes up and carries traffic, and the key server logs show the keys
+   delivered (`kme` logs every refusal with its reason).
+
+Send us what you find, and the vendor's request and response logs if anything is refused.
 
 ## 10. When something goes wrong
 
@@ -570,7 +622,7 @@ Juniper, Fortinet or Palo Alto gateway.
 ## 12. Limits
 
 - A peer with `classical_fallback` may run a classical tunnel, which is NOT QUANTUM SAFE; the site is quantum safe only for the peers that negotiated hybrid ML-KEM.
-- People's computers need OpenVPN 2.7 or newer built with OpenSSL 3.5 (installed separately); older builds cannot do ML-KEM.
+- People's computers need OpenVPN 2.7 or newer built with OpenSSL 3.5 (included with the Windows Setup, installed separately on macOS and Linux); older builds cannot do ML-KEM.
 - IKE does not sign with ML-DSA certificates: strongSwan 6.1 cannot load them (checked with `deploy/mldsa_ike_check.py`). IKE authenticates with a PSK, and mixes in a PPK, both derived from ML-DSA mutual TLS between the gateways.
 - Phones are not supported.
 - The desktop installers are not code-signed yet.

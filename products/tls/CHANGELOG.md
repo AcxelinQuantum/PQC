@@ -2,6 +2,8 @@
 
 ## 2.0.0 (unreleased)
 
+- `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as
+  `install.ps1` does on Windows. Nothing to do when upgrading.
 - `ca acme-renew` rotates ML-DSA server keys and renews certificates through QCertificate ACME http-01. To upgrade a Certbot CSR installation, prepare the combined `tls.pem` bundle, point the edge at it, and schedule renewal with the new systemd timer or a Windows scheduled task. See the manual for the account key and webroot setup.
 
 - `acxelin-qguard update` installs the newest release: it downloads the release's wheelhouse from GitHub, checks Acxelin's ML-DSA-87 signature (`.sig`) and every file against `SHA256SUMS`, and runs its installer; a release without a valid signature is refused. `--check` only reports. The console shows "Update available" with an Update button, after looking at most once a day (one GET to api.github.com, cached in its home folder); `ACXELIN_NO_UPDATE_CHECK=1` turns that off. A running edge keeps its version until it is restarted.
