@@ -38,7 +38,7 @@ the UK, EU, Canada and India have similar timelines.
 |---|---|---|---|---|
 | **The customer's question** | Where does our cryptography break? | How do we protect traffic that must stay secret, without rewriting our services? | How do we connect offices and people safely? | Do our endpoints really meet the policy we chose? |
 | **What it is** | Finds the cryptography in code, configuration, certificates, binaries and live servers, and ranks what to fix first | Sits in front of websites, APIs and databases and makes every connection quantum-safe, with the customer's own CA | Site-to-site IPsec (strongSwan) and remote access (OpenVPN), keys agreed over quantum-safe TLS, plus a desktop app | Checks TLS endpoints and certificates against post-quantum and CNSA 2.0 policies, and tests that systems refuse what they should |
-| **How it is used** | Console, command line, CI, AI assistant (MCP) | Console, command line, system service | Console (administrators), desktop app (staff), command line | Console, AI assistant (MCP) and command line |
+| **How it is used** | Console, command line, CI, AI assistant (MCP) | Console, command line, system service | Console (administrators), desktop app (staff), command line | AI assistant (MCP) and command line |
 
 **2.0 is CNSA 2.0 first.** Every product's 2.0 line defaults to ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384/512. Older 1.x
 peers, files, pins and tokens are still accepted and reported as "not CNSA 2.0"; a customer who wants CNSA 2.0 alone turns on
@@ -104,11 +104,10 @@ Each console is a page on the customer's own computer, opened already signed in:
 | QReadiness | `acxelin-qreadiness console` | 8900 |
 | QVPN | `acxelin-qvpn console` | 8901 |
 | QGuard | `acxelin-qguard console` | 8902 |
-| QVerify | `acxelin-qverify console` | 8903 |
 
 **Guided first run.** Every console opens on numbered first steps that each do real work and end with something working
 (QGuard: create the CA, protect a service, start it and check it; QReadiness: choose a folder, scan it, read the report;
-QVerify: add a site, check it, read the verdict; QVPN: set up the gateway, invite the first person, see them connect). A
+QVPN: set up the gateway, invite the first person, see them connect). A
 step is done when the product can see its result (core's `firstrun.py`), so a restarted console resumes, and the page
 cannot tick off a step whose result it can observe. **Settings > Show getting started again** reopens it. Progress is kept in
 `first-run.json` in the product's data folder; an existing installation with data starts with it closed.
@@ -381,12 +380,9 @@ loopback 9101/9102 (status), 8901 (console).
 > should, through your AI assistant.
 
 A migration plan says which servers must offer ML-KEM and which certificates must move to ML-DSA; QVerify checks that they
-do. It is used through its console (`acxelin-qverify console`), an AI assistant (MCP) and the command line.
-
-**The console:** the first run adds a site (written to `verify.toml`), checks it and opens the verdict. **Verify** lists and
-checks sites under a chosen policy; **Challenge** shows the scope file read-only (no route can change it) and runs a target
-only after the person confirms the named target and cases, which are checked against the scope's current digest;
-**Results** and **Audit log** read the saved reports and logs. Errors name the missing file and how to create it.
+do. It is used through an AI assistant (MCP) and the command line; it has no console, by decision. Errors name the
+missing file (`verify.toml`, `challenge-scope.toml`) and the manual section that shows how to write it, and `doctor` says
+whether both exist.
 
 ## The key ideas
 

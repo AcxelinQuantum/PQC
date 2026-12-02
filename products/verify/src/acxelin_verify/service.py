@@ -18,7 +18,6 @@ from . import challenge, verification as verify
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
-INVENTORY_LIMIT = 262144
 TOOLS = {
     "verify_inventory": (),
     "verify_endpoint": ("endpoint_id", "policy_id"),
@@ -45,22 +44,15 @@ def name(value):
     return value
 
 
+def inventory_help(path):
+    return f"Verify inventory at {path}. Create it as the manual's Inventory section shows."
+
+
 def load(path):
     path = Path(path).resolve()
-    return parse_inventory(path, read_inventory(path))
-
-
-def inventory_help(path):
-    return f"Verify inventory at {path}. Use Add site in acxelin-qverify console or create the file using the manual's Inventory section."
-
-
-def read_inventory(path):
     with path.open("rb") as stream:
-        return stream.read(INVENTORY_LIMIT + 1)
-
-
-def parse_inventory(path, raw):
-    if len(raw) > INVENTORY_LIMIT:
+        raw = stream.read(262145)
+    if len(raw) > 262144:
         raise ValueError("Inventory exceeds 256 KiB.")
     data = tomllib.loads(raw.decode("utf-8-sig"))
     if set(data) - {"credentials", "endpoints"}:
@@ -122,15 +114,14 @@ class Service:
         self.home, self.revision = Path(home).resolve(), revision
         self.challenge_scope = Path(challenge_scope) if challenge_scope else self.home / "challenge-scope.toml"
 
-    def recent_runs(self, limit=10, *, kind="verify"):
+    def recent_runs(self, limit=10):
         """The newest saved reports, so an assistant can answer "what did the last check find?" without a run ID."""
         runs = []
-        folder = self.home / ("challenge-reports" if kind == "challenge" else "reports")
+        folder = self.home / "reports"
         try:
             with os.scandir(folder) as found:  # one pass; the directory entry carries the time, so no extra call per file
-                saved = ((e.stat().st_mtime, e.path) for e in found if e.name.endswith(".json")
-                         and RUN_ID.fullmatch(e.name[:-5]) and e.is_file(follow_symlinks=False))
-                newest = sorted(saved, reverse=True) if limit is None else heapq.nlargest(limit, saved)
+                newest = heapq.nlargest(limit, ((e.stat().st_mtime, e.path) for e in found if e.name.endswith(".json")
+                                               and RUN_ID.fullmatch(e.name[:-5]) and e.is_file(follow_symlinks=False)))
         except FileNotFoundError:
             newest = []
         for _, name in newest:
@@ -140,11 +131,10 @@ class Service:
             except (OSError, ValueError):
                 continue
             if isinstance(report, dict) and report.get("run_id") == path.stem:
-                target = "target_id" if kind == "challenge" else "inventory_id"
-                runs.append({k: report.get(k) for k in ("run_id", target, "policy", "verdict", "time")})
+                runs.append({k: report.get(k) for k in ("run_id", "inventory_id", "policy", "verdict", "time")})
         return runs
 
-    def call(self, tool, args, *, confirmation=None):
+    def call(self, tool, args):
         if (tool not in TOOLS or not isinstance(args, dict) or set(args) != set(TOOLS[tool])
                 or not all(isinstance(v, str) for v in args.values())):
             raise Refused("malformed", expected=TOOLS.get(tool, ()))
@@ -167,8 +157,7 @@ class Service:
         if tool == "challenge_cases":
             return challenge.cases(self.challenge_scope, args["target_id"])
         if tool == "challenge_run":
-            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=confirmation is not None,
-                                 confirmation=confirmation)
+            return challenge.run(self.home, self.challenge_scope, args["target_id"], approved=False)
         if tool == "challenge_result":
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
@@ -191,22 +180,13 @@ class Service:
             write(self.home / "reports" / (run_id + ".json"), json.dumps(report, ensure_ascii=True).encode(), secret=True)
         return report
 
-    def gated(self, *, operator=False):
+    def gated(self):
         audit = self.home / "verify-audit.jsonl"
         sending, reading = Gate(audit, limit=12), Gate(audit, limit=120, budget="reads")
 
-        def invoke(tool, args, *, confirmation=None):
+        def invoke(tool, args):
             if tool not in TOOLS:
                 return verdict("DENIED", "Unknown Verify tool.")
-
-            def operation():
-                try:
-                    return self.call(tool, args, confirmation=confirmation if operator else None)
-                except Refused as error:
-                    if operator and error.detail:
-                        return verdict("DENIED", error.detail, reason=error.reason)
-                    raise
-
-            return (sending if tool in SENDING else reading).call(tool, operation)
+            return (sending if tool in SENDING else reading).call(tool, lambda: self.call(tool, args))
 
         return invoke

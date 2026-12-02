@@ -76,13 +76,13 @@ def forbidden_groups(policy):
 
 
 def scope_help(path):
-    return f"Use a regular Challenge scope file at {path}. Create or fix it using the manual's Challenge section."
+    return f"There is no Challenge scope file at {path}. Create it as the manual's Challenge section shows."
 
 
-def scope_bytes(path):
+def read_scope(path):
     path = Path(path)
     if path.is_symlink() or not path.is_file():
-        raise ValueError(scope_help(path))
+        raise ValueError(scope_help(path) if not path.exists() else f"The Challenge scope at {path} must be a regular file, not a link or folder.")
     meta = path.stat()
     if os.name != "nt" and (meta.st_uid != os.getuid() or meta.st_mode & 0o022):
         raise ValueError("The operator must own the Challenge scope and be its only writer.")
@@ -90,11 +90,6 @@ def scope_bytes(path):
         raw = stream.read(65537)
     if len(raw) > 65536:
         raise ValueError("The Challenge scope is limited to 64 KiB.")
-    return raw
-
-
-def read_scope(path):
-    raw = scope_bytes(path)
     return tomllib.loads(raw.decode("utf-8-sig")), hashlib.sha384(raw).hexdigest()
 
 
@@ -251,7 +246,7 @@ def preflight(target):
             raise Refused("scope_invalid", detail=f"QVerify cannot load {Path(cert).name} with {Path(key).name}: {error}") from None
 
 
-def run(home, scope, target_id, approved=True, *, confirmation=None):
+def run(home, scope, target_id, approved=True):
     """Run every scoped case against one target. Each test is audited before it is sent; a failed audit write stops the run."""
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
@@ -259,17 +254,14 @@ def run(home, scope, target_id, approved=True, *, confirmation=None):
         found, digest = scoped(scope)
         if target_id not in found:
             raise Refused("out_of_scope")
-        t = found[target_id]
-        if confirmation is not None and confirmation != (digest, t.cases):
-            raise Refused("needs_approval", detail="The Challenge scope or cases changed. List the cases and confirm the run again.")
         marker = home / "challenge-last" / target_id
         if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:
             raise Refused("cooldown", detail=f"Wait for the {COOLDOWN} second per-target cooldown.")
-        preflight(t)  # before an approval is spent, the cooldown starts or anything is logged as sent
+        preflight(found[target_id])  # before an approval is spent, the cooldown starts or anything is logged as sent
         if not approved:
             consume(home, target_id, digest)
         write(marker, b"")
-        run_id = uuid.uuid4().hex
+        t, run_id = found[target_id], uuid.uuid4().hex
         rules, address = verify.POLICIES[t.policy], t.addresses[0]
         ip = ipaddress.ip_address(address)
         route = (socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (address, t.port))

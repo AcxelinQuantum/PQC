@@ -2,16 +2,16 @@
 
 ## 0.3.0
 
-- Restored the local browser console with a resumable guide for adding a site, running Verify and reading the verdict.
-- The console can edit inventory sites and display saved results, recent audit entries and file paths. Challenge shows
-  the operator's read-only scope and requires a fresh confirmation of the target and cases for each run.
-- The installer adds QVerify Console to the Start menu (the application list on Linux), as the other products do. On
-  Windows it also puts `acxelin-qverify.exe` in the bin folder, so MCP clients that start it without a shell find it.
-- MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on Windows.
-- The CLI creates the data folder. `doctor` shows whether the inventory and scope files exist and where to find them.
-- Upgrade using the 0.3.0 release installer or `acxelin-qverify update` once the signed release is available. Keep your
-  existing inventory, scope and reports. Run `acxelin-qverify console` to open the guide, or `console link` from an
-  interactive terminal if the console is already running.
+- Errors name the file and how to create it: a missing inventory says where `verify.toml` belongs and points to the
+  manual's Inventory section, a missing Challenge scope to its Challenge section (they said "QVerify could not read its
+  files or open the requested interface." and "The Challenge scope must be a regular file."). The CLI creates its data
+  folder, and `doctor` says whether the inventory and the scope exist, and where.
+- MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on a
+  Windows PC; the tools and their answers are unchanged. On Windows the installer also puts `acxelin-qverify.exe` in the
+  bin folder, so MCP clients that start it without a shell find it, and says that installing takes one to three minutes.
+- QVerify stays MCP and command line only: no console.
+- Requires acxelin-core 2.1 or newer within 2.x. Upgrade: run the 0.3.0 release folder's installer; inventory, scope,
+  approvals and reports are kept.
 
 ## 0.2.0
 

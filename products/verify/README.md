@@ -78,18 +78,12 @@ verify (`--check` only says whether there is one). Then:
 
 ```
 acxelin-qverify doctor
-acxelin-qverify console
 acxelin-qverify endpoint payments --policy strict
 acxelin-qverify challenge-run payments
 acxelin-qverify mcp
 ```
 
-The local browser console guides you through adding a site, checking it with the Transition policy by default, and opening
-the saved verdict. Settings reopens the guide. The console also shows saved Verify and Challenge runs and recent audit
-entries. Challenge reads the operator's scope file and asks you to confirm the named target and cases for each run.
-Run `acxelin-qverify console link` from an interactive terminal to print a fresh sign-in link for a running console.
-
-The [manual](docs/manual.md) covers the console, inventory, scope file, policies, verdicts and exit codes.
+The [manual](docs/manual.md) covers the inventory, the scope file, policies, verdicts and exit codes.
 
 ## Proven against
 

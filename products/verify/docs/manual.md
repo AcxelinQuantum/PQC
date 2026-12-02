@@ -1,29 +1,10 @@
 # QVerify manual
 
 Install from the repository with `python -m pip install ./core ./products/verify`. Include the `mcp` extra for the local
-MCP interface. Endpoint checks and Challenge need OpenSSL 3.5 or newer. Run `acxelin-qverify doctor` to check OpenSSL
-and see the inventory and scope paths with their file status.
+MCP interface. Endpoint checks and Challenge need OpenSSL 3.5 or newer; `acxelin-qverify doctor` checks it and says
+whether the inventory and the Challenge scope exist, and where.
 
-## Browser console
-
-Run `acxelin-qverify console` to open the console on this computer. It listens on loopback and starts at port 8903.
-Use `acxelin-qverify console link` in an interactive terminal to get a fresh single-use sign-in link for a running
-console. `console --no-browser` starts it without opening a browser. Put global options such as `--home PATH`,
-`--config PATH` and `--scope PATH` before `console`.
-
-1. **Add the site you want to check.** Enter a site ID, DNS name or IP address, and port. For a lab name, enter the
-   connect IP address if needed. You can also supply a local PEM trust file. **Save site** creates the inventory if needed.
-2. **Check it.** Select the site and a policy. The console defaults to Transition. See [Run Verify](#run-verify) for the
-   policy requirements and verdict meanings.
-3. **Read the verdict.** Open the saved run to see each check and its evidence. The console resumes from the first
-   unfinished step. Choose **Show getting started again** in Settings to reopen the guide.
-
-Use **Verify** to add or edit sites and run checks. Saving a site rewrites the inventory in its supported TOML format,
-which preserves existing entries and options and replaces formatting and comments. Edit credential entries in the inventory
-file. **Results** shows saved Verify and Challenge runs. **Audit log** shows entries from both logs, newest first.
-Choose **Show older entries** to continue through the logs. **Settings** shows the data folder and file paths.
-
-## Inventory
+## Configure
 
 Place `verify.toml` in `~/.acxelin-qverify`, or use `--config PATH` before the command. Keep the inventory and credential material in an operator controlled directory. Relative file paths are resolved against the inventory file.
 
@@ -85,11 +66,6 @@ and issuer text is marked untrusted.
 Challenge sends negative TLS 1.3 tests to hosts you own. Write the scope as the operator, outside any repository, at
 `~/.acxelin-qverify/challenge-scope.toml` or a path given with `--scope PATH` before the command. On Linux and macOS
 QVerify refuses a scope that is not yours or that others can write to.
-
-In the console, **Challenge** shows the scope path and contents as read-only. Select a target, list its cases, then
-review and confirm the named target, addresses and cases. QVerify starts each confirmed run with a positive control,
-then sends the listed cases if that control succeeds. A change to the scope after you list cases requires a fresh
-confirmation. The per-target cooldown and audit-before-send rules also apply to console runs.
 
 ```toml
 [targets.payments]
@@ -156,7 +132,7 @@ the approval guards what an AI assistant does through MCP, not code with a shell
 
 ## MCP
 
-To use QVerify from an AI assistant, set up an MCP client
+QVerify has no browser console: use it from an AI assistant over MCP, or from the command line. Set up an MCP client
 to launch `acxelin-qverify mcp`, with any global `--home`, `--config` and `--scope` options before `mcp`.
 For Claude Code: `claude mcp add qverify -- acxelin-qverify mcp`. For Codex, in `~/.codex/config.toml`:
 

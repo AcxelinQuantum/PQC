@@ -22,6 +22,3 @@ acxelin-qverify = "acxelin_verify.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.setuptools.package-data]
-acxelin_verify = ["console.html"]
