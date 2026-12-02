@@ -29,9 +29,9 @@ Already have the product installed? `acxelin-<product> update` does steps 1 to 3
 You need the GitHub command line (`gh`), signed in to any GitHub account.
 
 ```bash
-gh attestation verify acxelin-qguard-1.4.0-wheelhouse.tar.gz --owner AcxelinQuantum
+gh attestation verify acxelin-qguard-2.0.0-wheelhouse.tar.gz --owner AcxelinQuantum
 gh attestation verify SHA256SUMS --owner AcxelinQuantum
-gh attestation verify acxelin-qguard-1.4.0.cdx.json --owner AcxelinQuantum
+gh attestation verify acxelin-qguard-2.0.0.cdx.json --owner AcxelinQuantum
 ```
 
 Each must print `Verification succeeded`. Anything else: stop and do not install.
@@ -41,15 +41,15 @@ Each must print `Verification succeeded`. Anything else: stop and do not install
 Linux and macOS:
 
 ```bash
-tar xzf acxelin-qguard-1.4.0-wheelhouse.tar.gz
-python3 acxelin-qguard-1.4.0-wheelhouse/verify_release.py SHA256SUMS
+tar xzf acxelin-qguard-2.0.0-wheelhouse.tar.gz
+python3 acxelin-qguard-2.0.0-wheelhouse/verify_release.py SHA256SUMS
 ```
 
 Windows (PowerShell):
 
 ```powershell
-tar xzf acxelin-qguard-1.4.0-wheelhouse.tar.gz
-python acxelin-qguard-1.4.0-wheelhouse\verify_release.py SHA256SUMS
+tar xzf acxelin-qguard-2.0.0-wheelhouse.tar.gz
+python acxelin-qguard-2.0.0-wheelhouse\verify_release.py SHA256SUMS
 ```
 
 It must print `every file matches its checksum, and nothing else is in the release folder` and exit with status 0. It names each file that is
@@ -62,7 +62,7 @@ checks files one at a time but does not notice extra files.
 wheel declares; none is invented when a wheel declares none) and the dependency edges between them. Give it to your software composition scanner, for example:
 
 ```bash
-python3 -c "import json; [print(c['name'], c['version']) for c in json.load(open('acxelin-qguard-1.4.0.cdx.json'))['components']]"
+python3 -c "import json; [print(c['name'], c['version']) for c in json.load(open('acxelin-qguard-2.0.0.cdx.json'))['components']]"
 ```
 
 ## 5. Container images

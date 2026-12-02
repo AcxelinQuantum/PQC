@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (unreleased)
+## 2.0.0
 
 - `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as
   `install.ps1` does on Windows. Nothing to do when upgrading.

@@ -16,9 +16,9 @@ hybrid ML-KEM and are reported as not CNSA 2.0 until they are upgraded; `cnsa2_o
 The administrator's command line needs Python 3.11 to 3.14 and OpenSSL 3.5 or newer. It installs for your user only, without
 internet access, on Linux (x86-64, ARM), Windows (x64) and Apple-silicon Macs:
 
-1. Download `acxelin-qvpn-1.4.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qvpn-v1.4.0).
+1. Download `acxelin-qvpn-2.0.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qvpn-v2.0.0).
 2. Check the download: `sha256sum -c SHA256SUMS --ignore-missing` should print `OK` (on macOS and Windows, compare the fingerprint by hand; the manual shows how).
-3. Unpack it: `tar xzf acxelin-qvpn-1.4.0-wheelhouse.tar.gz`, then `cd acxelin-qvpn-1.4.0-wheelhouse`.
+3. Unpack it: `tar xzf acxelin-qvpn-2.0.0-wheelhouse.tar.gz`, then `cd acxelin-qvpn-2.0.0-wheelhouse`.
 4. Install: `sh install.sh`, which puts `acxelin-qvpn` on your PATH. On Windows, double-click `install.cmd` (it needs no PowerShell settings; in a terminal, `.\install.cmd`).
 
 The installer picks your newest Python from 3.11 to 3.14, brings OpenSSL 3.5 on Windows, and adds QVPN Console and the Acxelin QVPN app to the Start menu (Applications on macOS, the application list on Linux). Run it again to repair or upgrade; it closes a running console or app first. `sh install.sh --uninstall` (or `install.cmd -Uninstall`) removes it.
