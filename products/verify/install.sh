@@ -14,6 +14,10 @@ bin="${ACXELIN_BIN:-$HOME/.local/bin}"
 apps="${ACXELIN_APPLICATIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
 
 if [ "${1:-}" = "--uninstall" ]; then
+  if [ -n "$app" ] && [ -x "$home/bin/$cmd" ]; then  # the desktop app's launcher and its login entry go with it
+    "$home/bin/$cmd" desktop --remove-launcher >/dev/null 2>&1 || true
+    "$home/bin/$cmd" desktop --start-at-login off >/dev/null 2>&1 || true
+  fi
   rm -rf "$home" "$bin/$cmd" "$bin/$old"
   rm -f "$apps/$cmd"-*.desktop
   echo "Removed $cmd. Your certificates, consoles and settings stay where you put them."

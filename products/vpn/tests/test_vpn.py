@@ -119,7 +119,7 @@ class ConfigTest(unittest.TestCase):
         root = Path(__file__).parent.parent / "config"
         for f in ("site-hq.toml", "site-branch.toml"):
             self.assertTrue(load_config(root / f).peers)
-        from acxelin_vpn.wireguard import load_gateway
+        from acxelin_vpn.openvpn import load_gateway
         self.assertTrue(load_gateway(root / "gateway.toml").pool)
 
 

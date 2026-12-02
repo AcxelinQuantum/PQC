@@ -60,6 +60,7 @@ class Route:
     alpn: list = field(default_factory=list)  # application protocols this route serves (h2, http/1.1, mqtt, ...)
     ocsp_staple: str = ""  # a file holding a fresh OCSP answer for cert (`ca ocsp` writes it); stapled to clients that ask
     forwarded_headers: bool = False  # HTTP/1.x services: tell the app the visitor's address, https and host (forwarded.py)
+    http2: bool = False  # offer "h2" (ALPN) and relay it as is to a target that speaks HTTP/2 without TLS (h2c, prior knowledge)
     shared: bool = False  # set from the configuration: this route is chosen per connection by sni and alpn on a port it shares
 
     def passphrase(self):
@@ -92,6 +93,11 @@ class Route:
             raise ValueError(f"{self.name}: crl_url needs a terminate route with crl (where the copy is kept) and ca")
         if self.forwarded_headers and self.mode != "terminate":
             raise ValueError(f"{self.name}: forwarded_headers is for terminate routes in front of a web app: it tells the app who is visiting")
+        if self.http2 and self.mode != "terminate":
+            raise ValueError(f"{self.name}: http2 is for terminate routes: it offers h2 to the clients that connect")
+        if self.http2 and self.forwarded_headers:
+            raise ValueError(f"{self.name}: http2 cannot go with forwarded_headers: the edge relays HTTP/2 unchanged and adds those headers "
+                             "to HTTP/1.x requests only; set the headers in the app, or turn http2 off")
         if self.ocsp_staple and self.mode != "terminate":
             raise ValueError(f"{self.name}: ocsp_staple is for terminate routes: it is the answer about this edge's own certificate")
         if self.crl_every < 5:
@@ -194,6 +200,8 @@ class Edge:
                 ctx = tls.server_context(served, r.cert, r.key, r.ca or None, r.require_client_cert, r.passphrase(), fallback=fallback)
                 if self.staple:
                     ctx.set_staple(self.staple)
+                if r.http2:
+                    ctx.set_alpn(["h2"])
                 return ctx
             try:
                 self.server = Server(hostport(r.listen), make, self._terminate, watch=[r.cert, r.key, r.ca, r.fallback_cert, r.fallback_key],

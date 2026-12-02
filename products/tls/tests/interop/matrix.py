@@ -6,7 +6,7 @@ Rows are the peers found on this machine (OpenSSL 3.5 command line, Node, curl, 
 runs on, because what a peer can do follows from that: ML-KEM key exchange needs OpenSSL 3.5 (or Go 1.24), and verifying ML-DSA certificates
 needs OpenSSL 3.5. A peer that is not installed is listed as not run, with the reason, never silently left out. Every cell is checked against
 what its row's capabilities predict; the exit status is 1 if any cell differs. The group that was negotiated is read from the edge's own
-/status counters, not from what the client says. Not covered: Chromium/BoringSSL, strongSwan, WireGuard (needs two machines), and any
+/status counters, not from what the client says. Not covered: Chromium/BoringSSL, strongSwan (needs two machines), and any
 peer this machine does not have.
 """
 import argparse
@@ -325,7 +325,7 @@ def markdown(peers, clients, servers, when):
               "- `strict` needs a post-quantum key exchange and ML-DSA certificates: only peers on OpenSSL 3.5+ can pass. `transition` serves everyone, post-quantum where the peer can, "
               "with a classical fallback certificate. `cnsa2` needs pure MLKEM1024 (the CNSA 2.0 FAQ names no TLS hybrid) and an ML-DSA-87 certificate, which no default client offers.",
               "- The group in the edge rows is read from the edge's own counters. The group in the server rows is what the Acxelin client reports for the connection.",
-              "- Not covered: Chromium/BoringSSL, strongSwan and WireGuard peers (IPsec needs root and a second machine), and any peer not installed here.", ""]
+              "- Not covered: Chromium/BoringSSL and strongSwan peers (IPsec needs root and a second machine), and any peer not installed here.", ""]
     return "\n".join(lines)
 
 

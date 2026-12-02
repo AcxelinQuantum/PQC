@@ -29,6 +29,7 @@ X509_PURPOSE_ANY = 7
 WANT_READ, WANT_WRITE, ERROR_SYSCALL, ZERO_RETURN = 2, 3, 5, 6
 CTRL_SET_STATUS_CB, CTRL_SET_STATUS_TYPE, CTRL_GET_STATUS_RESP, CTRL_SET_STATUS_RESP = 63, 65, 70, 71
 STATUSTYPE_OCSP, STATUS_OK, STATUS_NOACK = 1, 0, 3
+ALPN_OK, ALPN_NOACK = 0, 3
 
 # Public-CA fallback first for clients offering both kinds; strict clients still select ML-DSA.
 FALLBACK_SIGALGS = (
@@ -73,6 +74,8 @@ PROTOTYPES = {
         ("SSL_CIPHER_get_name", [P], S), ("SSL_get0_group_name", [P], S), ("SSL_get_verify_result", [P], L),
         ("SSL_get1_peer_certificate", [P], P), ("SSL_get0_verified_chain", [P], P), ("SSL_set1_host", [P, S], I), ("SSL_get0_param", [P], P),
         ("SSL_export_keying_material", [P, P, ctypes.c_size_t, S, ctypes.c_size_t, B, ctypes.c_size_t, I], I),
+        ("SSL_CTX_set_alpn_select_cb", [P, P, P], None), ("SSL_CTX_set_alpn_protos", [P, B, ctypes.c_uint], I),
+        ("SSL_get0_alpn_selected", [P, ctypes.POINTER(P), ctypes.POINTER(ctypes.c_uint)], None),
     ],
 }
 
@@ -365,6 +368,31 @@ class Context:
         self._status_cb = ctypes.CFUNCTYPE(I, P, P)(callback)  # kept: OpenSSL holds only the address
         self._check(L_.SSL_CTX_callback_ctrl(self.ptr, CTRL_SET_STATUS_CB, ctypes.cast(self._status_cb, P)), "set the OCSP staple callback")
 
+    def set_alpn(self, protocols):
+        """A client offers `protocols` (ALPN); a server picks the first of them the client offers, and none when it offers none."""
+        wire = b"".join(bytes([len(p)]) + p.encode("ascii") for p in protocols)
+        if not self.server:
+            if lib().SSL_CTX_set_alpn_protos(self.ptr, wire, len(wire)) != 0:  # 0 is success here
+                raise TLSError(f"cannot offer {protocols}: {errors()}")
+            return
+
+        def select(_ssl, out, outlen, offered, size, _arg):
+            data, at, names = ctypes.string_at(offered, size), 0, {}
+            while at < len(data):
+                n = data[at]
+                if at + 1 + n > len(data):
+                    return ALPN_NOACK
+                names.setdefault(data[at + 1:at + 1 + n], at + 1)
+                at += 1 + n
+            for p in protocols:
+                if (where := names.get(p.encode("ascii"))) is not None:
+                    out[0], outlen[0] = offered + where, len(p)
+                    return ALPN_OK
+            return ALPN_NOACK
+
+        self._alpn_cb = ctypes.CFUNCTYPE(I, P, ctypes.POINTER(P), ctypes.POINTER(ctypes.c_ubyte), P, ctypes.c_uint, P)(select)  # kept
+        lib().SSL_CTX_set_alpn_select_cb(self.ptr, ctypes.cast(self._alpn_cb, P), None)
+
     request_staple = False  # a client context: ask servers to staple an OCSP response (read it from Connection.staple)
 
     def _use_chain(self, path):
@@ -572,6 +600,13 @@ class Connection:
     def cipher(self):
         c = lib().SSL_get_current_cipher(self.ssl)
         return lib().SSL_CIPHER_get_name(c).decode() if c else None
+
+    @property
+    def alpn(self):
+        """The application protocol ALPN agreed (e.g. "h2"), or None."""
+        data, n = P(), ctypes.c_uint()
+        lib().SSL_get0_alpn_selected(self.ssl, ctypes.byref(data), ctypes.byref(n))
+        return ctypes.string_at(data.value, n.value).decode("ascii", "replace") if n.value and data.value else None
 
     @property
     def group(self):

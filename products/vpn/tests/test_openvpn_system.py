@@ -14,7 +14,7 @@ import pytest
 
 from acxelin_core.pki import CA
 from acxelin_vpn import openvpn, platforms
-from acxelin_vpn.platforms import WGError, WindowsKillSwitch
+from acxelin_vpn.platforms import ToolError, WindowsKillSwitch
 
 PROFILES = json.dumps([{"Name": n, "Enabled": True, "DefaultOutboundAction": a} for n, a in (("Domain", 0), ("Private", 0), ("Public", 0))])
 
@@ -34,10 +34,10 @@ class Runner:
 def test_the_windows_kill_switch_blocks_everything_but_the_tunnel_and_the_gateway_then_restores(tmp_path):
     run = Runner()
     ks = WindowsKillSwitch(tmp_path, run)
-    ks.on("OpenVPN Data Channel Offload", (("203.0.113.9",), 1194), (("203.0.113.9",), 9443))
+    ks.on("OpenVPN Data Channel Offload", (("203.0.113.9",), 1194))
     script = run.scripts[-1]
     assert "-InterfaceAlias 'OpenVPN Data Channel Offload'" in script and "-Action Allow" in script
-    assert "-RemoteAddress '203.0.113.9' -Protocol UDP -RemotePort 1194" in script
+    assert "-RemoteAddress '203.0.113.9' -Protocol UDP -RemotePort 1194" in script and "TCP" not in script
     assert script.rstrip().endswith("Set-NetFirewallProfile -All -DefaultOutboundAction Block")
     assert (tmp_path / "killswitch-windows.json").exists(), "the previous defaults survive a crash, so disconnect can restore them"
     ks.off()
@@ -49,17 +49,17 @@ def test_the_windows_kill_switch_blocks_everything_but_the_tunnel_and_the_gatewa
 
 def test_the_windows_kill_switch_refuses_when_the_firewall_is_off(tmp_path):
     off = json.dumps([{"Name": "Public", "Enabled": False, "DefaultOutboundAction": 0}])
-    with pytest.raises(WGError, match="Windows Firewall is off"):
-        WindowsKillSwitch(tmp_path, Runner(off)).on("tun", (("203.0.113.9",), 1194), (("203.0.113.9",), 1194))
+    with pytest.raises(ToolError, match="Windows Firewall is off"):
+        WindowsKillSwitch(tmp_path, Runner(off)).on("tun", (("203.0.113.9",), 1194))
 
 
 def test_the_windows_kill_switch_cannot_be_steered_by_an_adapter_name_or_address(tmp_path):
     run = Runner()
     ks = WindowsKillSwitch(tmp_path, run)
-    ks.on("Evil'; Set-NetFirewallProfile -All -Enabled False; '", (("203.0.113.9",), 1194), (("203.0.113.9",), 1194))
+    ks.on("Evil'; Set-NetFirewallProfile -All -Enabled False; '", (("203.0.113.9",), 1194))
     assert "-InterfaceAlias 'Evil''; Set-NetFirewallProfile -All -Enabled False; '''" in run.scripts[-1]
     with pytest.raises(ValueError):
-        ks.on("tun", (("203.0.113.9; Remove-Item C:\\",), 1194), (("203.0.113.9",), 1194))
+        ks.on("tun", (("203.0.113.9; Remove-Item C:\\",), 1194))
 
 
 def test_the_openvpn_client_uses_the_windows_kill_switch_for_a_full_tunnel(tmp_path, monkeypatch):
@@ -81,7 +81,7 @@ def test_the_openvpn_client_uses_the_windows_kill_switch_for_a_full_tunnel(tmp_p
     monkeypatch.setattr(c, "adapter", lambda: "OpenVPN Data Channel Offload")
     c.feed("PUSH: Received control message: 'PUSH_REPLY,redirect-gateway def1,ifconfig 10.8.0.2 255.255.255.0'")
     c.feed("Initialization Sequence Completed")
-    assert seen[-1] == ("on", ("OpenVPN Data Channel Offload", (("127.0.0.1",), 1194), (("127.0.0.1",), 1194)))
+    assert seen[-1] == ("on", ("OpenVPN Data Channel Offload", (("127.0.0.1",), 1194)))
 
 
 OPENVPN = openvpn.find_openvpn()
@@ -169,7 +169,7 @@ def test_the_windows_kill_switch_really_blocks_and_really_restores(tmp_path):
     assert reachable(), "this test needs the internet before it starts"
     before = shell("Get-NetFirewallProfile | Select-Object Name,DefaultOutboundAction | ConvertTo-Json")
     ks = WindowsKillSwitch(tmp_path)
-    ks.on("Loopback Pseudo-Interface 1", (("192.0.2.1",), 1194), (("192.0.2.1",), 1194))
+    ks.on("Loopback Pseudo-Interface 1", (("192.0.2.1",), 1194))
     try:
         assert not reachable(), "with the kill switch on, nothing leaves except through the tunnel or to the gateway"
     finally:

@@ -94,11 +94,11 @@ class SingleWindowTest(unittest.TestCase):
             self.addCleanup(httpd.server_close)
             self.addCleanup(httpd.shutdown)
             port = httpd.server_address[1]
-            held, running = app.claim(d, "wg0.app")
+            held, running = app.claim(d, "qvpn.app")
             with held:
                 self.assertIsNone(running)
-                self.assertEqual(app.claim(d, "wg0.app"), (None, None))
-                (Path(d) / "wg0.app.json").write_text(json.dumps({"port": port, "token": window.token}))
+                self.assertEqual(app.claim(d, "qvpn.app"), (None, None))
+                (Path(d) / "qvpn.app.json").write_text(json.dumps({"port": port, "token": window.token}))
                 out = io.StringIO()
                 with mock.patch("webbrowser.open") as browser, contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as e:
                     cli.main(["app", "--folder", d])

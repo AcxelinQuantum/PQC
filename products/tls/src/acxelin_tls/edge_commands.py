@@ -130,7 +130,7 @@ def cmd_edge(a):
                         crl=a.crl or "", crl_url=a.crl_url or "", server_name=a.server_name or "", proxy_protocol=a.proxy_protocol,
                         fallback_cert=a.fallback_cert or "", fallback_key=a.fallback_key or "", max_connections=a.max_connections,
                         max_per_client=a.max_per_client, max_rate_per_client=a.max_rate_per_client, shadow=a.shadow,
-                        forwarded_headers=a.forwarded_headers)]
+                        forwarded_headers=a.forwarded_headers, http2=a.http2)]
         metrics = a.metrics
     if a.workers < 1:
         raise ValueError("--workers must be 1 or more")
@@ -209,6 +209,8 @@ def add(sub):
     p.add_argument("--forwarded-headers", action="store_true",
                    help="for a web app (HTTP/1.x): add X-Forwarded-For, -Proto and -Host, removing any the visitor sent, so the app "
                         "sees the visitor's address and builds https links")
+    p.add_argument("--http2", action="store_true",
+                   help="offer HTTP/2 (h2) and relay it unchanged to a --target that speaks HTTP/2 without TLS (h2c); not with --forwarded-headers")
     p.add_argument("--workers", type=int, default=1, help="processes sharing the listen ports, e.g. one per CPU core (Linux)")
     p = t.add_parser("bundle", help="nginx, postgres, pgvector or mqtt behind the edge, with certificates and a compose file")
     p.set_defaults(func=cmd_bundle)

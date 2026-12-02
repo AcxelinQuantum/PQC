@@ -1,20 +1,19 @@
-"""Joining a gateway (OpenVPN, or WireGuard for invitations from before 2.0) from an administrator's invitation: one file instead of four hand-copied values. Shared by
+"""Joining the OpenVPN gateway from an administrator's invitation: one file instead of four hand-copied values. Shared by
 `vpn join` and the `vpn app` window, so both refuse the same things before anything on the machine changes."""
 import datetime as dt
 import json
 import os
 import re
-import shutil
 from pathlib import Path
 
 from acxelin_core.files import write
 from acxelin_core.http import explain, hostport
 from . import platforms
 
-FIELDS = ("acxelin_invite", "name", "enroll", "ca_fingerprint", "gateway", "server_name", "expires", "keep_minutes", "transport", "gateway_name")
-TRANSPORTS = ("openvpn", "wireguard")
+FIELDS = ("acxelin_invite", "name", "enroll", "ca_fingerprint", "gateway", "expires", "transport", "gateway_name")
 GATEWAY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
-MAX_KEEP = 1440  # a day: the longest a laptop may stay on its last key while renewal fails
+OLD = ("this invitation is for a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer connects to: ask your administrator for a new "
+       "invitation from the OpenVPN gateway")
 MIN_PASSPHRASE = 8  # a new device key's passphrase; keys enrolled earlier still open with theirs
 
 
@@ -35,25 +34,15 @@ def parse(text, where="this file"):
     except ValueError:
         inv = None
     if not isinstance(inv, dict) or inv.get("acxelin_invite") != 1 or not all(isinstance(inv.get(k), str) for k in ("name", "enroll", "ca_fingerprint", "gateway")) \
-            or not inv["enroll"].startswith("https://") or not re.fullmatch(r"[0-9a-f]{96}|[0-9a-f]{64}", inv["ca_fingerprint"])             or inv.get("transport", "wireguard") not in TRANSPORTS             or (inv.get("transport") == "openvpn" and not GATEWAY_NAME.fullmatch(str(inv.get("gateway_name", "")))):
+            or not inv["enroll"].startswith("https://") or not re.fullmatch(r"[0-9a-f]{96}|[0-9a-f]{64}", inv["ca_fingerprint"]) \
+            or inv.get("transport", "wireguard") not in ("openvpn", "wireguard"):
+        raise ValueError(f"{where} is not an Acxelin QVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
+    if inv.get("transport", "wireguard") == "wireguard":  # 1.x invitations carry no transport
+        raise ValueError(f"{where}: {OLD}")
+    if not GATEWAY_NAME.fullmatch(str(inv.get("gateway_name", ""))):
         raise ValueError(f"{where} is not an Acxelin QVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
     hostport(inv["gateway"])
-    keep = inv.get("keep_minutes")
-    if keep is not None and (type(keep) is not int or not 0 <= keep <= MAX_KEEP):
-        raise ValueError(f"{where}: keep_minutes must be a whole number of minutes from 0 to {MAX_KEEP}; ask your administrator for a new invitation")
     return inv
-
-
-def transport(inv):
-    """Invitations from before 2.0 carry no transport and join over WireGuard."""
-    return inv.get("transport", "wireguard")
-
-
-def keep_minutes(inv):
-    """How long this laptop may stay on its last key while renewal fails: the administrator's value, or the default. An older
-    invitation has none; an older client ignores the field (it reads only what it knows), so both directions keep working."""
-    from .wireguard import KEEP_MINUTES
-    return inv.get("keep_minutes", KEEP_MINUTES)
 
 
 def read(path):
@@ -71,18 +60,14 @@ def administrator():
     return os.geteuid() == 0
 
 
-def preflight(command, kind="wireguard"):
+def preflight(command):
     """What must hold before a tunnel can be configured; `command` is what to run again once it does."""
     if not administrator():
         raise ValueError(f"connecting changes this machine's network, which needs administrator rights. Open an administrator terminal "
                          f"(Windows: Run as administrator; Linux/macOS: sudo) and run: {command}")
-    if kind == "openvpn":
-        from .openvpn import find_openvpn, install_hint
-        if not find_openvpn():
-            raise ValueError(f"OpenVPN 2.7 or newer is not installed on this computer. {install_hint(platforms.system())}: {command}")
-        return
-    if not shutil.which(platforms.find("wg")):
-        raise ValueError(f"WireGuard is not installed: {platforms.INSTALL.get(platforms.system(), 'install wireguard-tools')}, then run this again")
+    from .openvpn import find_openvpn, install_hint
+    if not find_openvpn():
+        raise ValueError(f"OpenVPN 2.7 or newer is not installed on this computer. {install_hint(platforms.system())}: {command}")
 
 
 def device_for(invitation, device=None):
@@ -104,28 +89,22 @@ def must_enroll(inv, device):
     return True
 
 
-def make(ca, name, enroll, gateway, server_name=None, hours=24, keep=None, transport="wireguard", gateway_name=None):
-    """An invitation for `name`: where to enroll, the CA fingerprint to pin, the gateway, and a one-time enrollment token.
-    Returns the file's bytes and when it expires; the token is in the bytes only, so treat them as a secret."""
+def make(ca, name, enroll, gateway, gateway_name=None, hours=24):
+    """An invitation for `name`: where to enroll, the CA fingerprint to pin, the OpenVPN gateway and the name in its certificate
+    (by default the gateway's host), and a one-time enrollment token. Returns the file's bytes and when it expires; the token is in
+    the bytes only, so treat them as a secret."""
     from cryptography.x509 import load_pem_x509_certificate
     from acxelin_core.pki.est import create_token, fingerprint
-    hostport(gateway)
+    host, _ = hostport(gateway)
+    gateway_name = gateway_name or host
+    if not GATEWAY_NAME.fullmatch(gateway_name):
+        raise ValueError("the gateway's name must be the name in its certificate, such as vpn.acme.example: give --server-name")
     if not isinstance(enroll, str) or not enroll.startswith("https://"):
         raise ValueError("the enrollment service must be the https:// address of `acxelin-qvpn ca serve`")
     token = create_token(ca, name, "client", hours=hours)
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours)).replace(microsecond=0).isoformat()
     inv = {"acxelin_invite": 1, "name": name, "enroll": enroll, "ca_fingerprint": fingerprint(load_pem_x509_certificate(ca.anchor.read_bytes())),
-           "gateway": gateway, "server_name": server_name, "expires": expires, "token": token}
-    if transport == "openvpn":
-        if not GATEWAY_NAME.fullmatch(gateway_name or ""):
-            raise ValueError("an OpenVPN invitation needs --gateway-name, the gateway certificate's name")
-        inv |= {"transport": "openvpn", "gateway_name": gateway_name}
-    elif transport != "wireguard":
-        raise ValueError("transport must be openvpn or wireguard")
-    if keep is not None:
-        if type(keep) is not int or not 0 <= keep <= MAX_KEEP:
-            raise ValueError(f"--keep-minutes must be from 0 to {MAX_KEEP}")
-        inv["keep_minutes"] = keep
+           "gateway": gateway, "transport": "openvpn", "gateway_name": gateway_name, "expires": expires, "token": token}
     return json.dumps(inv, indent=1).encode(), expires
 
 

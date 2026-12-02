@@ -1,5 +1,5 @@
 [Unit]
-Description=Acxelin QVPN remote-access gateway: OpenVPN, CNSA 2.0 first ([openvpn]), or WireGuard, deprecated ([wireguard])
+Description=Acxelin QVPN remote-access gateway: OpenVPN 2.7, CNSA 2.0 first
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/acxelin-vpn/gateway.toml

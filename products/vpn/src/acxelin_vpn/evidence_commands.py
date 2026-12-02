@@ -10,10 +10,10 @@ from . import NAME, __version__, checks, inventory, load_config
 
 def _loaded(path):
     """The configuration as the VPN reads it, and the certificate files it names."""
-    from .wireguard import load_gateway
-    kind = next((k for k in ("site", "wireguard") if k in read_toml(path)), None)
+    from .openvpn import load_gateway
+    kind = next((k for k in ("site", "openvpn") if k in read_toml(path)), None)
     if kind is None:
-        raise ValueError(f"{path}: no [site] or [wireguard] section")
+        raise ValueError(f"{path}: no [site] or [openvpn] section")
     try:
         c = load_config(path) if kind == "site" else load_gateway(path)
     except ValueError as e:

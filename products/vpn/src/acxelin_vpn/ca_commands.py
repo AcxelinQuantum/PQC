@@ -14,7 +14,7 @@ CA_PASS_ENV = "ACXELIN_VPN_CA_PASSPHRASE"
 # One statement of how long a revocation takes, for the CLI and the console (the README and manual say the same).
 REVOCATION = ("A gateway that reads this crl.pem cuts the site's tunnel or the person's connection within 15 seconds; one that "
               "fetches it with crl_url needs up to crl_every (60 s by default) more, and others need a copy. A revoked person's app "
-              "shows it at its next key renewal, within 2 minutes.")
+              "shows it as soon as OpenVPN tries to reconnect, moments later.")
 
 
 def ca_passphrase(root, new=False):
@@ -109,7 +109,7 @@ def add(sub, common):
     p = ca.add_parser("issue", parents=[common], help="issue a key and certificate for a gateway, a site or a person",
                       epilog="example: acxelin-qvpn ca issue site hq.example --san 198.51.100.1 --dir pki --out hq")
     p.add_argument("kind", choices=["site", "server", "client"],
-                   help="site: an IPsec gateway (both ends); server: a service people's computers connect to, the WireGuard gateway or "
+                   help="site: an IPsec gateway (both ends); server: a service people's computers connect to, the OpenVPN gateway or "
                         "the enrollment service (ca serve); client: a person")
     p.add_argument("common_name", help="the gateway, site or person it certifies")
     p.add_argument("--san", action="append", default=[], help="DNS name or IP (repeatable)")

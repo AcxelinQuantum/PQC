@@ -1,4 +1,4 @@
-"""Acxelin QVPN: post-quantum site-to-site IPsec, and WireGuard remote access for people.
+"""Acxelin QVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people.
 
 Key exchange is IKEv2 with a hybrid classical + ML-KEM exchange (RFC 9370), on the initial exchange and on every rekey. The
 `cnsa2-rfc9370` profile is NSA's CNSA 2.0 form for IKEv2 (P-384, then ML-KEM-1024); the older `cnsa2` uses ML-KEM-1024 alone.

@@ -2,8 +2,8 @@
 
 The key agreement tells a restricted person only their networks. That alone is advice: anyone can add a route by hand. The filter is the
 enforcement: for each restricted address (the one the gateway leased to them) every packet from the tunnel that is not going to one of their
-networks is dropped, whether it is forwarded to the office (forward) or aimed at the gateway itself (input). WireGuard already drops packets
-whose source is not the peer's own address, so the source cannot be faked. Linux only (nftables).
+networks is dropped, whether it is forwarded to the office (forward) or aimed at the gateway itself (input). OpenVPN already drops packets
+whose source is not the address it gave that computer, so the source cannot be faked. Linux only (nftables).
 """
 import ipaddress
 import re
@@ -64,7 +64,7 @@ def validate(cfg):
     if cfg.access and cfg.full_tunnel:
         raise ValueError("access cannot be combined with full_tunnel = true: a person who gets all traffic cannot also be limited to some networks; use routes instead")
     if not isinstance(cfg.access, dict):
-        raise ValueError("[wireguard.access] must be a table of name = [networks]")
+        raise ValueError("[openvpn.access] must be a table of name = [networks]")
     union = [ipaddress.ip_network(r) for r in cfg.routes]
     for name, nets in cfg.access.items():
         if cfg.users and name not in cfg.users:

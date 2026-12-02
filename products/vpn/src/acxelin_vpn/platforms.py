@@ -1,37 +1,20 @@
-"""The client's WireGuard tunnel on its own machine, through that platform's official WireGuard tools, and the kill switch.
+"""The kill switch for OpenVPN's full tunnel, and the boot service QVPN 1.x installed.
 
-Linux and macOS use `wg-quick` (wireguard-tools; on macOS from Homebrew, which brings wireguard-go). Windows uses WireGuard for
-Windows as a tunnel service. On all three, the first PSK goes into the tunnel's configuration file (owner-only) and every later
-one is set in place with `wg set`, so a rotation never drops the tunnel.
-
-Kill switch, in full-tunnel mode only: nothing leaves the machine except through the tunnel, WireGuard's own packets to the
-gateway, the key agreement with the gateway, loopback and DHCP. Linux: an iptables chain. macOS: a pf anchor inside Apple's.
-Windows: WireGuard for Windows' own "block untunneled traffic", which it switches on for a full-tunnel configuration. The Linux
-and macOS rules stay while the tunnel is briefly down to agree new keys (after a long sleep); the Windows ones go with the tunnel.
+Kill switch, in full-tunnel mode only: nothing leaves the machine except through the tunnel, OpenVPN's own packets to the gateway,
+loopback and DHCP. Linux: an iptables chain. macOS: a pf anchor inside Apple's. Windows: Windows Firewall, blocking outbound
+traffic by default until the switch is lifted. The rules stay while OpenVPN reconnects.
 """
 import html
 import os
 import platform
-import shutil
-import socket
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
 from acxelin_core.files import protected_location, write
 
 
-FULL = ["0.0.0.0/0", "::/0"]
-SECRET = object()
-INSTALL = {"Linux": "install wireguard-tools (apt install wireguard-tools)", "Darwin": "install wireguard-tools (brew install wireguard-tools)",
-           "Windows": "install WireGuard for Windows from https://www.wireguard.com/install/"}
-EXTRA_PATH = {"Darwin": ["/opt/homebrew/bin", "/usr/local/bin"],
-              "Windows": [str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "WireGuard")]}
-
-
-class WGError(Exception):
+class ToolError(Exception):
     pass
 
 
@@ -39,63 +22,17 @@ def system():
     return platform.system()
 
 
-def find(tool):
-    """A tool on PATH, or where the platform's WireGuard installer puts it (services start with a short PATH)."""
-    extra = EXTRA_PATH.get(system(), [])
-    return shutil.which(tool) or shutil.which(tool, path=os.pathsep.join(extra)) or tool
-
-
-def run(cmd, secret=None, env=None):
-    """Run a tool; a secret goes through an owner-only temporary file named where SECRET stands. Returns stdout and stderr."""
-    name = None
+def run(cmd):
+    """Run a system tool (iptables, pfctl, PowerShell, a service manager); returns its stdout and stderr."""
     try:
-        if secret:
-            fd, name = tempfile.mkstemp()
-            with os.fdopen(fd, "w") as f:
-                f.write(secret + "\n")
-        full = os.environ | {"PATH": os.pathsep.join(EXTRA_PATH.get(system(), []) + [os.environ.get("PATH", "")])} | (env or {})
-        r = subprocess.run([name if a is SECRET else a for a in cmd], capture_output=True, text=True, timeout=60, env=full)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
-        raise WGError(f"{Path(cmd[0]).name} is not installed: {INSTALL.get(system(), 'install wireguard-tools')}") from None
+        raise ToolError(f"{Path(cmd[0]).name} is not installed on this machine") from None
     except subprocess.TimeoutExpired:
-        raise WGError(f"{Path(cmd[0]).name} {cmd[1] if len(cmd) > 1 else ''} gave no answer within 60 s") from None
-    finally:
-        if name:
-            os.unlink(name)
+        raise ToolError(f"{Path(cmd[0]).name} {cmd[1] if len(cmd) > 1 else ''} gave no answer within 60 s") from None
     if r.returncode:
-        raise WGError(f"{Path(cmd[0]).name} {cmd[1] if len(cmd) > 1 else ''}: {(r.stderr or r.stdout).strip() or r.returncode}")
+        raise ToolError(f"{Path(cmd[0]).name} {cmd[1] if len(cmd) > 1 else ''}: {(r.stderr or r.stdout).strip() or r.returncode}")
     return r.stdout + r.stderr
-
-
-class WG:
-    """The `wg` tool, which drives the Linux kernel module, wireguard-go and WireGuard for Windows alike."""
-
-    def __init__(self, interface, tool="wg", runner=run):
-        self.interface, self.tool, self.runner = interface, tool, runner
-
-    def run(self, *args, secret=None):
-        return self.runner([self.tool, *args], secret)
-
-    def set_private_key(self, key, listen_port=None):
-        self.run("set", self.interface, "private-key", SECRET, *(["listen-port", str(listen_port)] if listen_port else []), secret=key)
-
-    def set_peer(self, public, psk, allowed_ips, endpoint=None, keepalive=None):
-        extra = (["endpoint", endpoint] if endpoint else []) + (["persistent-keepalive", str(keepalive)] if keepalive else [])
-        self.run("set", self.interface, "peer", public, "preshared-key", SECRET, "allowed-ips", ",".join(allowed_ips), *extra, secret=psk)
-
-    def set_psk(self, public, psk):
-        self.run("set", self.interface, "peer", public, "preshared-key", SECRET, secret=psk)
-
-    def remove_peer(self, public):
-        self.run("set", self.interface, "peer", public, "remove")
-
-    def peers(self):
-        out = {}
-        for line in self.run("show", self.interface, "dump").splitlines()[1:]:
-            pub, psk, endpoint, allowed, handshake, rx, tx, _ = line.split("\t")
-            out[pub] = {"endpoint": None if endpoint == "(none)" else endpoint, "allowed_ips": allowed.split(","), "psk": psk != "(none)",
-                        "latest_handshake": int(handshake), "rx_bytes": int(rx), "tx_bytes": int(tx)}
-        return out
 
 
 def ipv6():
@@ -103,143 +40,54 @@ def ipv6():
     return system() != "Linux" or Path("/proc/net/if_inet6").exists()
 
 
-def addresses(host):
-    return sorted({a[4][0] for a in socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM)})
-
-
-class Tunnel:
-    """wg-quick on Linux and macOS. `folder` holds the tunnel's configuration file, which is owner-only and holds its keys."""
-
-    def __init__(self, name, folder, runner=run):
-        self.name, self.folder, self.runner = name, Path(folder), runner
-        self.up_ = False
-
-    @property
-    def config(self):
-        return self.folder / f"{self.name}.conf"
-
-    def env(self):
-        go = os.environ.get("ACXELIN_WIREGUARD_GO")
-        return {"WG_QUICK_USERSPACE_IMPLEMENTATION": go, "WG_I_PREFER_BUGGY_USERSPACE_TO_POLISHED_KMOD": "1"} if go else {}
-
-    def device(self):
-        return self.name
-
-    def routes(self, routes):
-        return [r for r in routes if ipv6() or ":" not in r]
-
-    def wg(self):
-        return WG(self.device(), find("wg"), self.runner)
-
-    def up(self, text):
-        if self.up_:
-            self.down()
-        write(self.config, text.encode(), secret=True)
-        self.runner([find("wg-quick"), "up", str(self.config)], None, self.env())
-        self.up_ = True
-
-    def down(self):
-        if self.config.exists():
-            try:
-                self.runner([find("wg-quick"), "down", str(self.config)], None, self.env())
-            except WGError:
-                pass  # already down
-        self.up_ = False
-
-    def handshake_age(self, peer):
-        """Seconds since WireGuard last completed a handshake with `peer`, or None before the first one."""
-        for line in self.wg().run("show", self.device(), "latest-handshakes").splitlines():
-            pub, _, ts = line.partition("\t")
-            if pub == peer and int(ts or 0):
-                return time.time() - int(ts)
-        return None
-
-
-class MacTunnel(Tunnel):
-    def device(self):
-        """wg-quick on macOS runs the tunnel on a utun interface and records which one."""
-        return Path(f"/var/run/wireguard/{self.name}.name").read_text().strip()
-
-
-class WindowsTunnel(Tunnel):
-    """WireGuard for Windows: the configuration becomes a tunnel service, which `wg.exe` then drives by name."""
-
-    def up(self, text):
-        if self.up_:
-            self.down()
-        write(self.config, text.encode(), secret=True)
-        self.runner(["icacls", str(self.config), "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"])
-        self.runner([find("wireguard"), "/installtunnelservice", str(self.config)])
-        peers, deadline = text.count("[Peer]"), time.monotonic() + 20
-        while True:  # the service answers before it has applied the configuration; wait until its peers are there
-            try:
-                if len(self.wg().run("show", self.name, "peers").split()) >= peers:
-                    break
-                if time.monotonic() > deadline:
-                    raise WGError(f"WireGuard for Windows did not load the {self.name} tunnel's configuration within 20 seconds")
-            except WGError:
-                if time.monotonic() > deadline:
-                    raise
-            time.sleep(0.5)
-        self.up_ = True
-
-    def down(self):
-        try:
-            self.runner([find("wireguard"), "/uninstalltunnelservice", self.name])
-        except WGError:
-            pass  # not installed
-        self.up_ = False
-
-
 class KillSwitch:
-    """No kill switch of our own: used on Windows, where WireGuard for Windows blocks untunneled traffic itself."""
+    """What every kill switch does: `on` blocks everything but the tunnel `device` and the gateway's (addresses, UDP port); `off` lifts it."""
 
     def __init__(self, folder, runner=run):
         self.folder, self.runner = Path(folder), runner
 
-    def on(self, device, endpoint, keyring):
-        pass
+    def on(self, device, endpoint):
+        raise NotImplementedError
 
     def off(self):
-        pass
+        raise NotImplementedError
 
 
 class LinuxKillSwitch(KillSwitch):
     CHAIN = "ACXELIN-KILLSWITCH"
 
-    def rules(self, device, endpoint, keyring, v6):
+    def rules(self, device, endpoint, v6):
         keep = lambda ip: (":" in ip) == v6
         return ([["-o", "lo", "-j", "ACCEPT"], ["-o", device, "-j", "ACCEPT"],
                  ["-p", "udp", "--dport", "546:547" if v6 else "67:68", "-j", "ACCEPT"]]
                 + [["-d", ip, "-p", "udp", "--dport", str(endpoint[1]), "-j", "ACCEPT"] for ip in endpoint[0] if keep(ip)]
-                + [["-d", ip, "-p", "tcp", "--dport", str(keyring[1]), "-j", "ACCEPT"] for ip in keyring[0] if keep(ip)]
                 + [["-j", "REJECT"]])
 
-    def on(self, device, endpoint, keyring):
+    def on(self, device, endpoint):
         """Fail closed at every instant: the new rules go into a second chain that OUTPUT jumps to before the old one is removed."""
-        if getattr(self, "applied", None) == (device, endpoint, keyring):
+        if getattr(self, "applied", None) == (device, endpoint):
             return
         new = self.CHAIN + "-NEW"
         for tool, v6 in (("iptables", False), ("ip6tables", True))[:2 if ipv6() else 1]:
             self.drop(tool, new)
             self.runner([tool, "-N", new])
-            for rule in self.rules(device, endpoint, keyring, v6):
+            for rule in self.rules(device, endpoint, v6):
                 self.runner([tool, "-A", new, *rule])
             self.runner([tool, "-I", "OUTPUT", "1", "-j", new])
             self.drop(tool, self.CHAIN)
             self.runner([tool, "-E", new, self.CHAIN])
-        self.applied = (device, endpoint, keyring)
+        self.applied = (device, endpoint)
 
     def drop(self, tool, chain):
         try:
             while True:
                 self.runner([tool, "-D", "OUTPUT", "-j", chain])
-        except WGError:
+        except ToolError:
             pass
         for step in ("-F", "-X"):
             try:
                 self.runner([tool, step, chain])
-            except WGError:
+            except ToolError:
                 pass
 
     def off(self):
@@ -266,32 +114,30 @@ class WindowsKillSwitch(KillSwitch):
     def powershell(self, script):
         return self.runner(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
 
-    def on(self, device, endpoint, keyring):
+    def on(self, device, endpoint):
         import ipaddress
         import json
-        if getattr(self, "applied", None) == (device, endpoint, keyring):
+        if getattr(self, "applied", None) == (device, endpoint):
             return
-        for ip in (*endpoint[0], *keyring[0]):
+        for ip in endpoint[0]:
             ipaddress.ip_address(ip)  # refuses anything but an address, which then goes into the script as text
-        ports = (int(endpoint[1]), int(keyring[1]))
+        port = int(endpoint[1])
         if not self.state.exists():
             profiles = json.loads(self.powershell("Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultOutboundAction | ConvertTo-Json") or "[]")
             profiles = [profiles] if isinstance(profiles, dict) else profiles
             if not profiles or not all(p.get("Enabled") in (True, 1) for p in profiles):
-                raise WGError("Windows Firewall is off for at least one network profile, so the kill switch cannot block traffic: turn it on")
+                raise ToolError("Windows Firewall is off for at least one network profile, so the kill switch cannot block traffic: turn it on")
             write(self.state, json.dumps(profiles).encode(), secret=True)
         rule = f"New-NetFirewallRule -Group {ps(self.GROUP)} -Direction Outbound -Action Allow"
         lines = [f"Remove-NetFirewallRule -Group {ps(self.GROUP)} -ErrorAction SilentlyContinue",
                  f"{rule} -DisplayName 'QVPN tunnel' -InterfaceAlias {ps(device)} | Out-Null",
                  f"{rule} -DisplayName 'QVPN loopback' -RemoteAddress '127.0.0.0/8','::1' | Out-Null",
                  f"{rule} -DisplayName 'QVPN DHCP' -Protocol UDP -RemotePort 67 | Out-Null"]
-        lines += [f"{rule} -DisplayName 'QVPN gateway' -RemoteAddress {ps(a)} -Protocol UDP -RemotePort {ports[0]} | Out-Null"
+        lines += [f"{rule} -DisplayName 'QVPN gateway' -RemoteAddress {ps(a)} -Protocol UDP -RemotePort {port} | Out-Null"
                   for a in dict.fromkeys(endpoint[0])]
-        lines += [f"{rule} -DisplayName 'QVPN gateway' -RemoteAddress {ps(a)} -Protocol TCP -RemotePort {ports[1]} | Out-Null"
-                  for a in dict.fromkeys(keyring[0])]
         lines.append("Set-NetFirewallProfile -All -DefaultOutboundAction Block")
         self.powershell("\n".join(lines))
-        self.applied = (device, endpoint, keyring)
+        self.applied = (device, endpoint)
 
     def off(self):
         import json
@@ -321,27 +167,26 @@ class MacKillSwitch(KillSwitch):
         """Flush an anchor and drop the pf reference its token holds; pf stays enabled while another token holds it."""
         try:
             self.runner(["pfctl", "-a", anchor, "-F", "all"])
-        except WGError:
+        except ToolError:
             pass
         if token.exists():
             value = token.read_text().strip()
             try:
                 if value:
                     self.runner(["pfctl", "-X", value])
-            except WGError:
+            except ToolError:
                 pass
             token.unlink()
 
-    def rules(self, device, endpoint, keyring):
+    def rules(self, device, endpoint):
         return "\n".join(["pass out quick on lo0 all", f"pass out quick on {device} all",
                           "pass out quick proto udp from any port 68 to any port 67",
                           *(f"pass out quick proto udp to {ip} port {endpoint[1]}" for ip in endpoint[0]),
-                          *(f"pass out quick proto tcp to {ip} port {keyring[1]}" for ip in keyring[0]),
                           "block drop out quick all"]) + "\n"
 
-    def on(self, device, endpoint, keyring):
+    def on(self, device, endpoint):
         rules = self.folder / "killswitch.pf"
-        write(rules, self.rules(device, endpoint, keyring).encode(), secret=True)
+        write(rules, self.rules(device, endpoint).encode(), secret=True)
         self.runner(["pfctl", "-a", self.ANCHOR, "-f", str(rules)])
         if not self.token.exists():
             out = self.runner(["pfctl", "-E"])
@@ -359,22 +204,18 @@ def folder():
     return Path("/var/run/acxelin-vpn" if system() == "Darwin" else "/run/acxelin-vpn")
 
 
-def this_machine(name, where=None, runner=run):
-    """(tunnel, kill switch) for this operating system."""
+def kill_switch(where=None, runner=run):
+    """This operating system's kill switch, keeping its state in `where`."""
     where = Path(where or folder())
-    kind = system()
-    if kind == "Windows":
-        return WindowsTunnel(name, where, runner), KillSwitch(where, runner)
-    if kind == "Darwin":
-        return MacTunnel(name, where, runner), MacKillSwitch(where, runner)
-    return Tunnel(name, where, runner), LinuxKillSwitch(where, runner)
+    return {"Windows": WindowsKillSwitch, "Darwin": MacKillSwitch}.get(system(), LinuxKillSwitch)(where, runner)
 
 
 SERVICE = "acxelin-vpn"
 
 
 def service(argv, kind=None, name=SERVICE):
-    """(path, contents, commands to start it, commands to remove it) that keep `argv` running from boot, restarted if it stops."""
+    """(path, contents, commands to start it, commands to remove it) of the service that kept `argv` running from boot. QVPN 1.x
+    installed one for its client; 2.0 only removes it (`acxelin-qvpn uninstall`)."""
     kind = kind or system()
     if kind == "Windows":
         base = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Acxelin" / "vpn"  # administrators only; ProgramData lets users make folders
@@ -395,7 +236,7 @@ def service(argv, kind=None, name=SERVICE):
                  f"<key>StandardErrorPath</key><string>/var/log/{name}.log</string>\n</dict></plist>\n")
         return path, plist, [["launchctl", "bootstrap", "system", str(path)]], [["launchctl", "bootout", f"system/{label}"]]
     path = Path(f"/etc/systemd/system/{name}.service")
-    unit = (f"[Unit]\nDescription=Acxelin QVPN client (WireGuard with a PSK from ML-DSA mutual TLS)\nAfter=network-online.target\n"
+    unit = (f"[Unit]\nDescription=Acxelin QVPN client\nAfter=network-online.target\n"
             f"Wants=network-online.target\n\n[Service]\nExecStart={subprocess.list2cmdline(argv)}\nRestart=always\nRestartSec=5\n\n"
             f"[Install]\nWantedBy=multi-user.target\n")
     return (path, unit, [["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", name]],
@@ -432,15 +273,6 @@ def require_protected_code(what, interpreter=None):
                             "from there: run sudo acxelin-qvpn app in Terminal instead." if sys.platform == "darwin" else ""))
 
 
-def install(argv, runner=run):
-    require_protected_code("Starting the VPN when this computer starts", argv[0])
-    path, text, start, _ = service(argv)
-    write(path, text.encode())
-    for cmd in start:
-        runner(cmd)
-    return path
-
-
 def uninstall(runner=run):
     return remove(SERVICE, runner)
 
@@ -450,7 +282,7 @@ def remove(name, runner=run):
     for cmd in stop:
         try:
             runner(cmd)
-        except WGError:
+        except ToolError:
             pass
     if path.exists():
         path.unlink()

@@ -180,8 +180,8 @@ The films never use "unbreakable", "military-grade" or "100% secure", or any spe
 ## Production notes
 
 - **QVPN "Protected":** this shot needs a real tunnel.
-  - The recording laptop needs WireGuard for Windows (a system-wide install, so the owner's decision) or a Linux desktop with WireGuard joined to a gateway.
-  - Without it, the app honestly shows "Keys agreed, not protected", and the shot at 2:15 can't be filmed as written.
+  - The recording laptop needs OpenVPN 2.7 (a system-wide install, so the owner's decision) joined to an OpenVPN gateway.
+  - Without it, the app honestly shows "Connecting" or "Not protected", and the shot at 2:15 can't be filmed as written.
 - **Revocation shots (QGuard 2:45, QVPN 2:55):** these show the real elapsed time on screen rather than hiding the wait. The edit can shorten the wait, but the marker keeps the true time.
 - **QGuard terminals:** these use curl with OpenSSL 3.5 in a container, because Windows' own curl can't do quantum-safe key exchange.
 - **Breathers:** keep them. They are the gaps that stop the films feeling crowded.

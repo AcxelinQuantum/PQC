@@ -1,30 +1,26 @@
-# acxelin-qvpn gateway --config config/gateway.toml
-# The gateway certificate is a server (or site) certificate named after `name`; users get client certificates from the same CA.
-[wireguard]
+# acxelin-qvpn gateway --config config/gateway.toml   (Linux, as root, with OpenVPN 2.7+ and OpenSSL 3.5+)
+# The gateway certificate is a server certificate named after `name`; people get client certificates from the same CA.
+[openvpn]
 name = "vpn.acme.example"
-endpoint = "vpn.acme.example:51820"     # where clients send WireGuard UDP
-keyring_listen = "0.0.0.0:7444"         # post-quantum mutual TLS key agreement (7444: the HQ site already uses 7443)
-pool = "10.99.0.0/24"                   # the gateway is 10.99.0.1; each user keeps one address
-routes = ["192.168.10.0/24"]            # networks behind the gateway, routed through the tunnel
-# full_tunnel = true                    # instead: all of the laptops' traffic, forwarded with NAT; laptops get a kill switch
+endpoint = "vpn.acme.example:1194"      # what computers connect to (UDP); written into invitations and profiles
+listen = "0.0.0.0:1194"
+pool = "10.99.0.0/24"                   # the gateway is 10.99.0.1; each person keeps one address
+routes = ["192.168.10.0/24"]            # IPv4 networks behind the gateway, pushed to computers
+# full_tunnel = true                    # instead: all of the computers' traffic goes through the gateway
 dns = ["192.168.10.53"]
 cert = "/etc/acxelin-vpn/vpn/chain.pem"
 key = "/etc/acxelin-vpn/vpn/key.pem"
 ca = "/etc/acxelin-vpn/ca.crt"
 crl = "/etc/acxelin-vpn/crl.pem"
 # crl_url = "http://ca.internal:8080/crl.pem"   # when the CA runs elsewhere: fetched every crl_every (60) seconds into crl
-interface = "wg0"
-listen_port = 51820
-private_key = "/etc/acxelin-vpn/vpn/wireguard.key"
-state = "/var/lib/acxelin-vpn/wireguard-state.json"
-rotate_minutes = 2
-# outage_grace_minutes = 30            # off (0) by default. If key agreement stops (an outage), keep a silent laptop on its last keys for up to 30 minutes
-#                                      # past the normal limit (6.5 minutes), while the CRL is usable and does not list it. Hard cap, 0-1440; needs crl
-users = []                              # empty: any client certificate of the CA; or a list of common names
-metrics = "127.0.0.1:9102"                # the HQ site's status is on 9101
+state = "/var/lib/acxelin-vpn/openvpn-state.json"
+management = "127.0.0.1:7505"           # OpenVPN's management interface: loopback only, password-protected at each start
+cnsa2_only = false                      # true: only ML-KEM-1024 and ML-DSA-87; 1.x computers then need new certificates
+users = []                              # empty: any client certificate of the CA; or a list of names
+metrics = "127.0.0.1:9102"
 
-[wireguard.sites]                       # clients that are branch sites, and the subnets behind them
-"branch.acme.example" = ["192.168.20.0/24"]
+[openvpn.sites]                         # computers that are branch sites, and the IPv4 subnets behind them
+# "branch.acme.example" = ["192.168.20.0/24"]
 
-[wireguard.access]                      # optional: give a person only some of the routes (and keep them away from other people and the gateway). Linux gateways enforce it with nftables
+[openvpn.access]                        # optional: give a person only some of the routes (enforced with nftables)
 # "alice@acme.example" = ["192.168.10.0/24"]

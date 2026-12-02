@@ -14,7 +14,7 @@ from acxelin_core.pki import est
 from acxelin_core.pki.est import Service
 
 from acxelin_vpn import audit, cli, console as vc
-from acxelin_vpn.wireguard import Client
+from acxelin_vpn.openvpn import Client
 
 PASS = "audit-ca-pass-77c1"
 
@@ -86,32 +86,10 @@ def test_the_people_page_shows_what_the_command_line_did_and_the_console_writes_
     assert [x["action"] for x in lines(home / "ca/audit.jsonl")] == ["invite", "revoke"]
 
 
-class Tunnel:
-    up_ = False
-
+class KillSwitch:
     def __init__(self, folder):
         self.folder = folder
 
-    def routes(self, routes):
-        return routes
-
-    def up(self, text):
-        self.up_ = True
-
-    def down(self):
-        self.up_ = False
-
-    def wg(self):
-        return self
-
-    def set_psk(self, *a):
-        pass
-
-    def device(self):
-        return "wg0"
-
-
-class KillSwitch:
     def on(self, *a):
         pass
 
@@ -120,15 +98,17 @@ class KillSwitch:
 
 
 def test_kill_switch_changes_are_recorded_on_the_computer_once_per_change(tmp_path):
-    CA.init(tmp_path / "ca", "VPN Root").issue("alice", "client", out=tmp_path / "alice")
-    c = Client("192.0.2.7:7443", tmp_path / "alice", tunnel=Tunnel(tmp_path / "state"), kill_switch=KillSwitch())
-    (tmp_path / "state").mkdir()
-    full = {"address": "10.99.0.2/24", "routes": ["0.0.0.0/0"], "dns": [], "endpoint": "203.0.113.1:51820", "gateway_public": "A" * 43 + "="}
+    ca = CA.init(tmp_path / "ca", "VPN Root")
+    ca.issue("alice", "client", out=tmp_path / "alice")
+    c = Client("vpn.acme", "127.0.0.1:1194", tmp_path / "alice", kill_switch=KillSwitch(tmp_path / "state"))
+    c.adapter = lambda: "tun0"
+    c.feed("PUSH: Received control message: 'PUSH_REPLY,redirect-gateway def1,ifconfig 10.99.0.2 255.255.255.0'")
     for _ in range(3):
-        c.apply(full, "B" * 43 + "=")
-    c.apply(full | {"routes": ["10.99.0.0/24"]}, "C" * 43 + "=")
+        c.feed("Initialization Sequence Completed")
+    c.feed("PUSH: Received control message: 'PUSH_REPLY,route 10.99.0.0 255.255.255.0,ifconfig 10.99.0.2 255.255.255.0'")
+    c.feed("Initialization Sequence Completed")
     c.close()
     got = lines(tmp_path / "state/audit.jsonl")
     assert [x["action"] for x in got] == ["kill switch on", "kill switch off"]
-    assert got[0]["device"] == "alice" and "B" * 43 not in (tmp_path / "state/audit.jsonl").read_text()
+    assert got[0]["device"] == "alice" and set(got[0]) == {"time", "action", "device"}
     assert c.status()["kill_switch_changed"]["action"] == "kill switch off"

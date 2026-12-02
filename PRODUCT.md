@@ -18,7 +18,7 @@ Acxelin Quantum sells post-quantum security products, each standalone, so a cust
 
 - Acxelin QReadiness + CBOM: finds the cryptography an organisation depends on, shows what a quantum computer breaks, ranks what to migrate first, writes a CycloneDX 1.6 CBOM.
 - Acxelin QGuard: post-quantum TLS 1.3 and mutual TLS in front of services that do not change, with QCertificate, its own ML-DSA certificate authority.
-- Acxelin QVPN: post-quantum site-to-site IPsec and WireGuard remote access with a desktop app.
+- Acxelin QVPN: post-quantum site-to-site IPsec and OpenVPN remote access with a desktop app.
 
 The website's job: a short showcase that lets a visitor see, within a minute, which product answers their problem and that it really works. Installation and the manual ship in each release folder, not on the site.
 

@@ -1,25 +1,23 @@
-"""IPsec and WireGuard agree keys through one module: the same mutual TLS session, message framing and exporter, with only
-the label, context and length differing. The labels and contexts are pinned to what deployed gateways use."""
+"""IPsec sites agree keys through one module: the same mutual TLS session, message framing and exporter. The
+label and context are pinned to what deployed gateways use."""
 import inspect
 
 import pytest
 from acxelin_core import tls
 from acxelin_core.pki import CA
 
-from acxelin_vpn import agreement, controller, wireguard
+from acxelin_vpn import agreement, controller
 
 
 def test_labels_and_contexts_are_pinned():
-    assert (agreement.IPSEC, agreement.WIREGUARD) == ("EXPORTER-pqcsuite-ipsec-v1", "EXPORTER-pqcsuite-wireguard-v1")
+    assert agreement.IPSEC == "EXPORTER-pqcsuite-ipsec-v1"
     assert agreement.ipsec_context("hq.acme", "branch.acme", "0123456789ab") == b"branch.acme|hq.acme|0123456789ab"
-    assert agreement.wireguard_context("gw", "alice", "t", "C=", "G=") == b"gw|alice|t|C=|G="
-    assert (controller.LABEL, controller.context, wireguard.LABEL, wireguard.context) == (
-        agreement.IPSEC, agreement.ipsec_context, agreement.WIREGUARD, agreement.wireguard_context)
+    assert (controller.LABEL, controller.context) == (agreement.IPSEC, agreement.ipsec_context)
     assert agreement.TAG.match(agreement.new_tag()) and not agreement.TAG.match("../x")
 
 
-def test_neither_data_plane_has_its_own_copy_of_the_agreement():
-    for mod in (controller, wireguard):
+def test_the_sites_have_no_copy_of_the_agreement_of_their_own():
+    for mod in (controller,):
         src = inspect.getsource(mod)
         for own in (".export(", "client_context(", "server_context(", "tls.connect(", "Server("):
             assert own not in src, f"{mod.__name__} does {own} itself"
