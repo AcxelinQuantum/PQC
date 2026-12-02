@@ -2,6 +2,8 @@
 
 ## 2.0.0
 
+- Remote MCP: a flood of invalid tokens no longer locks out people already signed in. A token that passed introspection before is checked again once the 60-second budget is spent; only a token never seen before waits for the next minute. A malformed or slow identity-provider reply is an invalid token (401), never a 500, and a whole exchange has an 8-second deadline. The public metadata is served without checking a token, and a resource URL written with `:443` works.
+- MCP refusals add `cooldown`, `scope_invalid` and `busy`, so an assistant is told what to do next. `RATE_LIMITED` says how many seconds to wait (`retry_after`), and a `Gate` can keep a separate `budget`.
 - ALPN: `Context.set_alpn(protocols)` offers them (client) or agrees the first of them the client offers (server, none when it
   offers none of them); `Connection.alpn` is what was agreed. Nothing changes for contexts that do not call it.
 - `update`: finds a product's newest GitHub release, checks at most once a day (cached; `ACXELIN_NO_UPDATE_CHECK=1` turns it off), and installs a release only when its archive carries a valid ML-DSA-87 signature by the release key in `assets/release-key.pem` and every file matches `SHA256SUMS`. Consoles take an `update.Notice` with `App.offer`, which adds the corner notice and its button.

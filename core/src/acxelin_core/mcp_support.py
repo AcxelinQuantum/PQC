@@ -69,25 +69,30 @@ REFUSALS = {
     "needs_approval": ("A person must approve this first: on the operator's machine they run "
                        "`acxelin-qverify challenge-approve TARGET_ID`, then ask again. Approvals expire and count runs."),
     "stale_cursor": "That page cursor has expired or belongs to another query; call again without a cursor.",
+    "cooldown": "That target is in its one-minute cooldown after the last test; wait a minute, then ask again.",
+    "scope_invalid": "The operator's Challenge scope file has an error; the operator must fix it, then ask again.",
+    "busy": "Another scan or check is still running here; wait for it to finish, then ask again.",
 }
 
 
 class Refused(ValueError):
     """A refusal an assistant can act on: one of REFUSALS, in fixed words, never echoing what it sent."""
 
-    def __init__(self, reason, expected=()):
+    def __init__(self, reason, expected=(), detail=None):
         if reason not in REFUSALS:
             raise ValueError(f"unknown refusal reason {reason!r}")
         super().__init__(REFUSALS[reason])
         self.reason, self.expected = reason, list(expected)  # the tool's own declared fields, never what was sent
+        self.detail = detail  # for the operator's command line only; an MCP client gets the fixed words
 
 
 class Gate:
-    def __init__(self, audit, limit=30, window=60):
+    def __init__(self, audit, limit=30, window=60, budget=None):
+        """`budget` names a separate count in the same audit log, so cheap reads need not share a budget with costly calls."""
         self.audit = audit
         self.limit = limit
         self.window = window
-        self.state = audit.with_suffix(".rate")
+        self.state = audit.with_suffix(f".{budget}.rate" if budget else ".rate")
 
     def _audit(self, call_id, name, action):
         self.audit.parent.mkdir(parents=True, exist_ok=True)
@@ -110,16 +115,17 @@ class Gate:
                 raise OSError("Rate state could not be read") from error
             if len(recent) >= self.limit:
                 self._audit(call_id, name, "RATE_LIMITED")
-                return False
+                return max(1, int(sorted(recent)[-self.limit] + self.window - now) + 1)  # seconds until a slot frees
             write(self.state, json.dumps(recent + [now]).encode(), secret=True)
             self._audit(call_id, name, "STARTED")
-            return True
+            return 0
 
     def call(self, name, operation):
         call_id = secrets.token_hex(8)
         try:
-            if not self._admit(call_id, name):
-                return verdict("RATE_LIMITED", "Tool call budget exhausted.", audit_id=call_id)
+            wait = self._admit(call_id, name)
+            if wait:
+                return verdict("RATE_LIMITED", f"Tool call budget exhausted; try again in {wait} s.", audit_id=call_id, retry_after=wait)
             try:
                 result = operation()
             except Refused as e:

@@ -288,3 +288,81 @@ def test_load_refuses_a_secret_or_key_others_can_read(tmp_path):
                 load(config)
         os.chmod(tmp_path / name, 0o600)
     assert load(config).secret == "fixture-secret"
+
+
+def test_a_user_known_before_a_token_flood_keeps_working_after_its_cache_lapses(tmp_path, monkeypatch):
+    """Junk tokens spend the budget for unknown tokens; a token that was valid before is rechecked anyway, so a flood cannot
+    lock signed-in users out once their 60-second cache lapses. A brand-new token waits for the next minute."""
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    settings = Settings(RESOURCE, ISSUER, ISSUER + "/introspect", "resource", "secret", {"alice": tmp_path, "bob": tmp_path}, 8040)
+    seen = []
+
+    def lookup(token):
+        seen.append(token)
+        hour = int(time.time()) + 3600  # tokens that outlive the clock jump below
+        return (active("alice", exp=hour) if token == "alice-token" else active("bob", exp=hour) if token == "bob-token"
+                else {"active": False})
+
+    app = build(settings, "Fixtures", SPECS, lambda home, tool, args: {"verdict": "OK", "summary": "OK."}, lookup)
+    with TestClient(peer_app(app), base_url="https://verify.example") as http:
+        call = poster(http)
+        assert call("alice-token", "127.0.0.1").status_code == 200
+        clock[0] += 61
+        for n in range(30):
+            call(f"junk-{n}", "127.0.0.1")
+        assert call("alice-token", "127.0.0.1").status_code == 200 and seen[-1] == "alice-token", "rechecked, not locked out"
+        assert call("bob-token", "127.0.0.1").status_code == 401 and "bob-token" not in seen
+
+
+def test_a_broken_identity_provider_reply_is_refused_not_an_error(tmp_path):
+    from acxelin_core import mcp_remote
+
+    replies = {"garbage": b"NOT-HTTP\r\n\r\n", "trickle": None}
+    for kind, reply in replies.items():
+        listener = socket.create_server(("127.0.0.1", 0))
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(65536)
+                if reply:
+                    conn.sendall(reply)
+                else:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+                    for _ in range(30):
+                        try:
+                            conn.sendall(b" ")
+                        except OSError:
+                            return
+                        time.sleep(0.5)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        settings = Settings(RESOURCE, ISSUER, f"http://127.0.0.1:{listener.getsockname()[1]}/introspect", "resource", "secret",
+                            {"alice": tmp_path}, 8040)
+        started = time.monotonic()
+        assert mcp_remote.introspect(settings, "token") is None, kind
+        assert time.monotonic() - started < mcp_remote.DEADLINE + 2, f"{kind}: the whole exchange has a deadline"
+        listener.close()
+
+
+def test_metadata_is_served_without_checking_a_token(tmp_path):
+    settings = Settings(RESOURCE, ISSUER, ISSUER + "/introspect", "resource", "secret", {"alice": tmp_path}, 8040)
+    seen = []
+    app = build(settings, "Fixtures", SPECS, lambda home, tool, args: {"verdict": "OK", "summary": "OK."},
+                lambda token: seen.append(token) or {"active": False})
+    with TestClient(peer_app(app), base_url="https://verify.example") as http:
+        response = http.get("/.well-known/oauth-protected-resource/mcp", headers={"Authorization": "Bearer junk"})
+        assert response.status_code == 200 and seen == []
+
+
+def test_a_resource_url_that_names_the_default_port_accepts_the_usual_host(tmp_path):
+    config = remote_config(tmp_path)
+    config.write_text(config.read_text(encoding="utf-8").replace(RESOURCE, "https://verify.example:443/mcp"), encoding="utf-8")
+    settings = load(config)
+    assert settings.resource == RESOURCE, "the resource is kept in the form clients and tokens use"
+    app = build(settings, "Fixtures", SPECS, lambda home, tool, args: {"verdict": "OK", "summary": "OK."},
+                lambda token: active("alice-subject"))
+    with TestClient(peer_app(app), base_url="https://verify.example") as http:
+        assert poster(http)("alice-token").status_code == 200

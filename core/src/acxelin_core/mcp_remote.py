@@ -20,6 +20,7 @@ from .mcp_support import stdio_server, verdict
 
 SCOPE = "mcp:read"
 INTROSPECTIONS, ATTEMPTS, CALLS, SKEW = 16, 30, 8, 60
+DEADLINE = 8  # seconds for a whole introspection exchange, however slowly the reply arrives
 peer = ContextVar("peer", default="")
 
 
@@ -93,7 +94,8 @@ def load(path):
         secret = stream.read(4097).strip()
     if not secret or len(secret) > 4096:
         raise ValueError("Invalid introspection client secret file.")
-    return Settings(settings["resource"], settings["issuer"], settings["introspection"], identity, secret, workspaces,
+    canonical = resource._replace(netloc=authority(resource.netloc)).geturl()  # tokens and clients name it without :443
+    return Settings(canonical, settings["issuer"], settings["introspection"], identity, secret, workspaces,
                     settings["port"], local_file("certificate"), local_file("key"))
 
 
@@ -107,11 +109,19 @@ def introspect(settings, token):
     body = urlencode({"token": token, "token_type_hint": "access_token"}).encode("ascii")
     request = Request(settings.introspection, body, {"Authorization": "Basic " + credentials, "Accept": "application/json",
                                                     "Content-Type": "application/x-www-form-urlencoded"})
+    deadline = time.monotonic() + DEADLINE
     try:
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=4) as response:
-            data = response.read(32769)
+            data = b""
+            while len(data) <= 32768:
+                if time.monotonic() > deadline:
+                    return None
+                chunk = response.read1(4096)
+                if not chunk:
+                    break
+                data += chunk
         return json.loads(data) if len(data) <= 32768 else None
-    except (OSError, ValueError, RecursionError):
+    except Exception:  # any malformed, slow or failed exchange is simply no valid token: never a 500
         return None
 
 
@@ -137,11 +147,17 @@ def token_claims(settings, data, token):
                        resource=settings.resource, subject=subject, claims={"iss": settings.issuer})
 
 
+def authority(value):
+    """A host[:port] as clients send it: lower case, without HTTPS's default port."""
+    value = value.lower()
+    return value[:-4] if value.endswith(":443") else value
+
+
 class Boundary:
     def __init__(self, app, resource):
         self.app = app
         parsed = https_url(resource)
-        self.host = parsed.netloc.lower()
+        self.host = authority(parsed.netloc)
         self.origin = "https://" + self.host
 
     async def __call__(self, scope, receive, send):
@@ -152,7 +168,8 @@ class Boundary:
             peer.set((scope.get("client") or ("",))[0])
             headers = Headers(scope=scope)
             hosts, origins = headers.getlist("host"), headers.getlist("origin")
-            status = (421 if len(hosts) != 1 or hosts[0].lower() != self.host else
+            origins = ["https://" + authority(o[8:]) if o.lower().startswith("https://") else o for o in origins]
+            status = (421 if len(hosts) != 1 or authority(hosts[0]) != self.host else
                       403 if origins and origins != [self.origin] else
                       400 if scope["scheme"] != "https" else None)
             if status is not None:
@@ -173,7 +190,7 @@ def build(settings, name, specs, product, lookup=None, **server_info):
     from starlette.routing import Route
 
     capacity, calls = asyncio.Semaphore(INTROSPECTIONS), threading.BoundedSemaphore(CALLS)
-    valid, refused, attempts = {}, {}, {}
+    valid, known, refused, attempts = {}, {}, {}, {}
 
     def remember(table, key, value, until):
         if key not in table and len(table) >= 1024:
@@ -201,15 +218,25 @@ def build(settings, name, specs, product, lookup=None, **server_info):
                 return None
             if capacity.locked() or not admitted(peer.get()):
                 cached = recall(valid, key)
-                return token_claims(settings, cached, token) if cached else None
-            async with capacity:
-                data = await asyncio.to_thread(lookup or (lambda value: introspect(settings, value)), token)
+                if cached:
+                    return token_claims(settings, cached, token)
+                if not recall(known, key):  # an unknown token waits for the budget; a known one is rechecked regardless
+                    return None
+            try:
+                async with capacity:
+                    data = await asyncio.wait_for(asyncio.to_thread(lookup or (lambda value: introspect(settings, value)), token),
+                                                  DEADLINE + 2)
+            except asyncio.TimeoutError:
+                return None
             claims = token_claims(settings, data, token)
             valid.pop(key, None)
             if claims:
                 remember(valid, key, data, min(claims.expires_at, time.time() + 60))
-            elif isinstance(data, dict):
-                remember(refused, key, True, time.time() + 30)
+                remember(known, key, True, claims.expires_at)
+            else:
+                known.pop(key, None)
+                if isinstance(data, dict):
+                    remember(refused, key, True, time.time() + 30)
             return claims
 
     def invoke(name, args):
@@ -236,13 +263,11 @@ def build(settings, name, specs, product, lookup=None, **server_info):
         async with manager.run():
             yield
 
-    routes = [Route("/mcp", transport)]
+    # Tokens are checked on /mcp only: the public metadata never spends an introspection.
+    authenticated = AuthenticationMiddleware(AuthContextMiddleware(transport), backend=BearerAuthBackend(Verifier(), resource_server_url=resource))
+    routes = [Route("/mcp", authenticated)]
     routes += create_protected_resource_routes(resource, [issuer], [SCOPE])
-    return Starlette(routes=routes, lifespan=lifespan, middleware=[
-        Middleware(Boundary, resource=settings.resource),
-        Middleware(AuthenticationMiddleware, backend=BearerAuthBackend(Verifier(), resource_server_url=resource)),
-        Middleware(AuthContextMiddleware),
-    ])
+    return Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(Boundary, resource=settings.resource)])
 
 
 def serve(settings, name, specs, product, **server_info):

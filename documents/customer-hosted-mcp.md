@@ -1,7 +1,8 @@
 # Customer-hosted MCP
 
 QReadiness and QVerify can serve saved evidence through Streamable HTTP over HTTPS. Run the service under an account
-that can read only the workspaces it serves. The operator configures an external OAuth authorization server and makes
+that can reach only the workspaces it serves, with write access to them: it keeps its audit log, rate state, page-cursor
+key and locks there. The operator configures an external OAuth authorization server and makes
 the HTTPS resource reachable from the approved connector. Each authorization subject maps to a separate workspace.
 QReadiness exposes projects, findings, compliance, changes, and CBOM evidence. QVerify exposes saved Verify and Challenge
 reports and permitted Challenge case metadata.
@@ -44,10 +45,13 @@ The process listens on loopback and uses TLS directly. Configure your ingress or
 `Host` value and verify the origin TLS certificate. Route the resource and `/.well-known/oauth-protected-resource/mcp`
 to the same service. Allow traffic only for approved connectors where your ingress supports it, and set ingress rate
 limits. The server checks the HTTPS scheme and exact Host and Origin, presents protected resource metadata, and checks
-token activity, expiry, not-before, issuer, audience, subject, and scope at each request. Each client address may
-start 30 introspections a minute and 16 run at once; past either limit only a token that passed introspection in the
-last 60 seconds is accepted, so a revoked token can be honoured for up to a minute while the server is under load.
-Behind an ingress every request shares the ingress's address, so its own rate limits matter. At most 8 tool calls run
+token activity, expiry, not-before, issuer, audience, subject, and scope at each request. The server binds to
+127.0.0.1, so behind your ingress every request comes from one address and these limits are global: 30 introspections a
+minute and 16 at once. Past either limit a token that passed introspection in the last 60 seconds is served from that
+check, and a token that passed it earlier is checked again anyway, so people already signed in keep working; a token
+the server has not seen before waits for the next minute. A revoked token can therefore be honoured for up to a minute.
+A whole introspection exchange is limited to 8 seconds, and a malformed reply counts as an invalid token. Set rate
+limits at your ingress too: they are what keeps a flood of invalid tokens from delaying new sign-ins. At most 8 tool calls run
 at once across all workspaces. Workspace tools also apply the local audit
 and rate budget. OAuth tokens and console session tokens are separate.
 
