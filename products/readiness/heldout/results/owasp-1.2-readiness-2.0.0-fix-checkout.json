@@ -1,0 +1,589 @@
+{
+ "protocol": "products/readiness/heldout/PROTOCOL.md",
+ "readiness_version": "2.0.0",
+ "readiness_commit": "cedba7b8de4b999c9e504472874d8ba7d1c1ef96",
+ "benchmark": "OWASP Benchmark for Java v1.2",
+ "benchmark_commit": "f40c618c5a709afce350ef06ed2899c85cf586e9",
+ "evaluation": "whole checkout: the tests plus the checkout's configuration files",
+ "layouts": [
+  "neutral",
+  "original"
+ ],
+ "rules": {
+  "strict": [
+   "critical"
+  ],
+  "broad": [
+   "critical",
+   "high"
+  ]
+ },
+ "population": {
+  "hash": 236,
+  "crypto": 246
+ },
+ "results": {
+  "neutral": {
+   "coverage": 100,
+   "files_scanned": 482,
+   "configuration_files": [
+    "src/main/resources/benchmark.properties",
+    "src/main/resources/ESAPI.properties",
+    "src/main/resources/log4j.properties",
+    "src/main/resources/thing.properties",
+    "src/main/resources/validation.properties"
+   ],
+   "strict": {
+    "overall": {
+     "confusion": {
+      "tp": 259,
+      "fn": 0,
+      "fp": 0,
+      "tn": 223
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.985384353161752,
+        0.9999999999999999
+       ],
+       "k": 259,
+       "n": 259
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.985384353161752,
+        0.9999999999999999
+       ],
+       "k": 259,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9920928961208757,
+        1.0
+       ],
+       "k": 482,
+       "n": 482
+      },
+      "f1": 1.0
+     },
+     "missed": [],
+     "false_alarms": []
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 0,
+      "tn": 116
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9846238576762238,
+        1.0
+       ],
+       "k": 246,
+       "n": 246
+      },
+      "f1": 1.0
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 129,
+      "fn": 0,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9839827619562244,
+        0.9999999999999999
+       ],
+       "k": 236,
+       "n": 236
+      },
+      "f1": 1.0
+     }
+    }
+   },
+   "broad": {
+    "overall": {
+     "confusion": {
+      "tp": 259,
+      "fn": 0,
+      "fp": 27,
+      "tn": 196
+     },
+     "rates": {
+      "precision": {
+       "value": 0.9055944055944056,
+       "ci95": [
+        0.866129931354856,
+        0.9343072729664008
+       ],
+       "k": 259,
+       "n": 286
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.985384353161752,
+        0.9999999999999999
+       ],
+       "k": 259,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 0.9439834024896265,
+       "ci95": [
+        0.9197256798111519,
+        0.961219879399916
+       ],
+       "k": 455,
+       "n": 482
+      },
+      "f1": 0.9504587155963303
+     },
+     "missed": [],
+     "false_alarms": [
+      "BenchmarkTest00059",
+      "BenchmarkTest00127",
+      "BenchmarkTest00128",
+      "BenchmarkTest00129",
+      "BenchmarkTest00130",
+      "BenchmarkTest00213",
+      "BenchmarkTest00214",
+      "BenchmarkTest00357",
+      "BenchmarkTest00358",
+      "BenchmarkTest00450",
+      "BenchmarkTest00451",
+      "BenchmarkTest00524",
+      "BenchmarkTest00618",
+      "BenchmarkTest01021",
+      "BenchmarkTest01022",
+      "BenchmarkTest01108",
+      "BenchmarkTest01153",
+      "BenchmarkTest01401",
+      "BenchmarkTest01567",
+      "BenchmarkTest01901",
+      "BenchmarkTest01982",
+      "BenchmarkTest02024",
+      "BenchmarkTest02103",
+      "BenchmarkTest02296",
+      "BenchmarkTest02297",
+      "BenchmarkTest02298",
+      "BenchmarkTest02552"
+     ]
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 27,
+      "tn": 89
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8280254777070064,
+       "ci95": [
+        0.761347791627353,
+        0.8790338011944048
+       ],
+       "k": 130,
+       "n": 157
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "f1": 0.9059233449477352
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 129,
+      "fn": 0,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9839827619562244,
+        0.9999999999999999
+       ],
+       "k": 236,
+       "n": 236
+      },
+      "f1": 1.0
+     }
+    }
+   }
+  },
+  "original": {
+   "coverage": 100,
+   "files_scanned": 482,
+   "configuration_files": [
+    "src/main/resources/benchmark.properties",
+    "src/main/resources/ESAPI.properties",
+    "src/main/resources/log4j.properties",
+    "src/main/resources/thing.properties",
+    "src/main/resources/validation.properties"
+   ],
+   "strict": {
+    "overall": {
+     "confusion": {
+      "tp": 259,
+      "fn": 0,
+      "fp": 0,
+      "tn": 223
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.985384353161752,
+        0.9999999999999999
+       ],
+       "k": 259,
+       "n": 259
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.985384353161752,
+        0.9999999999999999
+       ],
+       "k": 259,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9920928961208757,
+        1.0
+       ],
+       "k": 482,
+       "n": 482
+      },
+      "f1": 1.0
+     },
+     "missed": [],
+     "false_alarms": []
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 0,
+      "tn": 116
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9846238576762238,
+        1.0
+       ],
+       "k": 246,
+       "n": 246
+      },
+      "f1": 1.0
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 129,
+      "fn": 0,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9839827619562244,
+        0.9999999999999999
+       ],
+       "k": 236,
+       "n": 236
+      },
+      "f1": 1.0
+     }
+    }
+   },
+   "broad": {
+    "overall": {
+     "confusion": {
+      "tp": 259,
+      "fn": 0,
+      "fp": 27,
+      "tn": 196
+     },
+     "rates": {
+      "precision": {
+       "value": 0.9055944055944056,
+       "ci95": [
+        0.866129931354856,
+        0.9343072729664008
+       ],
+       "k": 259,
+       "n": 286
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.985384353161752,
+        0.9999999999999999
+       ],
+       "k": 259,
+       "n": 259
+      },
+      "accuracy": {
+       "value": 0.9439834024896265,
+       "ci95": [
+        0.9197256798111519,
+        0.961219879399916
+       ],
+       "k": 455,
+       "n": 482
+      },
+      "f1": 0.9504587155963303
+     },
+     "missed": [],
+     "false_alarms": [
+      "BenchmarkTest00059",
+      "BenchmarkTest00127",
+      "BenchmarkTest00128",
+      "BenchmarkTest00129",
+      "BenchmarkTest00130",
+      "BenchmarkTest00213",
+      "BenchmarkTest00214",
+      "BenchmarkTest00357",
+      "BenchmarkTest00358",
+      "BenchmarkTest00450",
+      "BenchmarkTest00451",
+      "BenchmarkTest00524",
+      "BenchmarkTest00618",
+      "BenchmarkTest01021",
+      "BenchmarkTest01022",
+      "BenchmarkTest01108",
+      "BenchmarkTest01153",
+      "BenchmarkTest01401",
+      "BenchmarkTest01567",
+      "BenchmarkTest01901",
+      "BenchmarkTest01982",
+      "BenchmarkTest02024",
+      "BenchmarkTest02103",
+      "BenchmarkTest02296",
+      "BenchmarkTest02297",
+      "BenchmarkTest02298",
+      "BenchmarkTest02552"
+     ]
+    },
+    "crypto": {
+     "confusion": {
+      "tp": 130,
+      "fn": 0,
+      "fp": 27,
+      "tn": 89
+     },
+     "rates": {
+      "precision": {
+       "value": 0.8280254777070064,
+       "ci95": [
+        0.761347791627353,
+        0.8790338011944048
+       ],
+       "k": 130,
+       "n": 157
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9712974142568529,
+        1.0
+       ],
+       "k": 130,
+       "n": 130
+      },
+      "accuracy": {
+       "value": 0.8902439024390244,
+       "ci95": [
+        0.845020968830276,
+        0.9234659444779961
+       ],
+       "k": 219,
+       "n": 246
+      },
+      "f1": 0.9059233449477352
+     }
+    },
+    "hash": {
+     "confusion": {
+      "tp": 129,
+      "fn": 0,
+      "fp": 0,
+      "tn": 107
+     },
+     "rates": {
+      "precision": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "recall": {
+       "value": 1.0,
+       "ci95": [
+        0.9710813480114663,
+        0.9999999999999999
+       ],
+       "k": 129,
+       "n": 129
+      },
+      "accuracy": {
+       "value": 1.0,
+       "ci95": [
+        0.9839827619562244,
+        0.9999999999999999
+       ],
+       "k": 236,
+       "n": 236
+      },
+      "f1": 1.0
+     }
+    }
+   }
+  }
+ },
+ "after_the_fact": {
+  "algorithm_source (neutral, strict)": {
+   "property": {
+    "tests": 133,
+    "errors": 0
+   },
+   "literal": {
+    "tests": 349,
+    "errors": 0
+   }
+  }
+ }
+}
