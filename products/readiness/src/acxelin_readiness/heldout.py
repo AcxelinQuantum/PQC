@@ -1,6 +1,7 @@
 """Held-out evaluation: Readiness against labels it was never tuned on (protocol: products/readiness/heldout/PROTOCOL.md).
 
     python -m acxelin_readiness.heldout --benchmark PATH_TO/BenchmarkJava --out products/readiness/heldout/results/owasp-1.2.json
+    python -m acxelin_readiness.heldout --benchmark PATH_TO/BenchmarkJava --with-config --out ...-checkout.json   (the second evaluation)
 
 The OWASP Benchmark is GPL-2.0 and is read from a checkout; nothing from it is copied into this repository.
 """
@@ -21,6 +22,22 @@ CATEGORIES = ("crypto", "hash")
 RULES = {"strict": {"critical"}, "broad": {"critical", "high"}}
 LAYOUTS = ("neutral", "original")
 CODE = Path("src/main/java/org/owasp/benchmark/testcode")
+EVALUATIONS = {False: "tests only", True: "whole checkout: the tests plus the checkout's configuration files"}
+
+
+def configuration(checkout, dest):
+    """The second evaluation's only addition: every .properties file and Spring application/bootstrap YAML under the checkout's src/,
+    copied at its path relative to the checkout. Returns those paths."""
+    out = []
+    for source in sorted((Path(checkout) / "src").rglob("*")):
+        name = source.name.lower()
+        if source.is_file() and not source.is_symlink() and (name.endswith(".properties") or name.startswith(("application", "bootstrap")) and name.endswith((".yml", ".yaml"))):
+            relpath = source.relative_to(checkout)
+            target = Path(dest) / relpath
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            out.append(relpath.as_posix())
+    return out
 
 
 def wilson(k, n, z=1.96):
@@ -87,17 +104,18 @@ def git(folder, *args):
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
 
 
-def evaluate(benchmark, layouts=LAYOUTS, categories=CATEGORIES):
+def evaluate(benchmark, layouts=LAYOUTS, categories=CATEGORIES, with_config=False):
     benchmark = Path(benchmark)
     expected = load_expected(benchmark / "expectedresults-1.2.csv", categories)
     out = {"protocol": "products/readiness/heldout/PROTOCOL.md", "readiness_version": __version__, "readiness_commit": git(Path(__file__).resolve().parent, "rev-parse", "HEAD"),
-           "benchmark": "OWASP Benchmark for Java v1.2", "benchmark_commit": git(benchmark, "rev-parse", "HEAD"), "layouts": list(layouts), "rules": {k: sorted(v) for k, v in RULES.items()},
+           "benchmark": "OWASP Benchmark for Java v1.2", "benchmark_commit": git(benchmark, "rev-parse", "HEAD"), "evaluation": EVALUATIONS[with_config], "layouts": list(layouts), "rules": {k: sorted(v) for k, v in RULES.items()},
            "population": dict(Counter(c for c, _ in expected.values())), "results": {}}
     for layout in layouts:
         with tempfile.TemporaryDirectory() as d:
             files = materialize(benchmark, d, sorted(expected), layout)
+            config = configuration(benchmark, d) if with_config else []
             assessment = workspace.scan(d)
-        out["results"][layout] = {"coverage": assessment["summary"].get("coverage"), "files_scanned": len(files)}
+        out["results"][layout] = {"coverage": assessment["summary"].get("coverage"), "files_scanned": len(files), "configuration_files": config}
         for rule in RULES:
             predicted = predict(assessment["assets"], files, rule)
             block = {}
@@ -130,8 +148,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--benchmark", required=True, help="a checkout of OWASP-Benchmark/BenchmarkJava")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--with-config", action="store_true", help="the second evaluation: also scan the checkout's properties files (PROTOCOL.md)")
     a = ap.parse_args(argv)
-    result = evaluate(a.benchmark)
+    result = evaluate(a.benchmark, with_config=a.with_config)
     result["after_the_fact"] = {"algorithm_source (neutral, strict)": algorithm_source(a.benchmark, result)}
     Path(a.out).write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     for layout, block in result["results"].items():

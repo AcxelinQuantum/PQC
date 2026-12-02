@@ -96,11 +96,28 @@ def test_the_split_by_algorithm_source_counts_tests_and_errors(tmp_path):
     assert heldout.algorithm_source(bm, result) == {"property": {"tests": 1, "errors": 0}, "literal": {"tests": 1, "errors": 0}}
 
 
-RESULT = Path(__file__).resolve().parents[1] / "heldout" / "results" / "owasp-1.2-readiness-1.1.1.json"
+def test_the_second_evaluation_adds_only_the_checkouts_configuration_files(tmp_path):
+    bm = checkout(tmp_path, ["BenchmarkTest00002"])
+    (bm / heldout.CODE / "BenchmarkTest00002.java").write_text(
+        'class X { void f(java.util.Properties p) throws Exception { java.security.MessageDigest.getInstance(p.getProperty("h")); } }\n', encoding="utf-8")
+    (bm / "src/main/resources").mkdir(parents=True)
+    (bm / "src/main/resources/app.properties").write_text("h=MD5\n", encoding="utf-8")
+    (bm / "src/main/resources/notes.txt").write_text("h=MD5\n", encoding="utf-8")
+    write_csv(bm / "expectedresults-1.2.csv", [("BenchmarkTest00002", "hash", "true", 328)])
+    first = heldout.evaluate(bm, layouts=("neutral",))
+    second = heldout.evaluate(bm, layouts=("neutral",), with_config=True)
+    assert first["evaluation"] == "tests only" and first["results"]["neutral"]["configuration_files"] == []
+    assert second["evaluation"].startswith("whole checkout") and second["results"]["neutral"]["configuration_files"] == ["src/main/resources/app.properties"]
+    assert first["results"]["neutral"]["strict"]["overall"]["confusion"]["fn"] == 1
+    assert second["results"]["neutral"]["strict"]["overall"]["confusion"]["tp"] == 1
 
 
-def test_the_recorded_result_is_internally_consistent_and_names_what_it_measured():
-    r = json.loads(RESULT.read_text(encoding="utf-8"))
+RESULTS = sorted((Path(__file__).resolve().parents[1] / "heldout" / "results").glob("owasp-1.2-readiness-*.json"))
+
+
+@pytest.mark.parametrize("result", RESULTS, ids=[r.name for r in RESULTS])
+def test_the_recorded_result_is_internally_consistent_and_names_what_it_measured(result):
+    r = json.loads(result.read_text(encoding="utf-8"))
     for key in ("readiness_version", "readiness_commit", "benchmark_commit", "population", "rules", "layouts"):
         assert r[key], key
     assert sum(r["population"].values()) == 482
