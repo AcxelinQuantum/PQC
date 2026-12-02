@@ -402,3 +402,18 @@ def test_the_mcp_server_says_what_it_checks():
     from acxelin_verify import cli
     text = cli.INSTRUCTIONS
     assert "post-quantum" in text and "verify_inventory" in text and len(text) < 800
+
+
+def test_an_inventory_host_that_is_no_dns_name_is_a_configuration_error(tmp_path):
+    from acxelin_verify.service import load
+    (tmp_path / "verify.toml").write_text('[endpoints.x]\nhost = "bad_name"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="DNS name"):
+        load(tmp_path / "verify.toml")
+
+
+def test_with_no_command_it_says_where_to_start(capsys):
+    """The installers print this section, as they do for every product."""
+    from acxelin_verify.cli import main
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[2] == "Start here:" and "acxelin-qverify endpoint" in out and "acxelin-qverify mcp" in out

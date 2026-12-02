@@ -8,6 +8,17 @@ from . import challenge
 from .service import TOOLS, Service, load
 
 
+START = """Acxelin QVerify: check that your sites and certificates meet a post-quantum policy, and that they refuse what they should.
+
+Start here:
+  acxelin-qverify endpoint ID --policy transition    check one site from ~/.acxelin-qverify/verify.toml (the manual shows the format)
+  acxelin-qverify credential ID --policy strict      check a certificate and key offline
+  acxelin-qverify challenge-cases ID                 see the refusal tests for a target in challenge-scope.toml
+  acxelin-qverify mcp                                use it from an AI assistant
+  acxelin-qverify doctor                             check what this machine can test
+  acxelin-qverify --help                             every command"""
+
+
 def tool_specs(names):
     from mcp.types import ToolAnnotations
 
@@ -89,7 +100,7 @@ def main(argv=None):
     parser.add_argument("--home", type=Path, default=Path.home() / ".acxelin-qverify")
     parser.add_argument("--config", type=Path, help="operator inventory (default: HOME/verify.toml)")
     parser.add_argument("--scope", type=Path, help="operator Challenge scope (default: HOME/challenge-scope.toml)")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command")
     for command in ("endpoint", "credential", "result"):
         action = commands.add_parser(command)
         action.add_argument("id")
@@ -103,16 +114,20 @@ def main(argv=None):
     upd = commands.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
     upd.add_argument("--check", action="store_true", help="only say whether a newer release exists")
     upd.add_argument("--yes", action="store_true", help="do not ask before installing")
-    for command in ("challenge-cases", "challenge-run", "challenge-approve"):
-        action = commands.add_parser(command)
+    challenge_parsers = {command: commands.add_parser(command) for command in ("challenge-cases", "challenge-run", "challenge-approve")}
+    for action in challenge_parsers.values():
         action.add_argument("target")
         action.add_argument("--json", action="store_true")
-    action.add_argument("--minutes", type=int, default=30, help="how long MCP may run this target (default 30)")
-    action.add_argument("--runs", type=int, default=1, help="how many MCP runs the approval covers (default 1)")
+    approve = challenge_parsers["challenge-approve"]
+    approve.add_argument("--minutes", type=int, default=30, help="how long MCP may run this target (default 30)")
+    approve.add_argument("--runs", type=int, default=1, help="how many MCP runs the approval covers (default 1)")
     action = commands.add_parser("challenge-result")
     action.add_argument("run_id")
     action.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.command is None:
+        print(START)
+        return 0
     if args.command == "update":
         from acxelin_core import update
         return update.run("qverify", version("acxelin-qverify"), args.home, "acxelin-qverify", "verify", args.check, args.yes)
@@ -160,7 +175,7 @@ def main(argv=None):
         print("MCP is not installed here: run the QVerify installer again, which includes it.", file=sys.stderr)
         return 1
     except ValueError as error:
-        print(f"QVerify: {error}", file=sys.stderr)
+        print(f"QVerify: {getattr(error, 'detail', None) or error}", file=sys.stderr)
         return 1
     except OSError:
         print("QVerify could not read its files or open the requested interface.", file=sys.stderr)

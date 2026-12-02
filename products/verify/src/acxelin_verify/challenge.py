@@ -18,10 +18,10 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from acxelin_core import tls
+from acxelin_core import openssl, tls
 from acxelin_core.files import append, locked, write
 from acxelin_core.mcp_support import Refused, verdict
-from acxelin_core.pki import algorithm_of, general_names, generate, key_pem
+from acxelin_core.pki import CAError, algorithm_of, general_names, generate, key_pem
 
 from . import verification as verify
 from .verification import check, finish
@@ -64,7 +64,10 @@ class Target:
 def name(value):
     if not isinstance(value, str) or "*" in value:
         raise ValueError("Use an exact DNS name or IP address.")
-    general_names([value])
+    try:
+        general_names([value])
+    except CAError:
+        raise ValueError("Use an exact DNS name or IP address.") from None
     return value
 
 
@@ -96,7 +99,10 @@ def targets(path):
     def file(value):
         if not isinstance(value, str) or not value:
             raise ValueError("Configure certificate and key files by path.")
-        return (base / value).resolve()
+        found = (base / value).resolve()
+        if not found.is_file():
+            raise ValueError(f"The Challenge scope names a file that does not exist: {Path(value).name}")
+        return found
 
     def pair(value, what):
         if not isinstance(value, dict) or set(value) != {"cert", "key"}:
@@ -148,7 +154,7 @@ def targets(path):
 
 
 def cases(path, target_id):
-    found, digest = targets(path)
+    found, digest = scoped(path)
     if target_id not in found:
         raise Refused("out_of_scope")
     t = found[target_id]
@@ -216,17 +222,38 @@ def offer(target, case, rules, folder):
     return rules.groups, None, target.credentials[case]
 
 
+def scoped(scope):
+    """The scope's targets, with a scope that cannot be read or used refused in words an assistant can pass on."""
+    try:
+        return targets(scope)
+    except Refused:
+        raise
+    except (OSError, ValueError, TypeError) as error:
+        raise Refused("scope_invalid", detail=str(error)) from None
+
+
+def preflight(target):
+    """Load every credential the run will present, so an unusable one stops it before the first test."""
+    pairs = ([target.client] if target.client else []) + list(target.credentials.values())
+    for cert, key in pairs:
+        try:
+            openssl.Context(False, "X25519MLKEM768", cert=cert, key=key).close()
+        except (openssl.TLSError, OSError, ValueError) as error:
+            raise Refused("scope_invalid", detail=f"QVerify cannot load {Path(cert).name} with {Path(key).name}: {error}") from None
+
+
 def run(home, scope, target_id, approved=True):
     """Run every scoped case against one target. Each test is audited before it is sent; a failed audit write stops the run."""
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     with locked(home, ".challenge.lock"):
-        found, digest = targets(scope)
+        found, digest = scoped(scope)
         if target_id not in found:
             raise Refused("out_of_scope")
         marker = home / "challenge-last" / target_id
         if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:
-            raise ValueError(f"Wait for the {COOLDOWN} second per-target cooldown.")
+            raise Refused("cooldown", detail=f"Wait for the {COOLDOWN} second per-target cooldown.")
+        preflight(found[target_id])  # before an approval is spent, the cooldown starts or anything is logged as sent
         if not approved:
             consume(home, target_id, digest)
         write(marker, b"")

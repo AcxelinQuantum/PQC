@@ -174,7 +174,7 @@ The release gate requires core 2.0 or newer within the supported 2.x range. From
 folder with `python tools/wheelhouse.py verify build/qverify-wheelhouse`. The folder carries the SDK, licence,
 manual and user installers. The installers keep the inventory and reports when uninstalling QVerify.
 
-For a container, build from the repository root with `docker build -f products/verify/deploy/Dockerfile -t acxelin-qverify .`.
+For a container, build from the repository root with `docker build -f products/verify/deploy/Dockerfile -t acxelin-qverify .`. The container runs as user 10001 with its home at `/data`. On Linux, a Challenge scope you mount into `/data` must belong to that user (`sudo chown 10001 challenge-scope.toml`, writable only by it), or QVerify refuses it as not the operator's.
 The image runs as UID 10001 and keeps its inventory and reports in `/data`.
 
 ## Customer-hosted HTTPS

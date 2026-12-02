@@ -396,3 +396,65 @@ def test_what_the_battery_asked_for(tmp_path, pki, correct):
     recent = invoke("verify_inventory", {})
     assert recent["recent_runs"] == [{k: report[k] for k in ("run_id", "inventory_id", "policy", "verdict", "time")}]
     assert "classical-only clients allowed" in recent["policy_descriptions"]["transition"]
+
+
+def test_a_host_that_is_no_dns_name_makes_the_scope_invalid_not_an_error(tmp_path, pki, correct):
+    """A typo in the scope's host must be a refusal an operator can read, never an exception that hides the whole inventory."""
+    service, home = mcp(tmp_path, pki, correct)
+    service.challenge_scope.write_text(service.challenge_scope.read_text(encoding="utf-8").replace('"lab.test"', '"bad_name"'),
+                                       encoding="utf-8")
+    with pytest.raises(ValueError):
+        challenge.targets(service.challenge_scope)
+    invoke = service.gated()
+    out = invoke("verify_inventory", {})
+    assert out["verdict"] == "OK" and out["challenge_scope"] == "invalid"
+    assert invoke("challenge_cases", {"target_id": "lab"})["reason"] == "scope_invalid"
+
+
+@pytest.mark.parametrize("broken", ["missing", "garbage"])
+def test_an_unusable_credential_stops_a_run_before_any_test_audit_line_or_approval(tmp_path, pki, correct, broken):
+    """A scope naming a key that is missing or cannot be loaded is refused before anything is sent, audited as sent, or spent."""
+    service, home = mcp(tmp_path, pki, correct)
+    bad = tmp_path / "bad.key"
+    if broken == "garbage":
+        bad.write_text("not a key", encoding="utf-8")
+    service.challenge_scope.write_text(service.challenge_scope.read_text(encoding="utf-8").replace(
+        (pki / "client.key").as_posix(), bad.as_posix()), encoding="utf-8")
+    if broken == "missing":
+        with pytest.raises(ValueError, match="does not exist"):  # the operator learns at approval time
+            challenge.approve(home, service.challenge_scope, "lab", minutes=10, runs=1)
+    else:
+        challenge.approve(home, service.challenge_scope, "lab", minutes=10, runs=1)
+    out = service.gated()("challenge_run", {"target_id": "lab"})
+    assert out["verdict"] == "DENIED" and out["reason"] == "scope_invalid"
+    assert correct.connections == 0
+    assert not (home / "challenge-audit.jsonl").exists(), "nothing may be logged as sent"
+    if broken == "garbage":
+        assert list((home / "challenge-approvals").iterdir()), "the approval is still there for the fixed scope"
+
+
+def test_a_run_inside_the_cooldown_says_so_and_keeps_the_approval(tmp_path, pki, correct):
+    service, home = mcp(tmp_path, pki, correct)
+    challenge.approve(home, service.challenge_scope, "lab", minutes=10, runs=2)
+    invoke = service.gated()
+    assert invoke("challenge_run", {"target_id": "lab"})["verdict"] == "PASS"
+    again = invoke("challenge_run", {"target_id": "lab"})
+    assert again["verdict"] == "DENIED" and again["reason"] == "cooldown"
+    assert json.loads((home / "challenge-approvals" / "lab.json").read_text())["runs"] == 1
+
+
+def test_reads_are_not_held_back_by_the_budget_for_tools_that_send_traffic(tmp_path, pki, correct):
+    """Tools that contact hosts share a small per-minute budget; reading the inventory and saved results does not spend it."""
+    service, _ = mcp(tmp_path, pki, correct)
+    invoke = service.gated()
+    sending = [invoke("verify_endpoint", {"endpoint_id": "nope", "policy_id": "strict"}) for _ in range(13)]
+    assert [s["verdict"] for s in sending[:12]] == ["DENIED"] * 12
+    assert sending[12]["verdict"] == "RATE_LIMITED" and 0 < sending[12]["retry_after"] <= 60
+    assert all(invoke("verify_inventory", {})["verdict"] == "OK" for _ in range(20))
+    assert invoke("verify_result", {"run_id": "0" * 32})["reason"] == "unknown_id"
+
+
+def test_an_argument_of_the_wrong_type_is_malformed(tmp_path, pki, correct):
+    service, _ = mcp(tmp_path, pki, correct)
+    out = service.gated()("verify_endpoint", {"endpoint_id": 5, "policy_id": "strict"})
+    assert out["reason"] == "malformed" and out["expected_fields"] == ["endpoint_id", "policy_id"]

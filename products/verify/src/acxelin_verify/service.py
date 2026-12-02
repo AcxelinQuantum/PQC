@@ -1,8 +1,10 @@
 """Operator-owned inventory and shared Verify entry points."""
 
 import hashlib
+import heapq
 import ipaddress
 import json
+import os
 import re
 import tomllib
 import uuid
@@ -10,7 +12,7 @@ from pathlib import Path
 
 from acxelin_core.files import locked, write
 from acxelin_core.mcp_support import Gate, Refused, verdict
-from acxelin_core.pki import general_names
+from acxelin_core.pki import CAError, general_names
 
 from . import challenge, verification as verify
 
@@ -25,6 +27,7 @@ TOOLS = {
     "challenge_run": ("target_id",),
     "challenge_result": ("run_id",),
 }
+SENDING = {"verify_endpoint", "challenge_run"}  # the tools that send traffic to other machines share the small budget
 
 
 def identifier(value):
@@ -34,7 +37,10 @@ def identifier(value):
 def name(value):
     if not isinstance(value, str) or "*" in value:
         raise ValueError("Use an exact DNS name or IP address.")
-    general_names([value])
+    try:
+        general_names([value])
+    except CAError:
+        raise ValueError("Use an exact DNS name or IP address.") from None
     return value
 
 
@@ -108,8 +114,14 @@ class Service:
         """The newest saved reports, so an assistant can answer "what did the last check find?" without a run ID."""
         runs = []
         folder = self.home / "reports"
-        paths = [p for p in folder.glob("*.json") if RUN_ID.fullmatch(p.stem) and p.is_file() and not p.is_symlink()] if folder.is_dir() else []
-        for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)[:limit]:
+        try:
+            with os.scandir(folder) as found:  # one pass; the directory entry carries the time, so no extra call per file
+                newest = heapq.nlargest(limit, ((e.stat().st_mtime, e.path) for e in found if e.name.endswith(".json")
+                                               and RUN_ID.fullmatch(e.name[:-5]) and e.is_file(follow_symlinks=False)))
+        except FileNotFoundError:
+            newest = []
+        for _, name in newest:
+            path = Path(name)
             try:
                 report = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -119,7 +131,8 @@ class Service:
         return runs
 
     def call(self, tool, args):
-        if tool not in TOOLS or not isinstance(args, dict) or set(args) != set(TOOLS[tool]):
+        if (tool not in TOOLS or not isinstance(args, dict) or set(args) != set(TOOLS[tool])
+                or not all(isinstance(v, str) for v in args.values())):
             raise Refused("malformed", expected=TOOLS.get(tool, ()))
         if not all(identifier(v) for v in args.values()):
             raise Refused("unknown_id")
@@ -129,7 +142,7 @@ class Service:
                 try:
                     scoped, state = challenge.targets(self.challenge_scope)[0], "ok"
                 except (OSError, ValueError, TypeError):
-                    state = "invalid"
+                    scoped, state = {}, "invalid"
             return verdict("OK", "Configured Verify endpoints, credentials, policies and Challenge targets.", challenge_scope=state,
                            endpoints=sorted(self.endpoints), credentials=sorted(self.credentials), policies=list(verify.POLICIES),
                            credential_details=[{"credential_id": k, "purpose": c.purpose, "identity": c.identity,
@@ -164,11 +177,12 @@ class Service:
         return report
 
     def gated(self):
-        gate = Gate(self.home / "verify-audit.jsonl", limit=12)
+        audit = self.home / "verify-audit.jsonl"
+        sending, reading = Gate(audit, limit=12), Gate(audit, limit=120, budget="reads")
 
         def invoke(tool, args):
             if tool not in TOOLS:
                 return verdict("DENIED", "Unknown Verify tool.")
-            return gate.call(tool, lambda: self.call(tool, args))
+            return (sending if tool in SENDING else reading).call(tool, lambda: self.call(tool, args))
 
         return invoke

@@ -4,8 +4,10 @@ import datetime as dt
 import ipaddress
 import socket
 import tempfile
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Thread
 
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -139,13 +141,33 @@ def issuer_profile(chain, policy):
                  signatures=names)
 
 
+NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+NON_GLOBAL_V6 = (ipaddress.IPv6Network("64:ff9b:1::/48"), ipaddress.IPv6Network("::/96"))
+
+
+def global_address(address):
+    ip = ipaddress.ip_address(address)
+    if ip in NAT64:
+        return ipaddress.IPv4Address(ip.packed[-4:]).is_global
+    return ip.is_global and not any(ip in network for network in NON_GLOBAL_V6)
+
+
 def resolve(target):
     if target.addresses:  # the operator's pinned address is the authority: no DNS, so a lab or internal name works too
         ip = ipaddress.ip_address(target.addresses[0])
         return socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (str(ip), target.port)
-    options = socket.getaddrinfo(target.host, target.port, type=socket.SOCK_STREAM)
+    lookup = Future()
+
+    def resolve_name():
+        try:
+            lookup.set_result(socket.getaddrinfo(target.host, target.port, type=socket.SOCK_STREAM))
+        except Exception as error:
+            lookup.set_exception(error)
+
+    Thread(target=resolve_name, daemon=True).start()
+    options = lookup.result(timeout=4)
     for family, kind, proto, _, address in options:
-        if not ipaddress.ip_address(address[0]).is_global:
+        if not global_address(address[0]):
             continue
         return family, kind, proto, address
     raise ValueError("Endpoint did not resolve to an allowed address.")
@@ -202,6 +224,12 @@ REFUSING = {400, 401, 403, 421, 495, 496}
 def answer(conn, host, settle):
     """With `host`, one HEAD request: servers such as nginx check client certificates in HTTP, after the handshake."""
     if host:
+        try:
+            ipaddress.IPv6Address(host)
+        except ipaddress.AddressValueError:
+            pass
+        else:
+            host = f"[{host}]"
         conn.sendall(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: acxelin-qverify\r\nConnection: close\r\n\r\n".encode("ascii"))
     try:
         data = conn.recv(4096, timeout=settle or 4) if host or settle else None
@@ -258,6 +286,8 @@ def endpoint_report(target, policy_id):
     policy = POLICIES[policy_id]
     try:
         route = resolve(target)
+    except TimeoutError:
+        return finish(policy_id, [check("tls", "INCONCLUSIVE", "Looking up the configured endpoint took too long.")])
     except (ValueError, OSError):
         return finish(policy_id, [check("tls", "INCONCLUSIVE", "The configured endpoint did not resolve to an allowed address.")])
     meta = {"address": route[3][0], "server_name": target.server_name, "port": target.port}
@@ -273,7 +303,7 @@ def endpoint_report(target, policy_id):
         checks = [check("tls", "PASS", "An ordinary TLS 1.3 handshake completed."),
                   check("trust", "PASS", "OpenSSL verified the server chain and identity.")]
         if policy.groups:
-            selected, _ = probe(target, route, ca, policy.groups, policy.schemes, policy.cipher)
+            selected, _ = probe(target, route, ca, policy.groups)
             good = selected and selected["group"] and selected["group"].lower() in {g.lower() for g in policy.groups}
             if good:
                 checks.append(check("group", "PASS", "The required group offer succeeded.", group=selected["group"]))

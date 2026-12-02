@@ -2,6 +2,11 @@
 
 ## 0.2.0
 
+- `acxelin-qverify` with no command shows where to start, as the other products do; the installers print it.
+- Fixed: a host that is not a DNS name or IP address, in the inventory or the Challenge scope, is a configuration error, not a crash that hid the whole inventory.
+- Fixed: a Challenge scope naming a certificate or key that is missing or cannot be loaded is refused before any test is sent, logged as sent, or its approval spent (it was refused only mid-run).
+- Fixed: checking an endpoint's groups no longer blames the group when the cipher or signature was the cause; the IPv6 Host header is bracketed; NAT64 and IPv4-compatible DNS answers are judged by their real address; a name lookup is limited to 4 seconds.
+- MCP: the tools that send traffic (`verify_endpoint`, `challenge_run`) keep 12 calls a minute; reading the inventory and saved results has its own budget of 120. A run inside a target's cooldown is refused as `cooldown`, a broken scope as `scope_invalid`, and an argument of the wrong type as `malformed`. Listing recent runs is about 8 times faster with many saved reports.
 - `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as
   `install.ps1` does on Windows. Nothing to do when upgrading.
 - Removed: the browser console; QVerify is used through MCP and the CLI. `acxelin-qverify console` is gone; run
