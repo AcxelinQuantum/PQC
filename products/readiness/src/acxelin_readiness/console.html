@@ -307,7 +307,8 @@ function settingsView() {
   $("#panel").replaceChildren(h("h1", {}, "Settings"),
     h("h2", {}, "Getting started"),
     h("p", {class: "lede"}, "The three first steps: choose a folder, scan it, read the report. Steps whose work is already done stay ticked, so it opens at the first one left."),
-    h("div", {class: "row"}, h("button", {class: "btn quiet", id: "first-run-again", onclick: again}, "Show getting started again")));
+    h("div", {class: "row"}, h("button", {class: "btn quiet", id: "first-run-again", onclick: again}, "Show getting started again")),
+    ...(window.acxTheme ? [h("h2", {}, "Appearance"), acxTheme.control()] : []));  // acxTheme arrived in core 2.1.1
 }
 
 // ---- what Readiness tracks: the same list the website and the manual show
