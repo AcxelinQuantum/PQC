@@ -426,3 +426,21 @@ def test_a_busy_port_never_stops_a_console(tmp_path):
 def test_a_console_answers_the_update_question_even_before_a_product_offers_one():
     app = console.App(b"<script>1</script>", {("GET", "/api/x"): lambda _: (200, {})})
     assert app.routes[("GET", "/api/update")](None) == (200, {}) and ("GET", "/api/x") in app.routes
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
+def test_a_secret_in_a_folder_with_other_letters_is_private_without_a_traceback(tmp_path, monkeypatch):
+    """Expert walkthrough: `ca init --dir "pki ü"` printed a UnicodeDecodeError traceback, because icacls answers in the console's
+    OEM code page and its output was read as the ANSI one; a failure there would have had no message at all."""
+    import subprocess
+    import threading
+    broken = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: broken.append(args.exc_value))
+    folder = tmp_path / "pki ü é"
+    files.write(folder / "ca.key", b"x", secret=True)
+    assert not broken, broken
+    acl = subprocess.run(["icacls", str(folder / "ca.key")], capture_output=True, text=True, errors="replace").stdout
+    assert not any(w in acl for w in ("Everyone", "BUILTIN\\Users", "Authenticated Users")), acl
+    with pytest.raises(OSError, match="readable by its owner only"):
+        files.owner_only(folder / "missing ü")
+    assert not broken, broken

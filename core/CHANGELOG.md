@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1
+
+- Windows: making a secret owner-only in a folder whose name has letters outside the console's code page (`pki ü`) printed a
+  UnicodeDecodeError traceback, because `icacls` answers in the OEM code page; it is now read that way.
+- A refused handshake under `strict` names exactly what each policy accepts: an ML-KEM hybrid such as X25519MLKEM768 or pure
+  ML-KEM-1024 for strict and transition, ML-KEM-1024 only for cnsa2.
+- Nothing to do when upgrading.
+
 ## 2.1.0
 
 - `acxelin_core.firstrun`: a console's guided first run as numbered steps that each do real work. A step is done when the
