@@ -252,3 +252,13 @@ def test_a_hostile_long_line_in_a_python_file_costs_little_and_hides_nothing_els
     names = {a["name"] for a in workspace.scan(tmp_path)["assets"]}
     assert time.monotonic() - start < 3, "Python 3.11's tokenizer matched the rest of the line again for every character"
     assert "MD5" in names
+
+
+def test_test_fixtures_do_not_set_where_production_cryptography_lives(tmp_path):
+    from acxelin_readiness import pipeline
+    (tmp_path / "app.py").write_text("from cryptography.hazmat.primitives.asymmetric import rsa, padding\n"
+                                     "def sign(key, data):\n    return key.sign(data, padding.PKCS1v15(), None)\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "settings.yaml").write_text("jwt:\n  algorithm: RS256\n")
+    rsa = next(a for a in pipeline.run(tmp_path, "p").assets if a.algo == "RSA" and not a.test_only)
+    assert rsa.exposure == "application code"

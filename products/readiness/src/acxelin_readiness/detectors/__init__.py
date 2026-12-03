@@ -39,8 +39,8 @@ class Scope:
     files: tuple | None = field(default=None, compare=False, repr=False)
 
     def excluded(self, relpath):
-        name = relpath.rsplit("/", 1)[-1]
-        return any(fnmatch(relpath, x) if "/" in x else fnmatch(name, x) for x in self.exclude)
+        name = relpath.rsplit("/", 1)[-1]  # a leading "/" anchors a pattern at the root
+        return any(fnmatch(relpath, x.removeprefix("/")) if "/" in x else fnmatch(name, x) for x in self.exclude)
 
 
 def iter_files(root, scope=Scope(), max_bytes=MAX_BYTES, skip=None):

@@ -70,3 +70,21 @@ def test_no_arguments_shows_where_to_start(capsys):
     assert cli.main([]) == 0
     out = capsys.readouterr().out
     assert "Start here" in out and "acxelin-qreadiness scan" in out and "acxelin-qreadiness console" in out
+
+
+def test_a_scan_never_reads_its_own_output_folder_inside_the_project(tmp_path):
+    (tmp_path / "app.py").write_text("import hashlib\nhashlib.md5(b'x')\n")
+    out = tmp_path / "reports [qr]"
+    for _ in range(2):
+        assert cli.main(["scan", str(tmp_path), "-o", str(out), "-q"]) == 0
+    files = {d["file"] for d in json.loads((out / "findings.json").read_text(encoding="utf-8"))["detections"]}
+    assert files == {"app.py"}
+
+
+def test_watch_reports_no_change_when_nothing_changed(tmp_path, monkeypatch):
+    (tmp_path / "app.py").write_text("import hashlib\nhashlib.md5(b'x')\n")
+    monkeypatch.chdir(tmp_path)
+    for _ in range(2):
+        assert cli.main(["watch", "--once", "--home", str(tmp_path / "home")]) == 0
+    changes = json.loads((tmp_path / "readiness-watch" / "changes.json").read_text(encoding="utf-8"))
+    assert changes["first"] is False and changes["new"] == [] and changes["gone"] == []

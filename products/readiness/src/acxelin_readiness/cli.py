@@ -1,5 +1,6 @@
 import argparse
 import atexit
+import glob
 import os
 import shutil
 import sys
@@ -262,6 +263,10 @@ def main(argv=None):
         out.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         sys.exit(f"acxelin-qreadiness: cannot write to {out}: {e}")
+    try:  # an earlier run's results in the scanned folder are not part of the project
+        a.exclude.append("/" + glob.escape(out.resolve().relative_to(root.resolve()).as_posix()))
+    except ValueError:
+        pass
     only = changed_files(root, a.changed_since) if a.changed_since else None
     unpacked, notes = None, []
     if image.is_image(root):

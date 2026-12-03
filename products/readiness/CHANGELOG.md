@@ -2,6 +2,8 @@
 
 ## 2.1.0
 
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+
 - MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on a
   Windows PC; the tools and their answers are unchanged. On Windows the installer also puts `acxelin-qreadiness.exe` in the
   bin folder, so MCP clients that start it without a shell find it, and says that installing takes one to three minutes.

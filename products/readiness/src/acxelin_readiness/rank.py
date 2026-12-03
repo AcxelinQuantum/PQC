@@ -226,9 +226,10 @@ class Horizon:
 
 
 def exposure(a):
-    if any("deployed" in s.context for s in a.detections):
+    found = [s for s in a.detections if "test" not in s.context] or a.detections  # test fixtures never say where production code is exposed
+    if any("deployed" in s.context for s in found):
         return "deployed key or certificate", 4.5
-    evs = {s.evidence for s in a.detections}
+    evs = {s.evidence for s in found}
     for ev, label, w in EXPOSURE:
         if ev in evs:
             return label, w
