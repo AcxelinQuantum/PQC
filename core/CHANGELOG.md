@@ -6,6 +6,8 @@
   UnicodeDecodeError traceback, because `icacls` answers in the OEM code page; it is now read that way.
 - A refused handshake under `strict` names exactly what each policy accepts: an ML-KEM hybrid such as X25519MLKEM768 or pure
   ML-KEM-1024 for strict and transition, ML-KEM-1024 only for cnsa2.
+- Consoles: a light or dark appearance can be chosen instead of following the system (`acxTheme` in the shell); the choice
+  is kept in the browser's localStorage and holds no secret.
 - Nothing to do when upgrading.
 
 ## 2.1.0

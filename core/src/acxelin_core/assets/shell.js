@@ -26,3 +26,22 @@ const acxFirstRun = {
     return ol;
   },
 };
+/* Settings > Theme: Automatic follows the system; Light or Dark is kept in this browser (a display choice, never a secret). */
+const acxTheme = {
+  get() { try { return localStorage.getItem("acx-theme") || "auto"; } catch (e) { return "auto"; } },
+  apply(t) { if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; },
+  set(t) { try { if (t === "auto") localStorage.removeItem("acx-theme"); else localStorage.setItem("acx-theme", t); } catch (e) {} acxTheme.apply(t); },
+  control() {
+    const box = document.createElement("fieldset"), legend = document.createElement("legend"), row = document.createElement("div");
+    box.className = "theme-choice"; legend.textContent = "Theme"; row.className = "choices";
+    for (const [value, label, hint] of [["auto", "Automatic", "follow this computer's setting"], ["light", "Light", ""], ["dark", "Dark", ""]]) {
+      const l = document.createElement("label"), r = document.createElement("input"), t = document.createElement("span");
+      r.type = "radio"; r.name = "acx-theme"; r.value = value; r.checked = acxTheme.get() === value; r.onchange = () => acxTheme.set(value);
+      t.textContent = hint ? label + " (" + hint + ")" : label;
+      l.append(r, t); row.append(l);
+    }
+    box.append(legend, row);
+    return box;
+  },
+};
+acxTheme.apply(acxTheme.get());
