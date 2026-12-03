@@ -190,6 +190,7 @@ def test_invalid_service_kind_is_refused_as_input(app, home):
     assert not (home / "edge.toml").exists()
 
 
+@needs_openssl
 def test_stop_waits_for_a_concurrent_start_to_finish(app, home, monkeypatch):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]

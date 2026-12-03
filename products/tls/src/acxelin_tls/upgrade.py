@@ -241,7 +241,7 @@ def live_group(host, port, name, starttls=None):
         ctx.close()
     old = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     old.check_hostname, old.verify_mode = False, ssl.CERT_NONE
-    old.maximum_version = ssl.TLSVersion.TLSv1_2
+    old.minimum_version = old.maximum_version = ssl.TLSVersion.TLSv1_2  # older versions are reported as no TLS
     try:
         with old.wrap_socket(_open(host, port, starttls), server_hostname=name) as s:
             return f"TLS 1.2 ({s.cipher()[0]}, classical)"

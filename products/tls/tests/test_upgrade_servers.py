@@ -2,6 +2,7 @@
 Measured on real servers with OpenSSL 3.5 (review/hardening): Apache, HAProxy, MariaDB and Redis offer X25519MLKEM768 by default
 and stop when a classical list is pinned; PostgreSQL 18 is classical by default (its own ssl_groups default overrides OpenSSL's)."""
 import pytest
+from acxelin_core import openssl
 
 from acxelin_tls import upgrade
 
@@ -83,6 +84,7 @@ def test_every_service_gets_one_verdict(process, group, want):
     assert upgrade.verdict(process, group if group else None, tls=group is not None) == want
 
 
+@pytest.mark.skipif(openssl.available() is not None, reason="needs OpenSSL 3.5+ (set ACXELIN_OPENSSL)")
 def test_a_tls_1_2_only_server_is_classical_not_no_tls(tmp_path):
     """Public sweep: 30 of 208 well-known sites (mit.edu, hsbc.com, irs.gov...) speak only TLS 1.2, and the TLS 1.3 check
     called them "no TLS". A TLS 1.2 handshake is classical by definition, and must be reported as such."""
