@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+
 - Errors name the file and how to create it: a missing inventory says where `verify.toml` belongs and points to the
   manual's Inventory section, a missing Challenge scope to its Challenge section (they said "QVerify could not read its
   files or open the requested interface." and "The Challenge scope must be a regular file."). The CLI creates its data
