@@ -217,8 +217,8 @@ class Edge:
             self.stats = self.server.stats
             self.port = self.router.port if r.shared else self.server.port
             if r.shadow:
-                log.warning("%s: shadow mode: nothing is refused for policy %s; clients it would refuse are served and reported "
-                            "(set shadow = false to enforce)", r.name, r.policy)
+                log.warning("%s: shadow mode: using transition TLS and reporting what %s would reject. Configured mutual TLS still applies "
+                            "when required (set shadow = false to enforce %s)", r.name, r.policy, r.policy)
             from .checks import browser_setup, cannot_enforce, expiry
             if r.shadow and (found := cannot_enforce(r)):
                 log.warning("%s: %s", r.name, found)

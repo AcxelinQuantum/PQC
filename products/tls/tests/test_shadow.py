@@ -13,7 +13,7 @@ from acxelin_core import tls
 from acxelin_core.pki import CA
 from acxelin_tls import policies, shadow
 from acxelin_tls.edge import Edge, Route, metrics_text, serve_metrics
-from support_tls import REASON
+from support_tls import REASON, wait
 
 CIPHERS = "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256"
 SECRET, NAME = b"SECRET-PAYLOAD-4711", "payroll.internal.example"
@@ -125,8 +125,11 @@ class EdgeTest(unittest.TestCase):
 
     def test_strict_without_shadow_refuses_a_client_that_offers_only_classical_key_exchange(self):
         e = self.edge(policy="strict")
-        with self.assertRaises(tls.TLSError):
-            self.talk(e, self.classical())
+        with self.assertLogs("acxelin_core.server", "WARNING") as logs:
+            with self.assertRaises(tls.TLSError):
+                self.talk(e, self.classical())
+            self.assertTrue(wait(lambda: logs.output))
+        self.assertIn("strict and transition accept an ML-KEM hybrid such as X25519MLKEM768 or pure ML-KEM-1024", "\n".join(logs.output))
 
     def test_shadow_serves_that_client_and_reports_who_it_was_and_what_it_offered(self):
         e = self.edge(policy="strict", shadow=True)
@@ -137,6 +140,13 @@ class EdgeTest(unittest.TestCase):
             self.assertIn(want, text)
         s = e.stats.snapshot()
         self.assertEqual((s.get("shadow_would_refuse"), s.get("shadow_ok", 0)), (1, 0))
+
+    def test_shadow_start_explains_that_mutual_tls_remains_enforced(self):
+        with self.assertLogs("acxelin_tls.edge", "WARNING") as logs:
+            edge = self.edge(policy="strict", shadow=True, require_client_cert=True, ca=self.cafile)
+        self.assertIn("mutual TLS still applies", "\n".join(logs.output))
+        with self.assertRaises(tls.TLSError):
+            self.talk(edge, self.classical())
 
     def test_nothing_sensitive_reaches_the_log(self):
         e = self.edge(policy="strict", shadow=True)

@@ -14,9 +14,9 @@ It gives one command, `acxelin-qguard`, and three parts:
 
 You need Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and macOS with `brew install openssl@3` have it; on Windows the release folder brings it. QGuard installs for your user only, without internet access, on Linux (x86-64, ARM), Windows (x64) and Apple-silicon Macs:
 
-1. Download `acxelin-qguard-2.0.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qguard-v2.0.0).
+1. Download `acxelin-qguard-2.1.1-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qguard-v2.1.1).
 2. Check the download: `sha256sum -c SHA256SUMS --ignore-missing` should print `OK` (on Windows, compare `Get-FileHash` with the file; the manual shows how).
-3. Unpack it, `tar xzf acxelin-qguard-2.0.0-wheelhouse.tar.gz`, and open a terminal in the folder.
+3. Unpack it, `tar xzf acxelin-qguard-2.1.1-wheelhouse.tar.gz`, and open a terminal in the folder.
 4. Install: `sh install.sh`. On Windows, double-click `install.cmd` (it needs no PowerShell settings; in a terminal, `.\install.cmd`).
 
 The installer picks your newest Python from 3.11 to 3.14, checks OpenSSL, puts `acxelin-qguard` on your PATH, adds QGuard Console to the Start menu (the application list on Linux) and runs `acxelin-qguard doctor`. Run it again to repair or upgrade; it closes a running console first. `sh install.sh --uninstall` (or `install.cmd -Uninstall`) removes it.

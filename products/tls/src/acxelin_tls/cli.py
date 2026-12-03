@@ -166,6 +166,8 @@ def parser():
     p.add_argument("--check", action="store_true", help="only say whether a newer release exists")
     p.add_argument("--yes", action="store_true", help="do not ask before installing")
     edge_commands.add(sub)
+    from . import upgrade
+    upgrade.add(sub)
     evidence_commands.add(sub)
     ca_commands.add(sub, common)
     from . import console
@@ -199,6 +201,8 @@ def main(argv=None):
         why = explain(e)
         if "is encrypted and no passphrase was given" in why:
             why += "; put the passphrase in an environment variable and name it with --key-passphrase-env (key_passphrase_env in a settings file)"
+        if a.cmd == "connect" and a.json:
+            print(json.dumps({"error": why}))
         print(f"error: {why}", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:

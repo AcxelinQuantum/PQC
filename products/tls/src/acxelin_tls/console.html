@@ -153,7 +153,7 @@ async function refresh() { state.status = await call("status"); state.services =
 
 // ---- words for settings
 
-const PROTECTION = (s) => s.policy === "transition" ? "Quantum-safe, browsers welcome" : s.shadow ? "Watching: nothing is refused yet" : s.policy === "cnsa2" ? "CNSA 2.0 only" : "Quantum-safe only";
+const PROTECTION = (s) => s.policy === "transition" ? "Post-quantum preferred, conventional TLS allowed" : s.shadow ? "Watching: conventional TLS allowed" : s.policy === "cnsa2" ? "CNSA 2.0 only" : "Quantum-safe only";
 const TECH = (s) => s.policy + (s.shadow ? ", shadow = true" : "") + (s.forwarded ? ", forwarded_headers = true" : "") + (s.mode === "originate" ? ", originate" : "");
 function pill(s) {
   if (s.shadow) return h("span", {class: "pill warn"}, "Watching");
@@ -163,7 +163,7 @@ function seen(s) {
   const t = s.status;
   if (!t) return "No connections seen (QGuard is not running)";
   if (!t.handshakes && !t.would_refuse && !t.refused && !t.distrusts) return "No connections yet";
-  const parts = [t.quantum_safe + " of " + t.handshakes + " connections quantum-safe"];
+  const parts = [t.quantum_safe + " of " + t.handshakes + " connections used post-quantum key exchange"];
   if (t.refused) parts.push(t.refused + " refused");
   if (t.would_refuse) parts.push(t.would_refuse + " would be refused once enforcing");
   if (t.distrusts) parts.push(t.distrusts + " did not trust the certificate");
@@ -209,7 +209,7 @@ async function servicesView() {
   const first = !svc.services.length;
   const showForm = first || state.editing !== null, startNext = !first && !svc.running;
   const top = [h("h1", {}, first ? "Protect your first service" : "Services"),
-    h("p", {class: "lede"}, "A protected service is the name and port people use, and where the service runs now. QGuard sits in between: everything that reaches the service has come over a quantum-safe connection, and the service itself does not change.")];
+    h("p", {class: "lede"}, "A protected service is the name and port people use, and where the service runs now. QGuard sits in between: the connection policy decides whether conventional TLS is allowed. The service itself does not change.")];
   top.unshift(firstSteps());
   if (!first && !showForm) top.push(h("div", {class: "row", style: "margin-bottom:8px"}, h("button", {class: startNext ? "btn quiet" : "btn", type: "button", onclick: () => { state.editing = ""; servicesView(); }}, "Protect a service")));
   const items = svc.services.map((s) => serviceItem(s, svc.running));
@@ -220,13 +220,14 @@ async function servicesView() {
 
 function serviceItem(s, running) {
   const acts = h("div", {class: "row inline-acts", style: "margin-top:10px"});
+  const service = {name: s.name, revision: s.revision};
   if (s.managed) {
     acts.append(h("button", {class: "btn quiet small", type: "button", "aria-label": "Check " + s.host, onclick: () => { state.check = {target: "127.0.0.1:" + s.port, name: s.host, trust: s.policy === "transition" && s.public_cert ? "public" : "qcertificate"}; go("check"); }}, "Check connection"));
-    if (s.shadow) acts.append(twoStep("Turn on enforcement", "Turn on enforcement for " + s.host, "Confirm: refuse clients that are not quantum-safe", async () => { state.services = await call("services/enforce", {name: s.name}); servicesView(); }));
-    else if (s.policy !== "transition") acts.append(twoStep("Watch only", "Watch only " + s.host, "Confirm: serve everyone and only report", async () => { state.services = await call("services/watch", {name: s.name}); servicesView(); }));
+    if (s.shadow) acts.append(twoStep("Turn on enforcement", "Turn on enforcement for " + s.host, (s.public_cert ? "Confirm: stop serving the conventional certificate and refuse clients outside this policy" : s.policy === "cnsa2" ? "Confirm: refuse clients without pure ML-KEM-1024, ML-DSA-87 and AES-256" : "Confirm: refuse clients that are not quantum-safe"), async () => { state.services = await call("services/enforce", service); servicesView(); }));
+    else if (s.policy !== "transition") acts.append(twoStep("Watch only", "Watch only " + s.host, "Confirm: allow conventional TLS without changing client-certificate requirements", async () => { state.services = await call("services/watch", service); servicesView(); }));
     acts.append(h("button", {class: "btn quiet small", type: "button", "aria-label": "Edit " + s.host, onclick: () => { state.editing = s.name; servicesView(); $("#service-form") && $("#service-form").scrollIntoView(); }}, "Edit"));
   }
-  acts.append(twoStep("Remove", "Remove " + s.name, "Confirm remove " + s.name, async () => { state.services = await call("services/remove", {name: s.name}); servicesView(); }));
+  acts.append(twoStep("Remove", "Remove " + s.name, "Confirm remove " + s.name, async () => { state.services = await call("services/remove", service); servicesView(); }));
   const reasons = s.status && Object.keys(s.status.reasons || {}).length ? h("p", {class: "legend"}, "Why they would be refused: " + Object.entries(s.status.reasons).map(([r, n]) => r + " (" + n + ")").join("; ")) : "";
   return h("section", {class: "svc", "aria-labelledby": "svc-" + s.name},
     h("div", {class: "row", style: "justify-content:space-between"}, h("h2", {id: "svc-" + s.name}, s.host ? s.host + ":" + s.port : s.name), pill(s)),
@@ -242,7 +243,7 @@ function serviceItem(s, running) {
 
 const KINDS = [["website", "Public website", "People visit it in a browser. Also needs an ordinary public certificate, such as Let's Encrypt."],
   ["app", "Internal app or API", "Your own staff, apps and scripts connect to it."],
-  ["partner", "Partner API", "Only partners holding a certificate from QCertificate get in."],
+  ["partner", "Partner API", "For partner integrations. You can require a trusted client certificate."],
   ["tcp", "Database or other service", "Any other service, such as PostgreSQL or MQTT."]];
 function serviceForm(editing, first) {
   const msg = alertBox();
@@ -255,24 +256,29 @@ function serviceForm(editing, first) {
   const pubKey = h("input", {type: "text", id: "s-pubkey", autocomplete: "off", spellcheck: "false", placeholder: "/etc/letsencrypt/live/shop.example.com/privkey.pem", value: editing ? editing.public_key : ""});
   const watch = h("input", {type: "checkbox", id: "s-watch", checked: editing ? editing.shadow : true});
   const only = h("input", {type: "checkbox", id: "s-cnsa2", checked: editing ? editing.policy === "cnsa2" : false});
-  const publicBox = h("div", {}, h(first ? "h2" : "h3", {style: "margin-top:22px"}, "Public certificate for browsers"),
-    h("p", {class: "legend"}, "Browsers only trust public authorities, and these do not issue quantum-safe certificates yet. With an ordinary public certificate here, browsers connect normally and the key exchange is still quantum-safe. Without one, visitors see \"Your connection is not private\"."),
+  const mtls = h("input", {type: "checkbox", id: "s-mtls", checked: editing ? editing.mtls : false});
+  const mtlsChoice = h("label", {class: "check", for: "s-mtls", style: "margin-top:10px"}, mtls,
+    h("span", {}, "Require a client certificate (mutual TLS). Clients without a valid certificate trusted by this service will be rejected, even in watch mode."));
+  const publicBox = h("div", {}, h(first ? "h2" : "h3", {id: "s-cert-title", style: "margin-top:22px"}, "Existing server certificate"),
+    h("p", {class: "legend"}, "Use the certificate that existing clients already trust. Supply its full chain and matching key to support clients that cannot verify ML-DSA. Conventional key exchange is allowed in transition and watch mode."),
     ...field("s-pub", "Full chain file (optional)", pub, "The certificate your website uses today, as a PEM file on this computer. With Let's Encrypt (certbot) it is fullchain.pem in /etc/letsencrypt/live/YOUR-NAME/."),
     ...field("s-pubkey", "Its key file", pubKey, "The private key that goes with it, such as privkey.pem in the same folder. QGuard reads it where it is; it is not copied.", "Needed with a full chain"));
-  const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching (recommended): serve everyone as today and report who would be refused. Turn on enforcement when nobody would be.")),
+  const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching (recommended): prefer post-quantum key exchange and allow conventional TLS. Clients still need to trust the server certificate. Turn on enforcement after checking your clients.")),
     h("label", {class: "check", for: "s-cnsa2", style: "margin-top:10px"}, only, h("span", {}, "CNSA 2.0 only: let in only ML-KEM-1024 with AES-256, as NSA's CNSA 2.0 requires. Leave it off to also let in clients that use a hybrid such as X25519MLKEM768, which most current software offers.")));
   const tech = h("p", {class: "legend"});
   const EXAMPLE = {website: "shop.example.com", app: "api.example.com", partner: "partners.example.com", tcp: "db.example.com"};
   function sync() {
-    publicBox.hidden = kind !== "website"; watchBox.hidden = kind === "website"; host.placeholder = EXAMPLE[kind];
-    tech.textContent = "Settings written: policy " + (kind === "website" ? "transition" : only.checked ? "cnsa2" : "strict") + (kind !== "website" && watch.checked ? ", shadow" : "") + (kind !== "tcp" ? ", forwarded_headers (the app sees the visitor's address and https)" : "") + (kind === "partner" ? ", require_client_cert with QCertificate's revocation list" : "") + ", sni (chosen by name on a shared port).";
+    publicBox.hidden = kind !== "website" && !watch.checked; watchBox.hidden = kind === "website"; host.placeholder = EXAMPLE[kind];
+    publicBox.querySelector("#s-cert-title").textContent = kind === "website" ? "Public certificate for browsers" : "Existing server certificate (optional)";
+    mtlsChoice.hidden = kind !== "partner" && !mtls.checked && !(editing && editing.mtls);
+    tech.textContent = "Settings written: policy " + (kind === "website" ? "transition" : only.checked ? "cnsa2" : "strict") + (kind !== "website" && watch.checked ? ", shadow" : "") + (kind !== "tcp" ? ", forwarded_headers (the app sees the visitor's address and https)" : "") + (mtls.checked ? ", require_client_cert with revocation checking" : "") + ", sni (chosen by name on a shared port).";
   }
-  watch.addEventListener("change", sync); only.addEventListener("change", sync);
+  watch.addEventListener("change", sync); only.addEventListener("change", sync); mtls.addEventListener("change", sync);
   const submit = async (ev) => {
     ev.preventDefault();
-    const body = {kind, host: host.value.trim(), port: Number(port.value), target: target.value.trim(), watch: kind !== "website" && watch.checked, cnsa2: kind !== "website" && only.checked};
-    if (kind === "website") { body.public_cert = pub.value.trim(); body.public_key = pubKey.value.trim(); }
-    if (editing) body.original = editing.name;
+    const body = {kind, host: host.value.trim(), port: Number(port.value), target: target.value.trim(), watch: kind !== "website" && watch.checked, cnsa2: kind !== "website" && only.checked, mtls: mtls.checked};
+    if (kind === "website" || watch.checked) { body.public_cert = pub.value.trim(); body.public_key = pubKey.value.trim(); }
+    if (editing) { body.original = editing.name; body.revision = editing.revision; }
     try { state.services = await call("services/save", body, msg); state.editing = null; state.first = false; servicesView(); } catch (e) {}
   };
   const form = h("form", {class: "form", id: "service-form", onsubmit: submit}, first ? "" : h("h2", {}, editing ? "Edit " + editing.host : "Protect a service"),
@@ -280,7 +286,7 @@ function serviceForm(editing, first) {
     ...field("s-host", "Address people use", host, "The name people type in the browser, or put in their app's settings. Just the name: no https:// and no path. Its DNS record must point to this computer.", "Required"),
     ...field("s-port", "Port", port, "Where QGuard listens. 443 is the usual port for websites and APIs. For a database, the port its clients use, such as 5432 for PostgreSQL; if the database itself runs on this computer on that port, move it to another port first.", "Default 443"),
     ...field("s-target", "Where it runs now", target, "Where QGuard passes the traffic on to: the address and port the service listens on today, usually on this computer, such as 127.0.0.1:8080. You find it in the service's own settings.", "Required"),
-    publicBox, watchBox, h("details", {style: "margin-top:16px"}, h("summary", {class: "mute"}, "What this writes in the settings file"), tech),
+    publicBox, watchBox, mtlsChoice, h("details", {style: "margin-top:16px"}, h("summary", {class: "mute"}, "What this writes in the settings file"), tech),
     h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "submit"}, editing ? "Save changes" : "Protect service"),
       editing || !first ? h("button", {class: "btn quiet", type: "button", onclick: () => { state.editing = null; servicesView(); }}, "Cancel") : ""),
     msg);
