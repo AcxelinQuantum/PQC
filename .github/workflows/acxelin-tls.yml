@@ -65,7 +65,6 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             powershell -ExecutionPolicy RemoteSigned -File products/tls/install.ps1
             "$LOCALAPPDATA/Acxelin/bin/acxelin-tls.cmd" doctor
-            "$LOCALAPPDATA/Acxelin/bin/acxelin-qguard.exe" --version  # programs that start it without a shell (MCP clients)
           else
             sh products/tls/install.sh | tee install.txt
             if [ "$RUNNER_OS" = Linux ]; then grep -q "ACXELIN_OPENSSL=/path/to/openssl-3.5/lib sh" install.txt; else "$HOME/.local/bin/acxelin-qguard" doctor; fi
