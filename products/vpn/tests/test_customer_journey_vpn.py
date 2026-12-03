@@ -434,3 +434,24 @@ def test_doctor_says_whether_this_machine_can_be_the_gateway(tmp_path):
         rows = checks.gateway_ready(ports[0], f"127.0.0.1:{busy.getsockname()[1]}", root=machine(tmp_path / "e"), banner=GOOD)
     assert any(r["level"] == "warn" and "in use" in r["message"] for r in rows)
     assert cli.parser().parse_args(["doctor", "--gateway"]).gateway
+
+
+def test_setup_gateway_writes_the_revocation_list_the_gateway_needs_to_start(tmp_path):
+    """Stage 3 walk on a real systemd host: without crl.pem the gateway refused to start ("no CRL"), and systemd gave up after
+    five restarts, so no one could connect."""
+    m = Machine(tmp_path / "root", user=None)
+    system_gateway(tmp_path, m)
+    ca_dir = m.root / "var/lib/acxelin-vpn/ca"
+    assert (ca_dir / "crl.pem").exists()
+    assert m.root / "var/lib/acxelin-vpn/ca/crl.pem" in {p for p, uid, _ in m.owned if uid == 999}, "the daily timer re-signs it"
+
+
+def test_the_root_gateway_can_read_the_ca_files_the_acxelin_user_owns(tmp_path):
+    """Stage 3 walk on a real systemd host: the CA folder is the acxelin user's (0700) and its services write with UMask=0077,
+    while the gateway runs as root with only network capabilities, so it could not read ca.crt, crl.pem or index.json and
+    never started. It keeps CAP_DAC_READ_SEARCH: it can read files it does not own, never write them."""
+    for folder in (ROOT / "deploy/systemd", ROOT / "src/acxelin_vpn/systemd"):
+        unit = (folder / "acxelin-vpn-openvpn.service").read_text()
+        caps = unit.split("CapabilityBoundingSet=", 1)[1].splitlines()[0].split()
+        assert "CAP_DAC_READ_SEARCH" in caps and "CAP_DAC_OVERRIDE" not in caps and "CAP_FOWNER" not in caps
+        assert "UMask=0077" in unit and "NoNewPrivileges=yes" in unit
