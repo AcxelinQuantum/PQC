@@ -11,6 +11,12 @@
   reloaded, checked live, and rolled back if any step fails; `acxelin-qguard upgrade SERVER --rollback` undoes it. Measured: no
   extra hop, so throughput is the server's own (nginx: 3,639 to 3,889 requests/s; handshake +0.3 ms). Certificates are untouched,
   so this is not CNSA 2.0; for that, partner mTLS or a server that cannot be changed, put QGuard in front as before.
+- New in the console: **Your servers** does the same in a page. It lists every service on the computer with its key exchange;
+  **Upgrade all fixable** changes nginx, Apache, HAProxy and PostgreSQL in one click (four real servers in 19 s), each with an
+  **Undo** button; **Protect with QGuard** fills the service form for anything else; **Check another address** checks any
+  website, API, PostgreSQL or MySQL/MariaDB address. It is offered on the first screen too, before any certificate authority.
+  Without administrator rights it shows the one command to run instead of failing.
+- Settings has an **Appearance** choice: Automatic (follows the system), Light or Dark. It is kept in the browser.
 
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
 

@@ -119,6 +119,8 @@ function createCa() {
     ...field("ca-pass", "Passphrase (recommended)", pass, "Protects the authority's key. Keep it in your password manager: without it, nobody can issue or revoke certificates. The console keeps it in memory only, so you type it again after a restart. Left empty, the key file is stored unencrypted."),
     ...field("ca-pass2", "Repeat passphrase", again, "", "Needed with a passphrase"),
     h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Create certificate authority")), msg,
+    h("div", {class: "result", style: "margin-top:22px"}, h("p", {style: "margin:0 0 8px"}, h("strong", {}, "Already run nginx, Apache, HAProxy or PostgreSQL? "), "Make them post-quantum in place: no certificate authority needed."),
+      h("button", {class: "btn quiet", type: "button", id: "servers-first", onclick: () => { const box = h("div"); $("#app").replaceChildren(h("div", {}, h("button", {class: "btn quiet small", type: "button", onclick: load}, "Back")), box); serversView(box); }}, "Check this computer's servers")),
     h("details", {style: "margin-top:22px"}, h("summary", {}, "Technical details"), h("p", {class: "legend"}, "The authority signs with ML-DSA-87 (FIPS 204), a post-quantum signature. Its files live in the console's data folder (Settings shows where)."))));
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   name.focus();
@@ -135,9 +137,71 @@ function unlock() {
   pass.focus();
 }
 
+// ---- your servers: make the TLS servers already running here post-quantum in place, or put the rest behind QGuard
+
+const STATUS = {"post-quantum": ["ok", "Post-quantum"], "fixable": ["warn", "Classical, fixable here"], "needs-help": ["warn", "Classical"], "no-tls": ["", "No TLS"]};
+async function serversView(target, note) {
+  const panel = target || $("#panel");
+  const msg = alertBox();
+  const head = [h("h1", {}, "Your servers"),
+    h("p", {class: "lede"}, "nginx, Apache, HAProxy and PostgreSQL already running on this computer can become post-quantum in place: one setting changes, with a backup, the server's own test and an automatic undo if anything fails. Clients that are not post-quantum keep working. Anything else can go behind QGuard.")];
+  panel.replaceChildren(...head, h("p", {class: "state"}, "Checking every service on this computer…"));
+  let d;
+  try { d = await call("upgrade/scan", undefined, msg); } catch (e) { panel.replaceChildren(...head, msg); return; }
+  const act = async (server, path) => {
+    let r;
+    try { r = await call(path, {server}, msg); } catch (e) { return; }
+    if (r.needs_admin) {
+      return serversView(target, h("div", {class: "result"}, h("p", {}, "Changing " + server + "'s settings needs administrator rights, which this console does not have. Run this once in a terminal" + (navigator.platform.startsWith("Win") ? " opened with Run as administrator" : "") + ", then press Check again:"), copyable(r.command)));
+    }
+    return serversView(target, h("div", {class: "result"}, h("pre", {class: "report", tabindex: "0"}, r.report)));
+  };
+  const all = async () => {
+    const reports = [];
+    for (const s of d.fixable) {
+      let r;
+      try { r = await call("upgrade/apply", {server: s}, msg); } catch (e) { break; }
+      if (r.needs_admin) return serversView(target, h("div", {class: "result"}, h("p", {}, "Changing these settings needs administrator rights, which this console does not have. Run this once in a terminal" + (navigator.platform.startsWith("Win") ? " opened with Run as administrator" : "") + ", then press Check again:"), copyable(r.command.replace(" " + s + " ", " "))));
+      reports.push(r.report);
+    }
+    serversView(target, reports.length ? h("div", {class: "result"}, h("pre", {class: "report", tabindex: "0"}, reports.join("\n"))) : "");
+  };
+  const protect = (row) => { state.editing = ""; state.prefill = row.protect; state.status && state.status.configured ? go("services") : createCa(); };
+  const rows = d.rows.map((r) => {
+    const [tone, words] = STATUS[r.verdict];
+    const action = r.server ? h("button", {class: "btn small", type: "button", "aria-label": "Upgrade " + r.server + " on port " + r.port, onclick: () => act(r.server, "upgrade/apply")}, "Upgrade")
+      : r.protect ? h("button", {class: "btn quiet small", type: "button", "aria-label": "Protect port " + r.port + " with QGuard", onclick: () => protect(r)}, "Protect with QGuard") : "";
+    return h("tr", {}, h("td", {"data-label": "Service"}, r.process), h("td", {"data-label": "Address"}, r.host + ":" + r.port),
+      h("td", {"data-label": "Key exchange"}, r.group || "-"), h("td", {"data-label": "Status"}, h("span", {class: "pill " + tone}, words)), h("td", {"data-label": ""}, action));
+  });
+  const address = h("input", {type: "text", id: "u-address", autocomplete: "off", spellcheck: "false", placeholder: "db.example.com:5432"});
+  const kind = h("select", {id: "u-kind"}, h("option", {value: "tls"}, "A website or API"), h("option", {value: "postgres"}, "PostgreSQL"), h("option", {value: "mysql"}, "MySQL or MariaDB"));
+  const out = h("div", {"aria-live": "polite"}), checkMsg = alertBox();
+  const check = async (ev) => {
+    ev.preventDefault();
+    out.replaceChildren(h("p", {class: "state"}, "Checking…"));
+    try {
+      const r = await call("upgrade/check", {address: address.value.trim(), kind: kind.value}, checkMsg);
+      out.replaceChildren(h("p", {class: "verdict " + (r.verdict === "post-quantum" ? "ok" : "")}, r.address + ": " + (r.group ? r.group + " (" + (r.verdict === "post-quantum" ? "post-quantum" : "classical") + ")" : "no TLS handshake")));
+    } catch (e) { out.replaceChildren(); }
+  };
+  const undo = d.undo.length ? h("p", {class: "legend"}, "Changed by QGuard and kept as a backup: ", ...d.undo.map((s) => h("button", {class: "btn quiet small", type: "button", style: "margin:0 6px 0 0", onclick: () => act(s, "upgrade/rollback")}, "Undo " + s))) : "";
+  panel.replaceChildren(...head, note || "", msg,
+    d.fixable.length ? h("div", {class: "row", style: "margin:6px 0 14px"}, h("button", {class: "btn", type: "button", onclick: all}, "Upgrade all fixable (" + d.fixable.join(", ") + ")"),
+      h("button", {class: "btn quiet", type: "button", onclick: () => serversView(target)}, "Check again"))
+      : h("div", {class: "row", style: "margin:6px 0 14px"}, h("button", {class: "btn quiet", type: "button", onclick: () => serversView(target)}, "Check again")),
+    rows.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "Services on this computer"}, h("table", {}, h("thead", {}, h("tr", {}, ["Service", "Address", "Key exchange", "Status", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
+      : h("p", {class: "empty"}, "No listening services found on this computer."), undo,
+    !d.admin && d.fixable.length ? h("p", {class: "legend"}, "This console is not running as an administrator, so Upgrade will show the one command to run instead.") : "",
+    h("h2", {class: "section"}, "Check another address"),
+    h("form", {class: "form", onsubmit: check}, ...field("u-address", "Address", address, "host:port of a website, an API or a database, here or elsewhere. Only an ordinary connection is made; nothing is changed.", "Required"),
+      ...field("u-kind", "What it is", kind, "Databases ask for TLS inside their own protocol, so QGuard needs to know."),
+      h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn quiet", type: "submit"}, "Check")), checkMsg, out));
+}
+
 // ---- the shell
 
-const TABS = [["overview", "Overview"], ["services", "Services"], ["ca", "QCertificate"], ["check", "Check a connection"], ["settings", "Settings"]];
+const TABS = [["overview", "Overview"], ["servers", "Your servers"], ["services", "Services"], ["ca", "QCertificate"], ["check", "Check a connection"], ["settings", "Settings"]];
 function shell() {
   const tab = (id, label) => h("button", {role: "tab", type: "button", id: "tab-" + id, "aria-selected": String(state.tab === id), "aria-controls": "panel", tabindex: state.tab === id ? "0" : "-1", onclick: () => go(id)}, label);
   const list = h("div", {class: "tabs", role: "tablist", "aria-label": "Console sections"}, TABS.map(([id, l]) => tab(id, l)));
@@ -146,7 +210,7 @@ function shell() {
     if (n) { go(TABS[(i + n + TABS.length) % TABS.length][0]); $("#tab-" + state.tab).focus(); }
   });
   $("#app").replaceChildren(list, h("div", {id: "panel", role: "tabpanel", "aria-labelledby": "tab-" + state.tab}));
-  ({overview: overviewView, services: servicesView, ca: caView, check: checkView, settings: settingsView})[state.tab]();
+  ({overview: overviewView, servers: () => serversView(), services: servicesView, ca: caView, check: checkView, settings: settingsView})[state.tab]();
 }
 function go(id) { state.tab = id; say(""); shell(); }
 async function refresh() { state.status = await call("status"); state.services = await call("services"); state.run = await acxFirstRun.get(); }
@@ -251,7 +315,8 @@ function serviceForm(editing, first) {
   const radios = KINDS.map(([v, label, desc]) => h("label", {}, h("input", {type: "radio", name: "kind", value: v, checked: v === kind, onchange: () => { kind = v; sync(); }}), h("span", {}, h("strong", {}, label), h("span", {class: "mute"}, desc))));
   const host = h("input", {type: "text", id: "s-host", autocomplete: "off", spellcheck: "false", value: editing ? editing.host : ""});
   const port = h("input", {type: "number", id: "s-port", min: "1", max: "65535", value: editing ? String(editing.port) : "443"});
-  const target = h("input", {type: "text", id: "s-target", autocomplete: "off", spellcheck: "false", placeholder: "127.0.0.1:8080", value: editing ? editing.target : ""});
+  const target = h("input", {type: "text", id: "s-target", autocomplete: "off", spellcheck: "false", placeholder: "127.0.0.1:8080", value: editing ? editing.target : (state.prefill && state.prefill.target) || ""});
+  state.prefill = null;
   const pub = h("input", {type: "text", id: "s-pub", autocomplete: "off", spellcheck: "false", placeholder: "/etc/letsencrypt/live/shop.example.com/fullchain.pem", value: editing ? editing.public_cert : ""});
   const pubKey = h("input", {type: "text", id: "s-pubkey", autocomplete: "off", spellcheck: "false", placeholder: "/etc/letsencrypt/live/shop.example.com/privkey.pem", value: editing ? editing.public_key : ""});
   const watch = h("input", {type: "checkbox", id: "s-watch", checked: editing ? editing.shadow : true});
@@ -524,6 +589,7 @@ async function settingsView() {
     h("h2", {class: "section"}, "Getting started"),
     h("p", {class: "legend", style: "margin-top:0"}, "The numbered first steps: create the authority, protect a service, start QGuard and check it. Steps already done stay done."),
     h("div", {class: "row", style: "margin:10px 0 0"}, h("button", {class: "btn quiet", type: "button", id: "first-run-again", onclick: async () => { state.run = await acxFirstRun.reopen(); go("services"); }}, "Show getting started again")),
+    h("h2", {class: "section"}, "Appearance"), acxTheme.control(),
     h("h2", {class: "section"}, "This computer"),
     h("p", {class: "legend", style: "margin-top:0"}, "Whether this computer can run QGuard, and whether the certificate authority is in good shape."),
     h("div", {class: "row", style: "margin:10px 0 14px"}, h("button", {class: "btn quiet", type: "button", id: "recheck", onclick: run}, "Check again")), health,

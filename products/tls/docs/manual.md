@@ -121,6 +121,11 @@ clients without ML-KEM still connect; TLS 1.3 is switched on where it was off; P
 live; anything that fails is put back. Undo with `acxelin-qguard upgrade nginx --rollback` (or `apache`, `haproxy`,
 `postgresql`). One server at a time: `acxelin-qguard upgrade nginx`.
 
+In the console, the same is one page: run `acxelin-qguard console` (as an administrator, or with `sudo`, if it should make the
+changes itself), choose **Check this computer's servers** on the first screen or **Your servers** later, then **Upgrade all
+fixable**. Each changed server gets an **Undo** button; **Protect with QGuard** sets up QGuard for anything that cannot be
+changed; **Check another address** checks any website, API or database, here or elsewhere.
+
 What it does not do: certificates stay as they are (browsers cannot verify ML-DSA yet), so the result is hybrid post-quantum key
 exchange, not CNSA 2.0. A server on OpenSSL older than 3.5, PostgreSQL 17 or older, Java applications, Windows IIS and managed
 cloud load balancers cannot be changed this way: `upgrade` says so, and QGuard in front (section 5) covers them.

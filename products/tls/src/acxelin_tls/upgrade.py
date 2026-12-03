@@ -428,15 +428,61 @@ def nginx(apply=False, rollback=False, binary="nginx", run=None, check=live_grou
 
 # ---- step 1 and step 2 for the whole machine
 
-def machine(apply=False, check=live_group, found=None, sleep=time.sleep):
-    """Every listening service on this machine, its key exchange, and what to do; with apply, fix the fixable ones in place."""
-    found = listening() if found is None else found
+def scan(check=None, found=None):
+    """Every listening service on this machine as {host, port, process, group, verdict, server, protect}: `server` is the fixer
+    that can upgrade it in place, `protect` the QGuard settings that would put it behind QGuard instead."""
+    check = check or live_group  # looked up now, so a caller (or a test) can swap the module's live_group
     rows = []
-    for host, port, proc in found:
+    for host, port, proc in (listening() if found is None else found):
         group = check(host, port, "localhost")
         if group is None and proc in STARTTLS:
             group = check(host, port, "localhost", STARTTLS[proc])
-        rows.append((host, port, proc, group, verdict(proc, group, tls=group is not None)))
+        v = verdict(proc, group, tls=group is not None)
+        rows.append({"host": host, "port": port, "process": proc, "group": group, "verdict": v,
+                     "server": FIXERS.get(proc) if v == "fixable" else None,
+                     "protect": {"target": f"{host}:{port}"} if v in ("needs-help", "no-tls") else None})
+    return rows
+
+
+def is_admin():
+    if os.name == "nt":
+        import ctypes
+        try:
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except (AttributeError, OSError):
+            return False
+    return os.geteuid() == 0
+
+
+def undoable():
+    store = Path.home() / ".acxelin-tls" / "upgrade-backups"
+    return sorted(n for n in SERVERS if (store / n / "manifest.json").is_file())
+
+
+def admin_command(name):
+    prog = "acxelin-qguard" if os.name == "nt" else 'sudo "$(command -v acxelin-qguard)"'
+    return f"{prog} upgrade {name} --apply"
+
+
+def apply_server(name):
+    return nginx(apply=True) if name == "nginx" else fix(SERVERS[name], apply=True)
+
+
+def rollback_server(name):
+    return nginx(rollback=True) if name == "nginx" else fix(SERVERS[name], rollback=True)
+
+
+def check_address(host, port, kind="tls", check=None):
+    """Any address's key exchange, a database's included: kind is tls, postgres or mysql (MySQL and MariaDB)."""
+    check = check or live_group
+    group = check(host, port, host, None if kind == "tls" else kind)
+    v = "post-quantum" if group and "MLKEM" in group.upper() else "classical" if group else "no-tls"
+    return {"address": f"{host}:{port}", "kind": kind, "group": group, "verdict": v}
+
+
+def machine(apply=False, check=live_group, found=None, sleep=time.sleep):
+    """Every listening service on this machine, its key exchange, and what to do; with apply, fix the fixable ones in place."""
+    rows = [(r["host"], r["port"], r["process"], r["group"], r["verdict"]) for r in scan(check, found)]
     words = {"post-quantum": "post-quantum already", "fixable": "classical: fixable here with --apply",
              "needs-help": "classical: update this program's OpenSSL to 3.5+, or put QGuard in front (acxelin-qguard console)",
              "no-tls": "no TLS on this port (QGuard in front adds post-quantum TLS)"}

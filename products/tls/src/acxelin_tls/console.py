@@ -38,6 +38,7 @@ from cryptography.x509.oid import NameOID
 
 from . import __version__, acme, checks, policies, shadow
 from .checks import browser_setup, expiry
+from . import upgrade
 from .connection import KEYS, PQ_GROUPS, cnsa2, key_name, verdict, why_failed
 from .edge import Route, load_config, render_config
 
@@ -696,6 +697,48 @@ class TLSConsole:
         self.audit("guard", {"change": "stopped here"})
         return self.services({})
 
+    # --- your servers: upgrade the ones already running, in place (upgrade.py)
+
+    @task
+    def upgrade_scan(self, body):
+        rows = [r for r in upgrade.scan() if not (r["process"].startswith("acxelin") and r["verdict"] == "no-tls")]  # this console
+        return 200, {"rows": rows, "fixable": sorted({r["server"] for r in rows if r["server"]}), "admin": upgrade.is_admin(), "undo": upgrade.undoable()}
+
+    def _server(self, body):
+        name = body.get("server")
+        if not isinstance(name, str) or name not in upgrade.SERVERS:
+            raise ValueError("Choose a server QGuard can upgrade in place: nginx, apache, haproxy or postgresql")
+        return name
+
+    @task
+    def upgrade_apply(self, body):
+        name = self._server(body)
+        if not upgrade.is_admin():  # its settings are the system's: say the one command instead of failing halfway
+            return 200, {"server": name, "needs_admin": True, "command": upgrade.admin_command(name)}
+        report = upgrade.apply_server(name)
+        self.audit("upgrade", {"server": name, "change": "applied"})
+        return 200, {"server": name, "report": report}
+
+    @task
+    def upgrade_rollback(self, body):
+        name = self._server(body)
+        if not upgrade.is_admin():
+            return 200, {"server": name, "needs_admin": True, "command": upgrade.admin_command(name).replace("--apply", "--rollback")}
+        report = upgrade.rollback_server(name)
+        self.audit("upgrade", {"server": name, "change": "rolled back"})
+        return 200, {"server": name, "report": report}
+
+    @task
+    def upgrade_check(self, body):
+        address = _text(body, "address", "the address to check, such as db.example.com:5432", 300)
+        m = re.fullmatch(r"\[?([A-Za-z0-9.:-]+?)\]?:(\d{1,5})", address)
+        if not m or not 0 < int(m[2]) < 65536:
+            raise ValueError("Enter host:port, such as db.example.com:5432 or api.example.com:443")
+        kind = body.get("kind") or "tls"
+        if kind not in ("tls", "postgres", "mysql"):
+            raise ValueError("Choose what it is: a website or API (tls), PostgreSQL (postgres) or MySQL/MariaDB (mysql)")
+        return 200, upgrade.check_address(m[1], int(m[2]), kind)
+
     # --- check any connection: trusting the public authorities this computer trusts, or QCertificate
 
     @task
@@ -855,7 +898,9 @@ def build(home, ca_dir=None, settings=None):
               ("POST", "/api/services/enforce"): t.enforce, ("POST", "/api/services/watch"): t.watch,
               ("POST", "/api/guard/start"): t.start_guard, ("POST", "/api/guard/stop"): t.stop_guard, ("POST", "/api/check"): t.check,
               ("GET", "/api/enrollment"): t.enrollment, ("POST", "/api/enrollment/token"): t.create_token, ("POST", "/api/enrollment/eab"): t.create_eab,
-              ("GET", "/api/authority"): t.authority, ("POST", "/api/ca/download"): t.download_ca, ("POST", "/api/ca/lock"): t.lock_ca}
+              ("GET", "/api/authority"): t.authority, ("GET", "/api/upgrade/scan"): t.upgrade_scan,
+              ("POST", "/api/upgrade/apply"): t.upgrade_apply, ("POST", "/api/upgrade/rollback"): t.upgrade_rollback,
+              ("POST", "/api/upgrade/check"): t.upgrade_check, ("POST", "/api/ca/download"): t.download_ca, ("POST", "/api/ca/lock"): t.lock_ca}
     return core.App(page(), routes | t.first_run.routes())
 
 
