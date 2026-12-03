@@ -50,6 +50,25 @@ Post-quantum today: accounts.google.com, adobe.com, airbnb.com, akamai.com, amer
 
 Raw results: evidence/public-sweep.json.
 
+## The same in the console (Your servers)
+
+Run on the same WSL machine (nginx, Apache, HAProxy, PostgreSQL 18 pinned to classical; MariaDB and a TLS Redis; a plain
+Redis and Mosquitto), with `acxelin-qguard console` as root, driven in a browser:
+
+- First screen, before any certificate authority: **Check this computer's servers** lists 10 services with their key
+  exchange; the console's own port is not listed.
+- **Upgrade all fixable (apache, haproxy, nginx, postgresql)**: one click, 19 s; all four x25519 to X25519MLKEM768, each
+  shown with the line it changed. Four **Undo** buttons appear.
+- **Undo postgresql**: 18 s; PostgreSQL back to x25519 and fixable again; three Undo buttons left.
+- **Check another address**: 127.0.0.1:5432 (PostgreSQL) x25519, 127.0.0.1:3306 (MySQL) X25519MLKEM768, cloudflare.com:443
+  and example.com:443 X25519MLKEM768; "bad address" refused with an example of the format.
+- **Protect with QGuard** on the plain Redis port: creating the certificate authority leads to the service form with
+  127.0.0.1:6379 already filled.
+- Settings, Appearance, Dark: the console turns dark with the system set to light.
+
+Found and fixed during this run: a JavaScript syntax error in the new page (no test parsed the pages' scripts;
+tools/tests/test_console_scripts.py now does, and fails on that error), the page clipped inside the first-run column, the console listing itself, and no Undo in the page after an upgrade.
+
 ## Not covered
 
 - Databases and services of other organisations: only servers run on this machine were changed; public sites were only read.
