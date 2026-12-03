@@ -138,7 +138,7 @@ def install_program(opt, prefix, base_prefix, force=False):
         lines += [f'export ACXELIN_OPENSSL="${{ACXELIN_OPENSSL:-{ssl}}}"', f'export LD_LIBRARY_PATH="{ssl}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"']
     lines.append(f'exec {python} -I -m acxelin_vpn "$@"')
     write(launcher, ("\n".join(lines) + "\n").encode())
-    os.chmod(launcher, 0o755)
+    os.chmod(launcher, 0o700)  # root's until setup gives the acxelin group read and run (0750), once that user exists
     return launcher, True
 
 
@@ -172,9 +172,12 @@ def system_gateway(name, address=None, pool="10.99.0.0/24", routes=(), dns=(), f
     if s.user(SERVICE_USER) is None:
         s.runner(["useradd", "--system", "--home-dir", "/var/lib/acxelin-vpn", "--no-create-home", "--shell", "/usr/sbin/nologin", SERVICE_USER])
     uid, gid = s.user(SERVICE_USER)
-    for d in (etc, lib):
+    if copied:  # the enrollment and maintenance services run it as the acxelin user; nobody else needs to read it
+        s.chown(program, 0, gid)
+        os.chmod(program, 0o750)
+    for d in (etc, lib):  # every service passes through; only root lists them
         d.mkdir(parents=True, exist_ok=True)
-        os.chmod(d, 0o755)
+        os.chmod(d, 0o711)
     if (ca_dir / "ca.crt").exists():
         given = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line) if env.exists() else {}
         passphrase = given.get("ACXELIN_VPN_CA_PASSPHRASE", "").encode() or None

@@ -330,6 +330,10 @@ def test_setup_gateway_lays_out_what_the_shipped_units_expect_starts_them_and_pr
     launcher = (r / "opt/acxelin-vpn/bin/acxelin-qvpn").read_text()
     assert launcher.startswith("#!/bin/sh") and 'exec /opt/acxelin-vpn/bin/python3 -I -m acxelin_vpn "$@"' in launcher
     assert "net.ipv4.ip_forward = 1" in (r / "etc/sysctl.d/90-acxelin-vpn.conf").read_text()
+    assert (r / "opt/acxelin-vpn/bin/acxelin-qvpn", 0, 999) in m.owned, "root's, run by the acxelin services through their group"
+    if os.name != "nt":  # nobody else reads the launcher or lists the folders (CodeQL: overly permissive modes)
+        assert (r / "opt/acxelin-vpn/bin/acxelin-qvpn").stat().st_mode & 0o777 == 0o750
+        assert all((r / d).stat().st_mode & 0o777 == 0o711 for d in ("etc/acxelin-vpn", "var/lib/acxelin-vpn"))
     assert m.calls[0][0] == "useradd" and "--system" in m.calls[0] and m.calls[0][-1] == "acxelin"
     assert ["systemctl", "daemon-reload"] in m.calls
     assert ["systemctl", "enable", "--now", "acxelin-vpn-enroll.service", "acxelin-vpn-openvpn.service", "acxelin-vpn-ca-maintain.timer"] == m.calls[-1]
