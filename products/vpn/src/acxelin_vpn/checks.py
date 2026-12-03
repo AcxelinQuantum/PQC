@@ -219,10 +219,10 @@ def gateway_ready(listen="0.0.0.0:1194", enroll="0.0.0.0:9443", root="/", banner
         add("warn", "IP forwarding is off: laptops reach the gateway itself but not the networks behind it",
             "`setup --gateway` turns it on; by hand: echo net.ipv4.ip_forward=1 | sudo tee /etc/sysctl.d/90-acxelin-vpn.conf && sudo sysctl --system")
     for what, address, kind in (("OpenVPN", listen, socket.SOCK_DGRAM), ("enrollment", enroll, socket.SOCK_STREAM)):
-        host, port = hostport(address, "127.0.0.1")
-        try:  # a listener on every interface holds the port on loopback too, so the check binds no wider than loopback
+        port = hostport(address, "127.0.0.1")[1]
+        try:  # a listener on every interface or on loopback holds the port here too; the check never listens wider
             with socket.socket(socket.AF_INET, kind) as s:
-                s.bind((host if host not in ("", "0.0.0.0") else "127.0.0.1", port))
+                s.bind(("127.0.0.1", port))
             add("ok", f"{'UDP' if kind == socket.SOCK_DGRAM else 'TCP'} {port} ({what}) is free")
         except OSError:
             add("warn", f"{'UDP' if kind == socket.SOCK_DGRAM else 'TCP'} {port} ({what}) is in use: by the {what} service already "
