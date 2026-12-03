@@ -336,7 +336,7 @@ def autostart(enable=None):
                 return current is not None
             if enable:
                 winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, subprocess.list2cmdline(command))
-            elif current is not None:
+            elif current == subprocess.list2cmdline(command):  # the Windows Setup's app shares the name: leave its entry alone
                 winreg.DeleteValue(key, NAME)
         return enable
     if sys.platform == "darwin":

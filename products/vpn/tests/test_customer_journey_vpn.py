@@ -459,3 +459,20 @@ def test_the_root_gateway_can_read_the_ca_files_the_acxelin_user_owns(tmp_path):
         caps = unit.split("CapabilityBoundingSet=", 1)[1].splitlines()[0].split()
         assert "CAP_DAC_READ_SEARCH" in caps and "CAP_DAC_OVERRIDE" not in caps and "CAP_FOWNER" not in caps
         assert "UMask=0077" in unit and "NoNewPrivileges=yes" in unit
+
+
+def test_setup_gateway_with_an_address_prints_an_invitation_that_can_connect(tmp_path):
+    """Expert walkthrough in network namespaces: with --address the printed `invite` named the gateway by its IP, so the laptop's
+    OpenVPN checked for a certificate named 203.0.113.10, the gateway's is vpn.acme.example, and it kept saying "Connecting"."""
+    import shlex
+    from acxelin_vpn import join
+    from acxelin_core.pki import CA
+    m = Machine(tmp_path / "root", user=None)
+    out = system_gateway(tmp_path, m, address="203.0.113.10")
+    line = next(x for x in out.splitlines() if " invite alice " in x)
+    args = shlex.split(line)
+    opt = lambda flag: args[args.index(flag) + 1] if flag in args else None
+    assert opt("--gateway") == "203.0.113.10:1194"
+    data, _ = join.make(CA(m.root / "var/lib/acxelin-vpn/ca", (m.root / "etc/acxelin-vpn/ca.env").read_text().split("=", 1)[1].strip()),
+                        "alice", opt("--enroll"), opt("--gateway"), opt("--server-name"))
+    assert json.loads(data)["gateway_name"] == "vpn.acme.example", "the name in the gateway's certificate"

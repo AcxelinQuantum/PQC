@@ -202,7 +202,7 @@ def system_gateway(name, address=None, pool="10.99.0.0/24", routes=(), dns=(), f
         s.runner(["sysctl", "-p", str(sysctl)])
     s.runner(["systemctl", "daemon-reload"])
     s.runner(["systemctl", "enable", "--now", "acxelin-vpn-enroll.service", "acxelin-vpn-openvpn.service", "acxelin-vpn-ca-maintain.timer"])
-    endpoint = f"{address or name}:1194"
+    endpoint = f"{address}:1194 --server-name {name}" if address else f"{name}:1194"  # the laptop checks the certificate's name
     return (f"Gateway {name} is running as systemd services:\n"
             f"  acxelin-vpn-openvpn.service   the OpenVPN gateway, UDP 1194 ({conf})\n"
             f"  acxelin-vpn-enroll.service    enrollment for invitations, TCP 9443, as user {SERVICE_USER}\n"

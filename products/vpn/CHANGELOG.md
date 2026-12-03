@@ -2,6 +2,8 @@
 
 ## 2.1.0
 
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+
 From the customer-journey audit (QVPN 2.0 on Ubuntu with new users). No wire or file format changes: 2.0 gateways, computers,
 invitations, profiles and `gateway.toml` files keep working with 2.1 on either side.
 
