@@ -195,3 +195,9 @@ def test_the_browser_choice_and_first_run_need_a_signed_in_session(home, repos):
         assert run(app)["open"] and not (home / "settings.json").exists()
     finally:
         server.shutdown()
+
+
+def test_an_ordinary_folder_is_not_a_link_on_any_system(tmp_path):
+    """CI on Linux: the junction check used a constant only Windows' stat module has."""
+    from acxelin_readiness.console import is_link
+    assert is_link(tmp_path) is False and is_link(tmp_path / "missing") is False

@@ -8,7 +8,6 @@ import math
 import os
 import re
 import shutil
-import stat
 import sys
 import tempfile
 import threading
@@ -713,10 +712,13 @@ def read_hosts(path):
         return {"hosts": {}, "checked": None}
 
 
+JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT; the stat module names it on Windows only
+
+
 def is_link(path):
     """A symbolic link, or a Windows junction (a mount-point reparse point; OneDrive's own folders are not one)."""
     try:
-        return os.path.islink(path) or getattr(os.lstat(path), "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+        return os.path.islink(path) or (os.name == "nt" and getattr(os.lstat(path), "st_reparse_tag", 0) == JUNCTION)
     except OSError:
         return False
 
