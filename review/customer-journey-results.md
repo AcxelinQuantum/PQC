@@ -73,7 +73,7 @@ work. A step is done when its result exists, so the page can't tick it off. A re
 | Suite (Windows, each product separately) | Result |
 |---|---|
 | `ruff check .` | clean |
-| core, QGuard, tools | 691 passed, 54 skipped, 1 failed: `test_scenarios.py::RevocationFollowTest`, a timing test. It failed during a run that took 6 h 55 min on a machine running other suites and a release build alongside, and passes alone (26 of 26 with the first-run tests) |
+| core, QGuard, tools | 691 passed, 54 skipped, 1 failed: the remote-revocation timing test in `test_scenarios.py`. It failed during a run that took 6 h 55 min on a machine running other suites and a release build alongside, and passes alone (26 of 26 with the first-run tests) |
 | QReadiness, website | 917 passed, 3 skipped |
 | QVPN | 373 passed, 22 skipped (Linux, root, network-namespace and real-tunnel tests can't run on Windows) |
 | QVerify | 69 passed, 3 skipped (POSIX file modes; nginx not installed) |
