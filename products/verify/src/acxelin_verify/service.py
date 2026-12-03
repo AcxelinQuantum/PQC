@@ -44,6 +44,10 @@ def name(value):
     return value
 
 
+def inventory_help(path):
+    return f"Verify inventory at {path}. Create it as the manual's Inventory section shows."
+
+
 def load(path):
     path = Path(path).resolve()
     with path.open("rb") as stream:

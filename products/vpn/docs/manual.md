@@ -119,7 +119,7 @@ Section 8 says which unit runs what.
 |---|---|---|
 | Windows 10/11 (x64) | `Acxelin-QVPN-2.0.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. OpenVPN 2.7 is included with the Setup: when this computer does not have OpenVPN 2.7 or newer, a page says so and the Setup runs OpenVPN's own installer, unchanged and signed by OpenVPN Inc. (OpenVPN 2.7.9 and its network drivers). OpenVPN's licence (GPL version 2) and where to get its source are in the `OpenVPN` folder of the install folder. Removing Acxelin QVPN leaves OpenVPN installed; remove it in **Settings > Apps**. |
 | macOS (Apple silicon) | `Acxelin-QVPN-2.0.0.dmg` | Open it and drag the app to Applications. Install OpenVPN 2.7 with `brew install openvpn`, or Tunnelblick. |
-| Ubuntu, Debian (x64) | `acxelin-vpn_2.0.0_amd64.deb` | `sudo apt install ./acxelin-vpn_2.0.0_amd64.deb`. The package needs `openvpn (>= 2.7)`: Ubuntu 26.04 has it; Debian 13 and Ubuntu 24.04 have 2.6, so add [OpenVPN's own repository](https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos) (`stable`) first. |
+| Ubuntu, Debian (x64) | `acxelin-vpn_2.0.0_amd64.deb`, a separate download on the release page (it is not inside the wheelhouse folder) | `sudo apt install ./acxelin-vpn_2.0.0_amd64.deb`. The package needs `openvpn (>= 2.7)`: Ubuntu 26.04 has it; Debian 13 and Ubuntu 24.04 have 2.6, so add [OpenVPN's own repository](https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos) (`stable`) first. When the release page has no `.deb`, install the wheelhouse with `sh install.sh` (section 3), install OpenVPN 2.7 as above, and connect with `sudo "$(command -v acxelin-qvpn)" join alice.acxinvite`, or open the window with `sudo "$(command -v acxelin-qvpn)" app`. |
 
 The installers are not code-signed yet, so the first launch shows a warning. Check the installer first, the same way as in Step 1 above, with its own file name. On Windows, SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. On macOS, open **System Settings > Privacy & Security** and choose **Open Anyway**.
 
@@ -137,10 +137,30 @@ that follow: start the enrollment service, start the gateway, and invite the fir
 laptops' traffic through the gateway; `--address` gives its public IP when laptops should not use the name. Running it again
 changes nothing unless you add `--force`, and never replaces the certificate authority.
 
+**For a gateway that keeps running**, on the Linux machine itself, add `--gateway` and run it with sudo, by its full path
+(sudo does not look in `~/.local/bin`, where the installer puts the command; `command -v acxelin-qvpn` prints the path):
+
+```
+sudo "$(command -v acxelin-qvpn)" setup vpn.acme.example --gateway --route 192.168.10.0/24
+```
+
+It lays everything out where the shipped systemd units expect it (section 8): the certificate authority in
+`/var/lib/acxelin-vpn/ca`, with its key encrypted and the passphrase in `/etc/acxelin-vpn/ca.env` (root only, read by the
+services); `gateway.toml`, the gateway's certificate and the enrollment service's in `/etc/acxelin-vpn`; the program copied to
+`/opt/acxelin-vpn` (unless one is installed there already), the `acxelin` service user, and IP forwarding when you give routes.
+Then it starts `acxelin-vpn-enroll`, `acxelin-vpn-openvpn` and the daily `acxelin-vpn-ca-maintain.timer`, and prints the
+`invite` command for the first person, so nothing needs its own terminal. Without root it prints the command to run; on Windows
+and macOS it says the gateway needs Linux. An existing `/etc/acxelin-vpn/gateway.toml` is never replaced without `--force`,
+which keeps the CA and its passphrase; run it with `--force` after upgrading QVPN to copy the new program to `/opt`. The
+networks behind the gateway still need a route back to the laptops' pool through it (or NAT on the gateway).
+`sudo acxelin-qvpn doctor --gateway` checks the machine first: OpenVPN 2.7 built with OpenSSL 3.5, the tun device, IP
+forwarding, and that UDP 1194 and TCP 9443 are free.
+
 The gateway is OpenVPN 2.7 or newer with OpenSSL 3.5 or newer, on Linux, as root (it creates `tun0`). Invite people as
 `setup` prints; an invitation names the gateway by the host of `--gateway`, or by `--server-name` when its certificate has
-another name. On Linux, `acxelin-qvpn join alice.acxinvite` enrols and then
-runs OpenVPN; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
+another name. On Linux, `sudo "$(command -v acxelin-qvpn)" join alice.acxinvite` enrols and then runs OpenVPN, printing one
+line when the computer is protected, with the key exchange, the gateway's certificate and whether it is CNSA 2.0 (OpenVPN's own
+log only with `-v`); `acxelin-qvpn status`, from any account, reports the tunnel it holds; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
 GUI or Tunnelblick. The desktop app does it all in its window instead: open the OpenVPN invitation, choose a passphrase, and it
 runs the computer's OpenVPN, showing the key exchange, the gateway's certificate and whether the connection is CNSA 2.0.
 `acxelin-qvpn openvpn-profile` writes the profile for a computer enrolled earlier.
@@ -153,7 +173,15 @@ What the gateway admits:
 | `cnsa2_only = true` | ML-KEM-1024 only | ML-DSA-87 only | the same |
 
 Every connection appears in the console's status and in `/metrics` as CNSA 2.0 or not (`acxelin_vpn_openvpn_clients`), so you
-can see who still needs a new certificate or a newer OpenVPN before you turn `cnsa2_only` on. The gateway decides every
+can see who still needs a new certificate or a newer OpenVPN before you turn `cnsa2_only` on. The gateway labels a connection
+once OpenVPN has logged its handshake (for up to 5 seconds after admitting it; a connection whose handshake is never logged is
+then reported as not CNSA 2.0, "unreported"); with `cnsa2_only` OpenSSL admits nothing else, so every connection is CNSA 2.0.
+
+Each device needs its own invitation. Two devices using the same certificate name replace each other at every reconnect; the
+gateway logs which name, both addresses and why, and its status shows `replaced_another_device` for that person. When a new
+invitation for the same name is redeemed, the gateway (on the CA's machine, where it reads the CA's `index.json`) refuses the
+older certificate as `replaced`, and that device's app says a newer invitation was used elsewhere and stops retrying. A gateway
+on another machine relies on the CRL: revoke the old certificate there. The gateway decides every
 connection over OpenVPN's management interface on 127.0.0.1, protected by a password it makes at each start; a revoked
 certificate is refused at connection and cut off within `crl_every` seconds.
 
@@ -410,7 +438,7 @@ Your browser opens, already signed in. If there is no certificate authority yet,
 | Tab | What you do there |
 |---|---|
 | **Sites** | **Connect two offices** issues both gateways' site certificates and downloads one zip with a folder for each gateway: its `site.toml` (CNSA 2.0 profile `cnsa2-rfc9370`), certificate chain, key, CA and CRL. The zip holds both private keys: copy each folder only to its own gateway's `/etc/acxelin-vpn/`, then delete it. Then add each running gateway by its status address (`metrics` in its `[site]`) to see its tunnels: state, key exchange, encryption, whether the PPK is in use, the last key rotation, traffic and the peer's certificate. Steps at the top say what is done and next; a gateway that does not answer, or a tunnel that is not up, says what to check. **Revoke site** revokes a peer site's certificate with the console's CA, as `ca revoke` does; the site then shows **Revoked**. **Remove** only stops the console reading a site. Both ask once more; an unconfirmed click lapses after 6 seconds and says so. |
-| **People** | The first time, give the OpenVPN gateway's name; the enrollment address and port follow from it (a gateway `acxelin-qvpn setup` made next to the console's CA is found by itself). Then invite a person and download their invitation file. Invitations not used yet are listed with when they were made; **Cancel** makes one unusable (the enrollment service refuses it). Add the gateway by its status address to see who is connected now and since when, and the gateway's uptime. Revoke a person in two clicks; the gateway cuts them off within 15 seconds (section 5). |
+| **People** | Getting started, the first time: set up your gateway, invite the first person, see them connect, each ticked off when it is done (Settings shows it again). The first time, give the OpenVPN gateway's name; the enrollment address and port follow from it (a gateway `acxelin-qvpn setup` made next to the console's CA is found by itself). Then invite a person and download their invitation file. Invitations not used yet are listed with when they were made; **Cancel** makes one unusable (the enrollment service refuses it). Add the gateway by its status address to see who is connected now and since when, and the gateway's uptime. Revoke a person in two clicks; the gateway cuts them off within 15 seconds (section 5). |
 | **Health** | Whether this computer can run the console and its CA, whether the CA, its CRL and its certificates are in good shape, and whether every site and gateway answers. Every problem says what to do. It also shows the CA folder, for the command line's `--dir`. |
 
 Invitations and revocations, from the console or the command line, are written to `audit.jsonl` in the CA folder, which only you can read. The People tab shows the latest of them together with enrollments, refused enrollments and renewals from the enrollment service's log beside it. Each gateway keeps its own access history in `audit.jsonl` next to its address leases (connected, refused and why, cut off after a revocation, disconnected), and the People tab merges it in. No token, key or passphrase is written. Each laptop keeps its own `audit.jsonl` of kill-switch changes in its kill switch's folder; the app's connection details and `acxelin-qvpn status --details` show the last one.
@@ -436,7 +464,7 @@ Run the second command in that SSH session, then open the address it prints on y
 | **Connecting** | OpenVPN is connecting, or reconnecting after the connection dropped. |
 | **Not protected** | The gateway could not be reached or refused this computer; the reason follows, with the gateway's address. It retries on its own; with a full tunnel, internet traffic stays blocked meanwhile. A revoked computer stops retrying and says so: disconnect, then open the new invitation your administrator sends. |
 
-Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo acxelin-qvpn app` in Terminal. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
+Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo "$(command -v acxelin-qvpn)" app` in Terminal. While the window or `join` holds the tunnel with administrator rights, `acxelin-qvpn status` from your own account reads its state from the status file it keeps in `/run/acxelin-vpn` (`/var/run/acxelin-vpn` on macOS, `%ProgramData%\Acxelin\vpn` on Windows), which holds no secret. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
 
 **Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7 (the Windows Setup includes it); the window links to it when it is missing.
 
@@ -444,7 +472,7 @@ Only the background VPN service runs with administrator rights; the tray and the
 
 **Docker.** Run the gateway image with `--network host --cap-add NET_ADMIN` and `/etc/acxelin-vpn` mounted. With no command it runs the site in `/etc/acxelin-vpn/site.toml`; `gateway --config /etc/acxelin-vpn/gateway.toml` runs the OpenVPN gateway instead (add `--device /dev/net/tun`). Add `--restart unless-stopped`.
 
-**systemd.** `deploy/systemd` has:
+**systemd.** `setup NAME --gateway` (section 4) installs and starts the remote-access units below in one step. By hand, `deploy/systemd` has:
 
 | Unit | Runs | Reads |
 |---|---|---|

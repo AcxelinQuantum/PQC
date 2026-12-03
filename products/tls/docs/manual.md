@@ -557,7 +557,7 @@ What this does not do: it does not open a browser or run the sign-in for the per
 
 ## 10. How a connection is decided
 
-1. **Key exchange.** Under `strict`, the client must offer a post-quantum group: X25519MLKEM768, SecP384r1MLKEM1024 or SecP256r1MLKEM768. A client that offers only classical groups is refused.
+1. **Key exchange.** Under `strict`, the client must offer a post-quantum group: X25519MLKEM768, SecP384r1MLKEM1024, SecP256r1MLKEM768 or ML-KEM-1024 (CNSA 2.0 clients offer only the last). A client that offers only classical groups is refused.
 2. **Certificates.** Under `strict`, certificates must use ML-DSA. A client that cannot verify ML-DSA is refused.
 3. **Client certificate.** With `require_client_cert`, the client must present a certificate that chains to the CA and is not on the CRL. The CRL is valid for 7 days by default, and an edge whose CRL has expired refuses every client, so keep `ca maintain` running.
 

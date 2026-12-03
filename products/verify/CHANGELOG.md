@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- Errors name the file and how to create it: a missing inventory says where `verify.toml` belongs and points to the
+  manual's Inventory section, a missing Challenge scope to its Challenge section (they said "QVerify could not read its
+  files or open the requested interface." and "The Challenge scope must be a regular file."). The CLI creates its data
+  folder, and `doctor` says whether the inventory and the scope exist, and where.
+- MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on a
+  Windows PC; the tools and their answers are unchanged. On Windows the installer also puts `acxelin-qverify.exe` in the
+  bin folder, so MCP clients that start it without a shell find it, and says that installing takes one to three minutes.
+- QVerify stays MCP and command line only: no console.
+- Requires acxelin-core 2.1 or newer within 2.x. Upgrade: run the 0.3.0 release folder's installer; inventory, scope,
+  approvals and reports are kept.
+
 ## 0.2.0
 
 - `acxelin-qverify` with no command shows where to start, as the other products do; the installers print it.

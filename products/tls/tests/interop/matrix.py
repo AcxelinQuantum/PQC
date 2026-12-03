@@ -201,12 +201,12 @@ def client_cells(peers, pki, edges):
 
 def client_expectation(caps, mode, only_1024):
     """(should the handshake succeed, should the negotiated group be post-quantum). `only_1024`: the client offers pure MLKEM1024 alone,
-    which only cnsa2 serves."""
+    which every policy serves since QGuard 2.1 (cnsa2 serves nothing else)."""
     if mode == "strict":
-        ok = caps["pq"] and caps["mldsa"] and not only_1024
+        ok = caps["pq"] and caps["mldsa"]
         return ok, ok
     if mode == "transition":
-        return not only_1024, caps["pq"] and not only_1024
+        return True, caps["pq"]
     ok = caps["mldsa"] and only_1024
     return ok, ok
 

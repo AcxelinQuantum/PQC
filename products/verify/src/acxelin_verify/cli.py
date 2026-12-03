@@ -5,7 +5,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from . import challenge
-from .service import TOOLS, Service, load
+from .service import TOOLS, Service, inventory_help, load
 
 
 START = """Acxelin QVerify: check that your sites and certificates meet a post-quantum policy, and that they refuse what they should.
@@ -20,7 +20,7 @@ Start here:
 
 
 def tool_specs(names):
-    from mcp.types import ToolAnnotations
+    from acxelin_core.mcp_support import Annotations as ToolAnnotations
 
     descriptions = {
         "verify_inventory": ("List configured TLS endpoint IDs, credential IDs with expected identities and policy IDs, and scoped Challenge "
@@ -125,23 +125,27 @@ def main(argv=None):
     action.add_argument("run_id")
     action.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    if args.command is None:
-        print(START)
-        return 0
-    if args.command == "update":
-        from acxelin_core import update
-        return update.run("qverify", version("acxelin-qverify"), args.home, "acxelin-qverify", "verify", args.check, args.yes)
-    if args.command == "doctor":
-        from acxelin_core import openssl
-        problem = openssl.available()
-        print("QVerify is installed.")
-        print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
-        return int(bool(problem))
+    config = args.config or args.home / "verify.toml"
+    scope = args.scope or args.home / "challenge-scope.toml"
     try:
         if args.command == "mcp-https":
             return remote(args.remote_config)
+        args.home.mkdir(parents=True, exist_ok=True)
+        if args.command is None:
+            print(START)
+            return 0
+        if args.command == "update":
+            from acxelin_core import update
+            return update.run("qverify", version("acxelin-qverify"), args.home, "acxelin-qverify", "verify", args.check, args.yes)
+        if args.command == "doctor":
+            from acxelin_core import openssl
+            problem = openssl.available()
+            print("QVerify is installed.")
+            print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
+            for path in (config, scope):
+                print(f"{'Found' if path.is_file() else 'Missing'}: {path}")
+            return int(bool(problem))
         if args.command.startswith("challenge-"):
-            scope = args.scope or args.home / "challenge-scope.toml"
             if args.command == "challenge-approve":
                 record = challenge.approve(args.home, scope, args.target, args.minutes, args.runs)
                 listed = challenge.cases(scope, args.target)
@@ -156,12 +160,14 @@ def main(argv=None):
                       challenge.read_result(args.home, args.run_id))
         else:
             try:
-                endpoints, credentials, revision = load(args.config or args.home / "verify.toml")
+                endpoints, credentials, revision = load(config)
             except FileNotFoundError:
                 if args.command in ("endpoint", "credential"):
-                    raise
+                    raise ValueError(f"Missing {inventory_help(config)}") from None
                 endpoints, credentials, revision = {}, {}, None
-            service = Service(endpoints, credentials, args.home, revision, args.scope or args.home / "challenge-scope.toml")
+            except (OSError, ValueError) as error:
+                raise ValueError(f"Cannot read the {inventory_help(config)} ({error})") from None
+            service = Service(endpoints, credentials, args.home, revision, scope)
             if args.command == "mcp":
                 return mcp(service)
             tool = "verify_" + args.command
@@ -177,8 +183,8 @@ def main(argv=None):
     except ValueError as error:
         print(f"QVerify: {getattr(error, 'detail', None) or error}", file=sys.stderr)
         return 1
-    except OSError:
-        print("QVerify could not read its files or open the requested interface.", file=sys.stderr)
+    except OSError as error:
+        print(f"QVerify cannot access {error.filename or args.home}. Check the path and file permissions.", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(report, ensure_ascii=True, indent=2))

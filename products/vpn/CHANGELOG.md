@@ -1,5 +1,59 @@
 # Changelog
 
+## 2.1.0
+
+From the customer-journey audit (QVPN 2.0 on Ubuntu with new users). No wire or file format changes: 2.0 gateways, computers,
+invitations, profiles and `gateway.toml` files keep working with 2.1 on either side.
+
+- Fixed: the gateway labelled CNSA 2.0 connections "an unreported certificate and an unreported key exchange: quantum-safe but
+  not CNSA 2.0" (and `cnsa2: false` in status and metrics) when OpenVPN's management event arrived before its log line about the
+  handshake, mostly on reconnects. A connection is now labelled once that line is read, for up to 5 seconds, and only then
+  reported as not CNSA 2.0 if it never comes; status shows `cnsa2: null` meanwhile and metrics count it in neither series. The
+  log reader also reads OpenVPN 2.7's `key agreement:` form and a peer prefixed with its name (`alice/203.0.113.5:50000`). With
+  `cnsa2_only = true` every connection is CNSA 2.0, since OpenSSL admits nothing else.
+- The console has a guided first run on acxelin-core's first-run steps, on the People tab: **Set up your gateway** (writes the
+  gateway's certificate and checked `gateway.toml` next to the console's CA, `POST /api/gateway/setup`; on Linux it also shows
+  the `setup --gateway` command with a Copy button, since starting services needs root), **Invite the first person** (done once
+  an invitation is made or a person has a certificate) and **See them connect** (done when a gateway the console reads shows
+  someone connected). Each step is done when its result can be seen, never because the page says so; progress survives a
+  restart; the run closes itself when done, and Settings (a new tab) has **Show getting started again**. A console whose CA
+  already has people starts with it closed. The console also reads `/etc/acxelin-vpn/gateway.toml` when it is opened on
+  `setup --gateway`'s CA (`--ca /var/lib/acxelin-vpn/ca`).
+- `setup NAME --gateway [--route CIDR ...]`, as root on Linux: the CA in `/var/lib/acxelin-vpn/ca` (key encrypted, passphrase in
+  `/etc/acxelin-vpn/ca.env`, root only), the gateway's and enrollment service's certificates and `gateway.toml` in
+  `/etc/acxelin-vpn`, the program in `/opt/acxelin-vpn`, the `acxelin` user, IP forwarding when there are routes, and the
+  shipped units installed and started (`acxelin-vpn-enroll`, `acxelin-vpn-openvpn`, `acxelin-vpn-ca-maintain.timer`); it
+  prints the first `invite` command. Without root it prints the command to run; off Linux it says so. An existing gateway is
+  not replaced without `--force`, which keeps the CA. Plain `setup` is unchanged. The units now ship inside the package too.
+- `join` on Linux holds the tunnel as the app does and prints one line when protected, with the key exchange, the gateway's
+  certificate and whether it is CNSA 2.0; OpenVPN's own log only with `-v`. A refusal ends it with words and exit code 1.
+- `status` finds a tunnel held by `join` or by the app running as root, from any account: both keep a status file (no secrets)
+  in `/run/acxelin-vpn` (`%ProgramData%\Acxelin\vpn` on Windows), refreshed every 10 seconds.
+- Where QVPN says to use sudo, it prints the command's absolute path (`sudo /home/you/.local/bin/acxelin-qvpn join ...`): sudo's
+  `secure_path` does not include a per-user install. "Start here" now leads with `doctor` and `setup NAME --gateway`, not `ca init`.
+- `doctor --gateway` (implied by an `[openvpn]` `--config`) checks that the machine can be the gateway: OpenVPN 2.7 built with
+  OpenSSL 3.5 or newer, `/dev/net/tun`, IP forwarding, and UDP 1194 and TCP 9443 free or held by the running services.
+- Same-name devices: the gateway logs which name was replaced, from which address, by which, and that two devices sharing one
+  identity keep replacing each other; status shows `replaced_another_device` and the access history a `replaced` entry. When a
+  new invitation for the same name has been redeemed, a gateway that can read the CA's `index.json` refuses the older
+  certificate (`AUTH_FAILED,replaced`), and that computer's app says why and stops retrying.
+- Running `acxelin-qvpn app` again right after Ctrl+C waits for the stopping window instead of failing with "the connection was
+  reset by the other side"; after 20 seconds it says the old one may still be stopping.
+- Generated configurations: `persist-key` is gone (OpenVPN 2.7 always keeps the key and logged it as deprecated) and the client
+  profile has `auth-nocache`. `join`, the app and the window name an OpenVPN older than 2.7 and say how to install 2.7 on this
+  system, including OpenVPN's repository for Debian 13 and Ubuntu 24.04.
+- `invite` and `ca` commands run as root on a CA folder owned by the service user give the files they wrote back to that user,
+  so the enrollment service can still read its tokens; `invite` with sudo leaves the invitation file to the person who ran it.
+- Docs: the manual says the Linux `.deb` is a separate download on the release page (not in the wheelhouse folder), with the
+  wheelhouse route when it is missing.
+
+Upgrade: install as before. On a gateway set up by hand, nothing changes. To move it to services, run
+`sudo "$(command -v acxelin-qvpn)" setup NAME --gateway --route ...` on the gateway; it makes a new CA in
+`/var/lib/acxelin-vpn/ca`, so either send everyone a new invitation, or copy your CA folder there first (owned by `acxelin`,
+passphrase in `/etc/acxelin-vpn/ca.env` as `ACXELIN_VPN_CA_PASSPHRASE=...`) and the existing certificates keep working. After
+each later upgrade run it again with `--force` to copy the new program to `/opt/acxelin-vpn`. Profiles written by 2.0 keep
+`persist-key`; regenerate them with `openvpn-profile` (or reconnect in the app) to drop the warning.
+
 ## 2.0.0
 
 CNSA 2.0 first. Remote access is OpenVPN only; site-to-site stays strongSwan IPsec, and 1.x sites keep working.

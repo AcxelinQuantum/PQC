@@ -5,8 +5,10 @@ Runs on acxelin-core's console mechanism; this module is only the product's page
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -17,6 +19,7 @@ from acxelin_core import console as core
 from acxelin_core import update
 from acxelin_core import shell
 from acxelin_core.files import write
+from acxelin_core.firstrun import FirstRun, Step
 
 from . import __version__, cbom, compliance, endpoints, evidence, owners, pacing, pipeline, remote, workspace
 from .detectors import deps
@@ -114,6 +117,41 @@ class Readiness:
             self.folder = path
             self.reload()
         return 200, {"directory": str(path)}
+
+    def scanned(self):
+        try:
+            return any("assessment" in p for p in self.store.read()["projects"].values())
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def browse(self, body):
+        """The folder browser: the subfolders of one folder, by name only. Read-only; links and junctions are neither listed nor followed."""
+        path = folder_of(body["path"]) if "path" in body else Path.home().resolve()
+        names = []
+        try:
+            with os.scandir(path) as entries:
+                for e in entries:
+                    if len(names) > 2000:
+                        break
+                    if not e.name.startswith(".") and not is_link(e.path) and e.is_dir(follow_symlinks=False):
+                        names.append(e.name)
+        except OSError:
+            raise ValueError("Folder: this folder cannot be read; choose another") from None
+        names.sort(key=str.casefold)
+        return 200, {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "more": len(names) > 500,
+                     "folders": [{"name": n, "path": str(path / n)} for n in names[:500]], "roots": roots(), "home": str(Path.home())}
+
+    def choose(self, body):
+        """Make one folder a project: its parent becomes the repositories folder, and the folder itself is registered and selected."""
+        path = folder_of(body.get("path"))
+        if path.parent == path:
+            raise ValueError("Folder: choose a folder on the drive, not the whole drive")
+        if path.name.startswith("."):
+            raise ValueError("Choose a repository inside the folder you set up (hidden folders are not scanned)")
+        self.setup({"directory": str(path.parent)})
+        i = self.register({"name": path.name})[1]["project"]
+        self.select({"project": i})
+        return 200, {"project": i, "name": path.name}
 
     def approved(self, name):
         root = self.folder
@@ -674,6 +712,44 @@ def read_hosts(path):
         return {"hosts": {}, "checked": None}
 
 
+JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT; the stat module names it on Windows only
+
+
+def is_link(path):
+    """A symbolic link, or a Windows junction (a mount-point reparse point; OneDrive's own folders are not one)."""
+    try:
+        return os.path.islink(path) or (os.name == "nt" and getattr(os.lstat(path), "st_reparse_tag", 0) == JUNCTION)
+    except OSError:
+        return False
+
+
+def folder_of(raw):
+    """A folder the person named, as a full normalised path that goes through no link, no network share and no `..`."""
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 4096 or "\0" in raw:
+        raise ValueError("Folder: give a folder's full path")
+    given = Path(raw.strip())
+    if ".." in given.parts:
+        raise ValueError("Folder: give the full path without .. in it")
+    if not given.is_absolute() or given.drive.startswith(("\\\\", "//")):
+        raise ValueError(f"Folder: give the full path of a folder on this computer, such as {Path.home() / 'code'}")
+    path = Path(os.path.normpath(given))
+    if any(is_link(p) for p in (path, *path.parents)):
+        raise ValueError("Folder: links and junctions are not followed; choose the folder they point to")
+    if path.is_file():
+        raise ValueError("Folder: that is a file; choose the folder that holds it")
+    if not path.is_dir():
+        raise ValueError("Folder: no folder at that path")
+    return path
+
+
+def roots():
+    """The drive roots on Windows, so the browser can leave the home drive."""
+    if sys.platform != "win32":
+        return []
+    drives = os.listdrives() if hasattr(os, "listdrives") else [f"{c}:\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(f"{c}:\\")]
+    return sorted(d for d in drives if len(d) == 3)
+
+
 def watch_runs(home):
     """The scheduled scans `acxelin-qreadiness watch` recorded for this console, newest first."""
     try:
@@ -687,9 +763,26 @@ def page():
     return shell.render((Path(__file__).parent / "console.html").read_text(encoding="utf-8"))
 
 
+def first_run(home, r):
+    """Choose a folder, scan it, read the report. A console that already has scans and no first-run record (an upgrade) starts closed."""
+    run = FirstRun(home, "qreadiness", [Step("folder", "Choose a folder to scan", lambda: bool(r.projects) or r.scanned()),
+                                        Step("scan", "Scan it", r.scanned), Step("report", "Read the report")])
+    if not run.path.exists():
+        run.close() if r.scanned() else run.reopen()  # reopen() on a new console writes the starting state, so a restart resumes
+    routes = run.routes()
+    post = routes[("POST", "/api/first-run")]
+
+    def mark(body):
+        if body.get("action") == "done" and body.get("step") == "report" and not r.scanned():
+            raise ValueError("The report is read after a scan: scan a folder first")
+        return post(body)
+    return routes | {("POST", "/api/first-run"): mark}
+
+
 def build(home):
     r = Readiness(home)
-    routes = {("GET", "/api/status"): r.status, ("POST", "/api/setup"): r.setup,
+    routes = {**first_run(home, r), ("POST", "/api/folders"): r.browse, ("POST", "/api/projects/folder"): r.choose,
+              ("GET", "/api/status"): r.status, ("POST", "/api/setup"): r.setup,
               ("POST", "/api/projects/register"): r.register, ("POST", "/api/projects/github"): r.github, ("POST", "/api/projects/import"): r.import_cbom, ("POST", "/api/projects/owners"): r.owners, ("POST", "/api/settings/deadlines"): r.deadlines, ("POST", "/api/github/token"): r.token, ("GET", "/api/projects/status"): r.project_status,
               ("POST", "/api/projects/select"): r.select, ("POST", "/api/projects/remove"): r.remove, ("POST", "/api/projects/scan"): r.scan, ("POST", "/api/projects/cancel"): r.stop, ("POST", "/api/projects/track"): r.track,
               ("GET", "/api/endpoints/status"): r.endpoint_status, ("POST", "/api/endpoints/scan"): r.endpoint_scan, ("POST", "/api/endpoints/forget"): r.endpoint_forget,

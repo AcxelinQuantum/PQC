@@ -82,8 +82,18 @@ def test_no_key_and_no_passphrase_ever_go_into_the_bundle(site):
 
 
 def test_a_refused_handshake_is_recorded_as_evidence_not_an_error(site):
+    """A cnsa2 check of a service with an ML-DSA-65 certificate is refused (strict admits ML-KEM-1024 since 2.1, so the
+    refusal now comes from the certificate, not the key exchange)."""
     d, conf, port, status = site
-    e = entries(create(d, conf, port, status, "--policy", "cnsa2"))
+    CA(d / "pki").issue("localhost", "server", ["127.0.0.1"], algorithm="ML-DSA-65", out=d / "web65")
+    conf65 = d / "edge65.toml"
+    conf65.write_text('[[edge]]\nname = "web"\nmode = "terminate"\nlisten = "127.0.0.1:0"\ntarget = "127.0.0.1:9"\n'
+                      'cert = "web65/chain.pem"\nkey = "web65/key.pem"\n')
+    edge = Edge(load_config(conf65)[0][0]).start()
+    try:
+        e = entries(create(d, conf65, edge.port, status, "--policy", "cnsa2"))
+    finally:
+        edge.stop(0)
     hello = json.loads(e["connect-1.json"])
     assert "refused" in hello and "group" not in hello
 

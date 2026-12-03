@@ -36,3 +36,20 @@ def echo(conn, addr):
         conn.sendall(data)
 
 CIPHERSUITES = PQ.ciphersuites
+
+
+def call_console(port, method, path, body=None, token=None):
+    """A console API call from the page itself: loopback Host, same-origin fetch, optional session token."""
+    import json
+    import urllib.error
+    import urllib.request
+    headers = {"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")

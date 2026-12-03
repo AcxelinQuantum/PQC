@@ -344,10 +344,10 @@ function render(s) {
   if (!busy) $("error").textContent = problem || s.error || "";
   const need = s.openvpn_missing && !running;
   $("needs").hidden = !need;
-  if (need) $("needs").replaceChildren("This computer needs OpenVPN 2.7 before it can connect. " +
-    (s.openvpn_in_setup ? "It is included with the Acxelin QVPN Setup: run the Setup again, or download it from " : "Download it from "),
+  if (need) $("needs").replaceChildren("This computer needs OpenVPN 2.7 or newer before it can connect. " +
+    (s.openvpn_in_setup ? "It is included with the Acxelin QVPN Setup: run the Setup again, or install it yourself. " : (s.openvpn_hint || "Install it") + ". ") + "Downloads: ",
     Object.assign(document.createElement("a"), {href: s.openvpn_download, target: "_blank", rel: "noopener", textContent: "openvpn.net"}),
-    ", install it, then press Connect.");
+    ". Then press Connect.");
 }
 
 function lock(on, label) {

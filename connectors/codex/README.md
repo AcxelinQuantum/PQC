@@ -8,8 +8,10 @@ codex mcp add qreadiness -- acxelin-qreadiness mcp
 codex mcp add qverify -- acxelin-qverify mcp
 ```
 
-Or add [config.toml](config.toml) to `~/.codex/config.toml` (or a project's `.codex/config.toml`). A full scan can take
-minutes, so the tool timeout is raised from Codex's 60 s default.
+Or add [config.toml](config.toml) to `~/.codex/config.toml` (or a project's `.codex/config.toml`); with `codex mcp add`,
+set the two timeouts it lists there as well. A full scan can take minutes, so the tool timeout is raised from Codex's 60 s
+default. The first start on Windows can take 30 to 40 seconds while Microsoft Defender scans the product's files, longer
+than Codex waits by default, so the start timeout is 120 s.
 
 Tested with the Codex CLI on GPT-6.2-Sol: Codex launched both servers from its own configuration and answered the 15
 prompts in `MCP findings/Connector battery.md` through them. The tools, refusals and privacy notes are the same as for

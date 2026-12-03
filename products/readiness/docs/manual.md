@@ -360,13 +360,32 @@ starting point. Each run is also added to `watch.json` in the console's home fol
 acxelin-qreadiness console
 ```
 
-Your browser opens, already signed in, with three parts:
+Your browser opens, already signed in. The first time, it walks you through three steps:
+
+1. **Choose a folder to scan**: click through the folders on this computer, starting at your home folder (on Windows,
+   the drive buttons reach the other drives), until the one you want is shown at the top, then choose **Scan this
+   folder**. To type or paste a path instead, open **Type or paste a path instead**. A GitHub link or another tool's CBOM
+   can be used here too. The console lists folder names only, never file contents; it does not follow symbolic links or
+   junctions, and refuses paths with `..`, files, missing folders and network shares.
+2. **Scan it**: the scan starts straight away and shows which of its steps it is on; you can stop it.
+3. **Read the report**: **Open the report** shows the results, and getting started closes.
+
+Each step is done when its work is: a step counts once a project is added or a scan is saved, so a restarted console
+resumes where you stopped. **Skip getting started** closes it; **Settings**, **Show getting started again** opens it at
+the first step not done. A console that already had scans before this version starts with it closed.
+
+After that, the console has these parts:
 
 | Part | What you do there |
 |---|---|
 | **Projects** | Add a folder or a GitHub link, scan it, cancel a running scan (the previous result is kept), see the things to fix now and their trend, remove a project, and change the repositories folder. |
 | **Overview** | Every project side by side, scan them all with one button, add every repository of a GitHub organisation, the business services most at risk, and the scheduled scans. |
 | **Endpoints** | Check hosts; each host keeps its own dated results, and what changed compares it with its own last check. See what can happen if nothing changes and what to do first, and export the CBOM. |
+| **What it tracks** | Every kind of asset, every algorithm with its verdict, and every place the scan looks. |
+| **Settings** | **Show getting started again**. |
+
+A folder chosen in getting started becomes a project, and the folder that holds it becomes the repositories folder, so
+the folders beside it can be added from **Projects** in one click.
 
 Times are shown in your computer's time zone; hover one for the same time in UTC. When the console refuses something you
 typed, it says why next to that field, in that field's words.

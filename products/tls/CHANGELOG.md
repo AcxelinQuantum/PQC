@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.0
+
+- `strict` also admits pure ML-KEM-1024, listed after the hybrids: a CNSA 2.0 client (one offering only ML-KEM-1024) was refused
+  by every default service. Clients that offer a hybrid still get it; classical clients are still refused. Shadow mode no
+  longer counts ML-KEM-1024-only clients as would-be refusals. Nothing to do when upgrading.
+- Console: the guided first run (create the authority, protect a service, start QGuard and check it) now uses the shared
+  first-run steps: it resumes after a restart, ends when a check of a protected service is quantum-safe, and
+  Settings > Getting started shows it again. Progress is kept in `first-run.json` in the console's data folder.
+- Console: protecting an app, partner API or other service offers "CNSA 2.0 only" (policy `cnsa2`), and Check a connection
+  says whether the connection is CNSA 2.0 (ML-KEM-1024, an ML-DSA-87 certificate and AES-256).
+- Windows: the installer also puts `acxelin-qguard.exe` in the bin folder, for programs that start it without a shell, and
+  says that installing takes one to three minutes. Run the installer again to get it.
+
 ## 2.0.0
 
 - `install.sh` (Linux, macOS) closes the product's console still running from the old install before replacing it, as

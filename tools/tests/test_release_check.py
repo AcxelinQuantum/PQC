@@ -27,12 +27,12 @@ def test_the_tag_must_match_the_packaged_version_and_the_changelog():
 
 @pytest.mark.parametrize("product", ["qguard", "qvpn", "qreadiness", "qverify"])
 def test_a_product_needs_a_released_core_in_its_range(product):
-    for tags in ([], ["core-v1.3.0", "core-v1.4.0", "core-v1.4.1"], ["core-v3.0.0"]):
+    for tags in ([], ["core-v1.3.0", "core-v1.4.0", "core-v1.4.1"], ["core-v2.0.0", "core-v2.0.1"], ["core-v3.0.0"]):  # 2.1 brought firstrun
         with pytest.raises(ValueError, match="release core first"):
             check(product, VERSION[product], tags=tags)
-    tags = ["core-v1.4.1", "core-v2.0.0", "core-v2.0.1", "core-v3.0.0"]
-    assert check(product, VERSION[product], tags=tags) == "acxelin-core 2.0.1"
-    assert check(product, VERSION[product], tags=["core-v2.0.0"]) == "acxelin-core 2.0.0"
+    tags = ["core-v1.4.1", "core-v2.0.0", "core-v2.1.0", "core-v2.1.1", "core-v3.0.0"]
+    assert check(product, VERSION[product], tags=tags) == "acxelin-core 2.1.1"
+    assert check(product, VERSION[product], tags=["core-v2.1.0"]) == "acxelin-core 2.1.0"
 
 
 def test_core_releases_need_no_core_tag():

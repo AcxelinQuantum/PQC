@@ -32,7 +32,7 @@ For a virtual environment of your own: `pip install ./core ./products/readiness`
 | Scan a repository | `acxelin-qreadiness scan PATH` (then open `readiness-out/report.html`) |
 | Include live endpoints | `acxelin-qreadiness scan PATH --tls api.example.com:443 --ssh bastion.example.com` |
 | Grade endpoints A to F | `acxelin-qreadiness grade hosts.txt --html grades.html` (live probes are paced: `--rate N`, `--workers N`, `--aggressive`; exits 3 when a host cannot be reached) |
-| Track findings, owners and endpoint history in a browser | `acxelin-qreadiness console` |
+| Track findings, owners and endpoint history in a browser (the first run guides you: choose a folder, scan it, read the report) | `acxelin-qreadiness console` |
 | Use the same local workspace from an MCP client | `acxelin-qreadiness mcp` with the optional MCP extra |
 | Evidence for an audit | `acxelin-qreadiness report --certs certs/ --targets hosts.txt --cbom readiness-out` |
 | Check against standards | `acxelin-qreadiness scan PATH --policy nist-ir-8547 --policy cnsa-2.0 --fail-on-policy` |

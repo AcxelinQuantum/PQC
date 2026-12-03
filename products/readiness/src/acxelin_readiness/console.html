@@ -94,6 +94,10 @@ details.add{margin-top:22px;padding-top:14px;border-top:1px solid var(--rule)}de
 body.board-print #board{border:0;padding:0;margin:0;background:none}}
 .quick{list-style:none;margin:14px 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:8px}#pj-state progress{display:block;width:100%;max-width:420px;margin-top:6px;accent-color:var(--ink)}
 .next{margin:16px 0 0;padding-top:14px;border-top:1px solid var(--rule)}.next h2{font-size:15px;margin:0}.next .outlook{margin-top:8px}.next .outlook li:last-child{margin-bottom:4px}
+.browser{margin-top:16px;border:1px solid var(--rule);border-radius:8px;background:var(--pane)}.browser .here{margin:0;padding:10px 14px;border-bottom:1px solid var(--rule);font:13px/1.5 var(--mono);color:var(--ink);overflow-wrap:anywhere}
+ul.folders{list-style:none;margin:0;padding:4px 0;max-height:320px;overflow:auto}ul.folders button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 14px;cursor:pointer;color:var(--ink);overflow-wrap:anywhere}
+ul.folders button:hover{background:var(--sunken)}ul.folders button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}ul.folders .empty{padding:6px 14px;margin:0}
+.browser .row{padding:10px 14px;border-top:1px solid var(--rule)}
 kbd{font:12px var(--mono);padding:0 5px;border:1px solid var(--rule-strong);border-radius:4px;color:var(--muted)}
 </style>
 </head>
@@ -181,7 +185,73 @@ function setup() {
 
 async function addAndScan(project) {
   state.selected = project; state.filter = null; state.service = null;
-  await call("projects/select", {project}); await load(); await call("projects/scan", {project}); pollProject();
+  await call("projects/select", {project}); await call("projects/scan", {project}); await load(); pollProject();
+}
+
+// ---- getting started: choose a folder, scan it, read the report (acxelin_core/firstrun.py keeps the progress)
+
+function firstRun() {
+  clearInterval(state.timer);
+  const skip = h("p", {class: "legend", style: "margin-top:28px"}, h("button", {class: "linkish", id: "skip", onclick: async () => {
+    try { await acxFirstRun.close(); } catch (e) { return say(e.message); } await load(); }}, "Skip getting started"), " Settings can show it again.");
+  const page = ({folder: chooseFolder, scan: scanIt, report: readReport})[state.run.current]();
+  $("#app").replaceChildren(h("div", {class: "narrow"}, acxFirstRun.steps(state.run), ...page, skip));
+  ($("#app .narrow [data-focus]") || $("#app h1")).focus();
+}
+function chooseFolder() {
+  const here = h("p", {class: "here", id: "here", "aria-live": "polite"}, "Opening your home folder…");
+  const list = h("ul", {class: "folders", "aria-label": "Folders inside"}), places = h("div", {class: "row"});
+  const use = h("button", {class: "btn", id: "use-folder", disabled: true}, "Scan this folder");
+  const typed = h("input", {type: "text", id: "dir", autocomplete: "off", spellcheck: "false", placeholder: state.status.example});
+  let current = null;
+  const open = async (path) => {
+    let r;
+    try { r = await call("folders", path ? {path} : {}); } catch (e) { return; }
+    current = r.path; here.textContent = r.path; use.disabled = !r.parent;
+    const item = (label, to, name) => h("li", {}, h("button", {type: "button", "aria-label": name, onclick: async () => { await open(to); list.querySelector("button")?.focus(); }}, label));
+    list.replaceChildren(...(r.parent ? [item("↑ Up to " + (r.parent.split(/[\\/]/).filter(Boolean).pop() || r.parent), r.parent, "Up one folder")] : []),
+      ...r.folders.map((f) => item(f.name, f.path, "Open " + f.name)),
+      ...(r.folders.length ? [] : [h("li", {class: "empty"}, "No folders inside.")]), ...(r.more ? [h("li", {class: "empty"}, "The first 500 are shown; type the path below for another.")] : []));
+    places.replaceChildren(h("button", {class: "btn quiet small", type: "button", onclick: () => open(r.home)}, "Home"),
+      ...r.roots.map((d) => h("button", {class: "btn quiet small", type: "button", "aria-label": "Drive " + d, onclick: () => open(d)}, d)));
+  };
+  const scan = async (path, where) => {
+    try { const r = await call("projects/folder", {path}, where); state.selected = r.project; await call("projects/scan", {project: r.project}); } catch (e) { return; }
+    await load(); pollProject();
+  };
+  use.addEventListener("click", () => current && scan(current));
+  typed.addEventListener("keydown", (e) => { if (e.key === "Enter") scan(typed.value, typed); });
+  open(null);
+  return [h("h1", {tabindex: "-1"}, "Choose a folder to scan"),
+    h("p", {class: "lede"}, "Pick a repository, or any folder of code, configuration and keys on this computer. QReadiness reads it here, never sends it anywhere and changes nothing. Open folders until the one you want is shown at the top, then scan it."),
+    h("div", {class: "browser"}, here, list, places), h("div", {class: "row", style: "margin-top:14px"}, use),
+    h("details", {class: "add"}, h("summary", {}, "Type or paste a path instead"),
+      h("label", {for: "dir"}, "Folder path"), h("p", {class: "hint"}, "Copy it from your file manager's address bar, such as " + state.status.example + "."), typed,
+      h("div", {class: "row", style: "margin-top:10px"}, h("button", {class: "btn quiet", onclick: () => scan(typed.value, typed)}, "Scan this path"))),
+    h("details", {class: "add"}, h("summary", {}, "A GitHub repository or another tool's CBOM instead"),
+      h("div", {style: "margin-top:12px"}, githubForm("Repository link")), importForm())];
+}
+function scanIt() {
+  const p = state.status.projects.find((x) => x.id === state.selected) || state.status.projects[0] || {name: "your folder"};
+  const button = h("button", {class: "btn", id: "scan", "data-focus": ""}, "Scan repository");
+  button.addEventListener("click", async () => {
+    const running = state.projects && state.projects.running;
+    try { await call(running ? "projects/cancel" : "projects/scan", running ? {} : {project: state.selected}); pollProject(); } catch (e) {}
+  });
+  refreshProject().then((x) => x && x.running && pollProject());
+  return [h("h1", {tabindex: "-1"}, "Scan " + p.name),
+    h("p", {class: "lede"}, "The scan lists the cryptography in it, says which is broken today or breakable by a quantum computer, and what to change first. It takes from a few seconds to a few minutes, and the result is saved on this computer."),
+    h("div", {class: "row"}, button), h("p", {class: "state", id: "pj-state", role: "status"})];
+}
+function readReport() {
+  const p = state.status.projects.find((x) => x.id === state.selected) || state.status.projects[0] || {name: "your folder"};
+  const go = async () => {
+    try { await call("first-run", {action: "done", step: "report"}); } catch (e) { return; }
+    state.tab = "projects"; await load(); notify("Getting started is done. Settings can show it again."); $("#tab-projects").focus();
+  };
+  return [h("h1", {tabindex: "-1"}, "Read the report"),
+    h("p", {class: "lede"}, "The scan of " + p.name + " is saved. The report starts with the things to fix now, then says why they matter, what could happen if nothing changes, and what to do in order. You can share it as a CSV or a PDF."),
+    h("div", {class: "row"}, h("button", {class: "btn", id: "open-report", "data-focus": "", onclick: go}, "Open the report"))];
 }
 function githubForm(label = "Add from GitHub") {
   const url = h("input", {type: "text", inputmode: "url", id: "gh", autocomplete: "off", spellcheck: "false", placeholder: "https://github.com/owner/repository"});
@@ -202,7 +272,7 @@ function githubForm(label = "Add from GitHub") {
         saved ? h("button", {class: "btn quiet", onclick: () => saveToken("")}, "Remove token") : "")));
 }
 
-const TABS = ["projects", "overview", "endpoints", "coverage"];
+const TABS = ["projects", "overview", "endpoints", "coverage", "settings"];
 function importForm() {
   const file = h("input", {type: "file", id: "cbomfile", accept: ".json,application/json"});
   const go = async () => {
@@ -227,9 +297,17 @@ function shell() {
   };
   const tab = (id, label) => h("button", {role: "tab", id: "tab-" + id, "aria-selected": String(state.tab === id), tabindex: state.tab === id ? "0" : "-1", "aria-controls": "panel",
     onclick: () => open(id), onkeydown: keys}, label);
-  $("#app").replaceChildren(h("div", {class: "tabs", role: "tablist", "aria-label": "Console"}, tab("projects", "Projects"), tab("overview", "Overview"), tab("endpoints", "Endpoints"), tab("coverage", "What it tracks")),
+  $("#app").replaceChildren(h("div", {class: "tabs", role: "tablist", "aria-label": "Console"}, tab("projects", "Projects"), tab("overview", "Overview"), tab("endpoints", "Endpoints"), tab("coverage", "What it tracks"), tab("settings", "Settings")),
     h("div", {id: "panel", role: "tabpanel", "aria-labelledby": "tab-" + state.tab}));
-  ({projects: projectsView, overview: overviewView, endpoints: endpointsView, coverage: coverageView})[state.tab]();
+  ({projects: projectsView, overview: overviewView, endpoints: endpointsView, coverage: coverageView, settings: settingsView})[state.tab]();
+}
+
+function settingsView() {
+  const again = async () => { try { await acxFirstRun.reopen(); } catch (e) { return say(e.message); } await load(); };
+  $("#panel").replaceChildren(h("h1", {}, "Settings"),
+    h("h2", {}, "Getting started"),
+    h("p", {class: "lede"}, "The three first steps: choose a folder, scan it, read the report. Steps whose work is already done stay ticked, so it opens at the first one left."),
+    h("div", {class: "row"}, h("button", {class: "btn quiet", id: "first-run-again", onclick: again}, "Show getting started again")));
 }
 
 // ---- what Readiness tracks: the same list the website and the manual show
@@ -582,7 +660,10 @@ function paint(p) {
 async function refreshProject() { try { const p = await call("projects/status"); paint(p); return p; } catch (e) { return null; } }
 function pollProject() {
   clearInterval(state.timer);
-  state.timer = setInterval(async () => { const p = await refreshProject(); if (!p || !p.running) { clearInterval(state.timer); if (p && p.forgotten) forgotten(p); } }, 600);
+  state.timer = setInterval(async () => {
+    const p = await refreshProject();
+    if (!p || !p.running) { clearInterval(state.timer); if (p && p.forgotten) forgotten(p); else if (p && state.run && state.run.open) load(); }
+  }, 600);
   refreshProject();
 }
 
@@ -828,7 +909,8 @@ async function refreshEndpoints() {
 function pollEndpoints() { clearInterval(state.timer); state.timer = setInterval(async () => { const e = await refreshEndpoints(); if (!e || !e.running) clearInterval(state.timer); }, 600); refreshEndpoints(); }
 
 async function load() {
-  try { state.status = await call("status"); state.selected = state.status.selected || 0; } catch (e) { return signedOut(); }
+  try { state.status = await call("status"); state.selected = state.status.selected || 0; state.run = await acxFirstRun.get(); } catch (e) { return signedOut(); }
+  if (state.run.open) return firstRun();
   shell();
   if (state.status.notice) say(state.status.notice);
   if (!state.status.configured && state.tab === "projects") $("#dir")?.focus();

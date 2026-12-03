@@ -173,3 +173,58 @@ def prerequisites(role=None):
         add("desktop", "warn", "The desktop app (tray icon) is not installed; `acxelin-qvpn app` opens the VPN window in a browser instead",
             "Run the QVPN installer again (it includes the desktop app), or use the desktop installer")
     return rows
+
+
+def gateway_ready(listen="0.0.0.0:1194", enroll="0.0.0.0:9443", root="/", banner=None):
+    """Whether this Linux machine can serve as the OpenVPN gateway: OpenVPN 2.7 built with OpenSSL 3.5 or newer, a tun device, IP
+    forwarding for the networks behind it, and its ports free (or held by a gateway already running). Rows as prerequisites()."""
+    import re
+    import socket
+    import subprocess
+    from acxelin_core.http import hostport
+    from . import openvpn
+    rows, root = [], Path(root)
+
+    def add(level, message, action=""):
+        rows.append({"product": "gateway", "level": level, "message": message, "action": action})
+    if banner is None:
+        path = openvpn.find_openvpn()
+        try:
+            banner = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10).stdout if path else ""
+        except (OSError, subprocess.SubprocessError):
+            banner = ""
+    v = re.search(r"OpenVPN (\d+)\.(\d+)(?:\.(\d+))?", banner or "")
+    ssl = re.search(r"OpenSSL (\d+)\.(\d+)\.(\d+)", banner or "")
+    hint = openvpn.install_hint("Linux")
+    if not v:
+        add("fail", "OpenVPN is not installed, so this machine cannot be the gateway", hint)
+    elif (int(v[1]), int(v[2])) < (2, 7):
+        add("fail", f"OpenVPN {v[1]}.{v[2]} is too old to serve ML-KEM: the gateway needs OpenVPN 2.7 or newer", hint)
+    elif ssl and (int(ssl[1]), int(ssl[2])) < (3, 5):
+        add("fail", f"OpenVPN {v[1]}.{v[2]} is built with OpenSSL {ssl[1]}.{ssl[2]}, which has no ML-KEM or ML-DSA",
+            "Use an OpenVPN 2.7 built with OpenSSL 3.5 or newer (Ubuntu 26.04's, or the gateway image's)")
+    else:
+        add("ok", f"OpenVPN {v[0].split()[1]}" + (f" with OpenSSL {ssl[1]}.{ssl[2]}.{ssl[3]}" if ssl else "") + " can serve ML-KEM-1024 and ML-DSA-87")
+    if (root / "dev/net/tun").exists():
+        add("ok", "the tun device is there")
+    else:
+        add("fail", "no /dev/net/tun: OpenVPN cannot make the tunnel", "Run `sudo modprobe tun`; in a container, add --device /dev/net/tun")
+    try:
+        forwarding = (root / "proc/sys/net/ipv4/ip_forward").read_text().strip() == "1"
+    except OSError:
+        forwarding = None
+    if forwarding:
+        add("ok", "IP forwarding is on, so laptops reach the networks behind the gateway")
+    elif forwarding is False:
+        add("warn", "IP forwarding is off: laptops reach the gateway itself but not the networks behind it",
+            "`setup --gateway` turns it on; by hand: echo net.ipv4.ip_forward=1 | sudo tee /etc/sysctl.d/90-acxelin-vpn.conf && sudo sysctl --system")
+    for what, address, kind in (("OpenVPN", listen, socket.SOCK_DGRAM), ("enrollment", enroll, socket.SOCK_STREAM)):
+        port = hostport(address, "127.0.0.1")[1]
+        try:  # a listener on every interface or on loopback holds the port here too; the check never listens wider
+            with socket.socket(socket.AF_INET, kind) as s:
+                s.bind(("127.0.0.1", port))
+            add("ok", f"{'UDP' if kind == socket.SOCK_DGRAM else 'TCP'} {port} ({what}) is free")
+        except OSError:
+            add("warn", f"{'UDP' if kind == socket.SOCK_DGRAM else 'TCP'} {port} ({what}) is in use: by the {what} service already "
+                        "running here, or by another program", f"`sudo ss -lunpt | grep {port}` shows which")
+    return rows

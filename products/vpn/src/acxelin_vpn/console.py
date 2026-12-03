@@ -11,6 +11,7 @@ import io
 import ipaddress
 import json
 import os
+import platform
 import re
 import threading
 import time
@@ -23,6 +24,7 @@ from acxelin_core import console as core
 from acxelin_core import update
 from acxelin_core import shell
 from acxelin_core.files import locked, write
+from acxelin_core.firstrun import FirstRun, Step
 from acxelin_core.http import explain
 from acxelin_core.pki import CA, CAError, encrypted, est
 
@@ -77,6 +79,75 @@ class VPNConsole:
                 self.passphrase = given.encode()
             except CAError:
                 pass
+        self.seen = (0.0, False)
+        self.first_run = FirstRun(self.home, "qvpn", [
+            Step("gateway", "Set up your gateway", self._gateway_ready),
+            Step("invite", "Invite the first person", self._invited),
+            Step("connect", "See them connect", self._connected)])
+        if not (self.home / "first-run.json").exists() and self._people():  # a VPN already in use: no getting started
+            self.first_run.close()
+
+    # --- the guided first run: each step is done when its result can be seen
+
+    def _people(self):
+        try:
+            return self._exists() and any(r.kind == "client" for r in CA(self.ca_dir).records())
+        except (CAError, OSError, ValueError):
+            return False
+
+    def _gateway_ready(self):
+        return self._exists() and (self._detected() is not None or self._load("settings.json", {}).get("transport") == "openvpn")
+
+    def _invited(self):
+        return self._people() or bool(self._exists() and audit.invitations(self.ca_dir))
+
+    def _connected(self):
+        """Someone is connected now, or was, by a gateway this console reads; asked at most every 5 seconds."""
+        when, found = self.seen
+        if found or time.time() - when < 5:
+            return found
+        found = False
+        for g in self._services("gateway"):
+            data, _ = self._fetch(g["url"])
+            gw = (data or {}).get("_gateway") if isinstance((data or {}).get("_gateway"), dict) else {}
+            if any(not k.startswith("_") and isinstance(v, dict) for k, v in (data or {}).items()) or                     any(isinstance(e, dict) and e.get("action") == "connected" for e in gw.get("history", [])):
+                found = True
+                break
+        self.seen = (time.time(), found)
+        return found
+
+    @task
+    def gateway_setup(self, body):
+        """The first step: `acxelin-qvpn setup` into the console's folder, with the console's CA (created here when there is none),
+        so the People tab knows the gateway. Starting it as a service needs root, which the page shows as a command."""
+        from . import setup
+        name, routes, address = body.get("name"), body.get("routes") or [], body.get("address") or None
+        if not (isinstance(name, str) and len(name) <= 253 and HOST.match(name)):
+            raise ValueError("Give the name laptops reach the gateway by, such as vpn.acme.example")
+        if not isinstance(routes, list) or len(routes) > 64 or not all(isinstance(r, str) for r in routes):
+            raise ValueError("Networks behind the gateway are a list such as 192.168.10.0/24")
+        try:
+            [ipaddress.ip_network(r) for r in routes]
+            address and ipaddress.ip_address(address)
+        except ValueError as e:
+            raise ValueError(f"Not a network or address: {e}") from None
+        conf = self.ca_dir.parent / "gateway.toml"
+        if conf.exists():
+            raise ValueError(f"A gateway is already set up in {conf}; nothing was changed")
+        if not self._exists():
+            pw = body.get("passphrase")
+            if pw is not None and not isinstance(pw, str):
+                raise ValueError("The passphrase must be text")
+            key = pw.encode() if pw else None
+            CA.init(self.ca_dir, f"{name} VPN Root", passphrase=key)
+            CA(self.ca_dir, key).crl(7)
+            with self.lock:
+                self.passphrase = key
+            self.audit("create", {"name": f"{name} VPN Root"})
+        self._ca()  # a locked CA is unlocked first
+        conf = setup.gateway(self.ca_dir.parent, name, address, routes=routes, passphrase=self.passphrase, ca_dir=self.ca_dir)
+        self.audit("gateway set up", {"name": name})
+        return 200, {"gateway": name, "config": str(conf), "next": setup.next_steps(conf, name, self.ca_dir, routes)}
 
     # --- files the console keeps: its settings and the services it reads
 
@@ -111,11 +182,11 @@ class VPNConsole:
     @task
     def status(self, body):
         if not self._exists():
-            return 200, {"configured": False, "ca_dir": str(self.ca_dir)}
+            return 200, {"configured": False, "ca_dir": str(self.ca_dir), "system": platform.system()}
         ca = CA(self.ca_dir)
         return 200, {"configured": True, "name": ca.cert.subject.rfc4514_string().removeprefix("CN="), "algorithm": ca.algorithm,
                      "encrypted": encrypted(self.ca_dir / "ca.key"), "unlocked": self.passphrase is not None or not encrypted(self.ca_dir / "ca.key"),
-                     "settings": self._settings(), "version": __version__, "ca_dir": str(self.ca_dir)}
+                     "settings": self._settings(), "version": __version__, "ca_dir": str(self.ca_dir), "system": platform.system()}
 
     @task
     def create(self, body):
@@ -177,6 +248,7 @@ class VPNConsole:
         if len(services) >= MAX_SERVICES:
             raise ValueError(f"The console reads at most {MAX_SERVICES} sites and gateways")
         self._save("services.json", services + [{"kind": kind, "name": name, "url": url}])
+        self.seen = (0.0, False)  # the first run asks the new gateway at once
         return 200, {"added": name}
 
     @task
@@ -329,8 +401,11 @@ class VPNConsole:
     def _detected(self):
         """The gateway `acxelin-qvpn setup` made next to this CA (its gateway.toml), so nothing has to be typed."""
         import tomllib
+        where = self.ca_dir.parent / "gateway.toml"
+        if self.ca_dir.as_posix().endswith("/var/lib/acxelin-vpn/ca") and not where.exists():  # `setup --gateway`'s layout
+            where = Path(self.ca_dir.as_posix()[:-len("var/lib/acxelin-vpn/ca")]) / "etc/acxelin-vpn/gateway.toml"
         try:
-            o = tomllib.loads((self.ca_dir.parent / "gateway.toml").read_text(encoding="utf-8")).get("openvpn") or {}
+            o = tomllib.loads(where.read_text(encoding="utf-8")).get("openvpn") or {}
             name, port = o["name"], int(str(o.get("endpoint", "")).rpartition(":")[2] or 1194)
         except (OSError, ValueError, KeyError, TypeError):
             return None
@@ -437,8 +512,9 @@ def build(home, ca_dir=None):
               ("POST", "/api/services/add"): c.add_service, ("POST", "/api/services/remove"): c.remove_service, ("POST", "/api/sites/revoke"): c.revoke_site,
               ("POST", "/api/sites/kit"): c.kit,
               ("GET", "/api/people"): c.people, ("POST", "/api/people/settings"): c.settings, ("POST", "/api/people/invite"): c.invite,
-              ("POST", "/api/people/revoke"): c.revoke, ("POST", "/api/people/cancel"): c.cancel, ("GET", "/api/health"): c.health}
-    return core.App(page(), routes)
+              ("POST", "/api/people/revoke"): c.revoke, ("POST", "/api/people/cancel"): c.cancel, ("GET", "/api/health"): c.health,
+              ("POST", "/api/gateway/setup"): c.gateway_setup}
+    return core.App(page(), routes | c.first_run.routes())
 
 
 def run(home, port=8901, open_browser=True, ca_dir=None, host="127.0.0.1"):

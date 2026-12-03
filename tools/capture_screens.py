@@ -150,6 +150,7 @@ def qreadiness(browser, tmp):
     app.routes[("POST", "/api/projects/scan")]({"project": 0})
     while app.routes[("GET", "/api/projects/status")]({})[1]["running"]:
         time.sleep(0.2)
+    app.routes[("POST", "/api/first-run")]({"action": "close"})  # the guided first run is done: the picture is the scanned project
     server, base = serve(app, home)
     try:
         page = browser.new_page(viewport=SIZE)

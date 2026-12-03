@@ -310,3 +310,30 @@ def test_a_first_time_administrator_connects_two_sites_step_by_step(browser, tmp
     finally:
         c.close()
         server.shutdown()
+
+
+def test_getting_started_sets_up_the_gateway_then_asks_for_the_first_invitation_and_reopens_from_settings(browser, tmp_path):
+    home = tmp_path / "fresh"
+    CA.init(home / "ca", "VPN Root")
+    app = vc.build(home)
+    server = core.start(app, home, port=0)
+    c = browser.new_context()
+    page = c.new_page()
+    try:
+        page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{app.sessions.ticket()}")
+        page.get_by_role("link", name="continue on the People tab").click()
+        steps = page.get_by_role("list", name="Getting started")
+        assert steps.locator("[aria-current=step]").inner_text() == "Set up your gateway"
+        page.get_by_label("The gateway's name").fill("vpn.acme.example")
+        page.get_by_label("Networks behind it").fill("192.168.10.0/24")
+        page.get_by_role("button", name="Set up gateway").click()
+        page.get_by_text("acxelin-qvpn ca serve", exact=False).first.wait_for()
+        assert (home / "gateway.toml").exists()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_text("Next: invite the first person").wait_for()
+        assert page.get_by_role("list", name="Getting started").locator("[aria-current=step]").inner_text() == "Invite the first person"
+        page.get_by_role("tab", name="Settings").click()
+        page.get_by_role("button", name="Show getting started again").wait_for()
+    finally:
+        c.close()
+        server.shutdown()

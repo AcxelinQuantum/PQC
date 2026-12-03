@@ -1,7 +1,8 @@
 # QVerify manual
 
 Install from the repository with `python -m pip install ./core ./products/verify`. Include the `mcp` extra for the local
-MCP interface. Endpoint checks and Challenge need OpenSSL 3.5 or newer; `acxelin-qverify doctor` checks it.
+MCP interface. Endpoint checks and Challenge need OpenSSL 3.5 or newer; `acxelin-qverify doctor` checks it and says
+whether the inventory and the Challenge scope exist, and where.
 
 ## Configure
 

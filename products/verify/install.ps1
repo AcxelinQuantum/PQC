@@ -42,7 +42,7 @@ if ($Uninstall) {
     $ErrorActionPreference = "Stop"
   }
   Remove-Install
-  Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd") -ErrorAction SilentlyContinue
+  Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd"), (Join-Path $bin "$cmd.exe"), (Join-Path $bin "$old.exe") -ErrorAction SilentlyContinue
   foreach ($m in $menuItems) { Remove-Item -Force (Join-Path $menu "$($m[0]).lnk") -ErrorAction SilentlyContinue }
   if ((Test-Path $menu) -and -not (Get-ChildItem $menu)) { Remove-Item $menu }
   if ((Test-Path $bin) -and -not (Get-ChildItem $bin)) {
@@ -87,11 +87,11 @@ $extra = if (Test-Path (Join-Path $here "extras")) { (Get-Content (Join-Path $he
 $quiet = @("-q", "--disable-pip-version-check")
 $ErrorActionPreference = "Continue"  # pip's message on stderr must not stop the script before the fallback runs
 if (Get-ChildItem -Path $here -Filter *.whl -ErrorAction SilentlyContinue) {
-  Write-Output "  from the wheels next to it (offline)"
+  Write-Output "  from the wheels next to it (offline); this takes one to three minutes"
   & $python -m pip install @quiet --no-index --find-links $here "$cmd$extra" 2>$null
   if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet --no-index --find-links $here $cmd }  # without them where they have no wheel
 } elseif ((Test-Path (Join-Path $here "pyproject.toml")) -and (Test-Path (Join-Path $here "..\..\core"))) {
-  Write-Output "  from this checkout"
+  Write-Output "  from this checkout; this takes one to three minutes"
   & $python -m pip install @quiet (Join-Path $here "..\..\core") "$here$extra" 2>$null
   if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet (Join-Path $here "..\..\core") $here }
 } else {
@@ -114,6 +114,8 @@ if ($env:ACXELIN_OPENSSL) { $wrapper += "if not defined ACXELIN_OPENSSL set `"AC
 foreach ($c in @($cmd, $old)) {
   if (Test-Path (Join-Path $home_ "Scripts\$c.exe")) {
     Set-Content -Path (Join-Path $bin "$c.cmd") -Value ($wrapper + "`"$exeDir\$c.exe`" %*") -Encoding Oem
+    # The launcher itself too, for programs that start a command without a shell (MCP clients): it finds its Python by full path.
+    if (-not $env:ACXELIN_OPENSSL) { Copy-Item -Force (Join-Path $home_ "Scripts\$c.exe") (Join-Path $bin "$c.exe") }
   }
 }
 

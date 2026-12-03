@@ -362,7 +362,7 @@ TITLES = {"projects": "List projects", "scan": "Scan a project", "findings": "Li
 
 
 def tool_specs(names):
-    from mcp.types import ToolAnnotations
+    from acxelin_core.mcp_support import Annotations as ToolAnnotations
 
     specs = {}
     for name in names:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- `acxelin_core.firstrun`: a console's guided first run as numbered steps that each do real work. A step is done when the
+  product can see its result, or when the product marks it after the work succeeded; the page cannot tick off a step whose
+  result is observable. Progress is kept in `first-run.json` in the product's data folder, so a run resumes after a restart,
+  and Settings reopens it. The page draws the steps with `acxFirstRun` from the shared shell script.
+- A refused handshake under `strict` names ML-KEM-1024 as accepted, matching QGuard 2.1.
+
 ## 2.0.0
 
 - Remote MCP: a flood of invalid tokens no longer locks out people already signed in. A token that passed introspection before is checked again once the 60-second budget is spent; only a token never seen before waits for the next minute. A malformed or slow identity-provider reply is an invalid token (401), never a 500, and a whole exchange has an 8-second deadline. The public metadata is served without checking a token, and a resource URL written with `:443` works.

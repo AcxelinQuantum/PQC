@@ -143,8 +143,12 @@ class ConnectTest(Base):
         self.assertNotIn("1.2.840.10045.2.1", out)
         self.assertIn("quantum-safe key exchange, classical certificate", out)
 
-    def test_cnsa2_against_a_strict_server_says_what_it_does_not_offer_not_wrong_ca(self):
-        port = self.site("strict", self.srv / "chain.pem", self.srv / "key.pem")
+    def test_cnsa2_against_a_hybrid_only_server_says_what_it_does_not_offer_not_wrong_ca(self):
+        hybrid = tls.Policy("hybrid", "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768", "mldsa87:mldsa65:mldsa44", policies.CIPHERSUITES)
+        s = Server(("127.0.0.1", 0), lambda: tls.server_context(hybrid, self.srv / "chain.pem", self.srv / "key.pem"), lambda c, a: c.recv(timeout=15))
+        s.start()
+        self.addCleanup(s.stop, 1)
+        port = s.port
         code, _, err = run("connect", f"127.0.0.1:{port}", "--server-name", "localhost", "--ca", self.d / "pki" / "ca.crt", "--policy", "cnsa2")
         self.assertEqual(code, 1)
         self.assertIn("ML-KEM-1024", err)

@@ -106,14 +106,17 @@ class DowngradeTest(unittest.TestCase):
         clients = {"strict": support_tls.client_context(self.cafile, policy_name="strict"),
                    "transition": support_tls.client_context(self.d / "both.crt", policy_name="transition"),
                    "cnsa2": support_tls.client_context(self.cafile, policy_name="cnsa2"),
-                   "classical": Context(False, CLASSICAL, None, CIPHERSUITES, ca=str(self.d / "both.crt"))}
+                   "classical": Context(False, CLASSICAL, None, CIPHERSUITES, ca=str(self.d / "both.crt")),
+                   # a client that offers only the hybrids, as strict did before 2.1
+                   "hybrid": Context(False, "X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768", "mldsa87:mldsa65", CIPHERSUITES, ca=str(self.cafile))}
         pq65, pq87, weak = ("X25519MLKEM768", "ML-DSA-65"), ("MLKEM1024", "ML-DSA-87"), ("x25519", "ML-DSA-65")
         expected = {
             ("strict", "strict"): pq65, ("strict", "transition"): pq65, ("strict", "cnsa2"): REFUSED, ("strict", "classical"): REFUSED,
             ("transition", "strict"): pq65, ("transition", "transition"): ("X25519MLKEM768", None), ("transition", "cnsa2"): REFUSED,
             ("transition", "classical"): ("x25519", None),
-            ("cnsa2", "strict"): REFUSED, ("cnsa2", "transition"): REFUSED, ("cnsa2", "cnsa2"): pq87,  # only pure ML-KEM-1024 is CNSA 2.0
-             ("cnsa2", "classical"): REFUSED,
+            # only pure ML-KEM-1024 is CNSA 2.0; strict and transition clients offer it too (2.1), a hybrid-only client is refused
+            ("cnsa2", "strict"): pq87, ("cnsa2", "transition"): pq87, ("cnsa2", "cnsa2"): pq87, ("cnsa2", "hybrid"): REFUSED,
+             ("cnsa2", "classical"): REFUSED, ("strict", "hybrid"): pq65,
             ("classical", "strict"): REFUSED, ("classical", "transition"): weak, ("classical", "cnsa2"): REFUSED,
             ("classical", "classical"): weak,
         }

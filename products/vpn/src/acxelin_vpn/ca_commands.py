@@ -33,6 +33,23 @@ def ca_passphrase(root, new=False):
     return p1
 
 
+def keep_owner(root):
+    """Run as root on a CA folder a service user owns (`setup --gateway`'s, owned by acxelin): give back what this command wrote,
+    or the enrollment service could no longer read its tokens. Links are never followed."""
+    if os.name == "nt" or os.geteuid() != 0:
+        return
+    root = Path(root)
+    try:
+        owner = root.stat()
+    except OSError:
+        return
+    if owner.st_uid == 0:
+        return
+    for p in [root, *root.rglob("*")]:
+        if not p.is_symlink() and p.lstat().st_uid == 0:
+            os.chown(p, owner.st_uid, owner.st_gid, follow_symlinks=False)
+
+
 def console_home():
     return Path(os.environ.get("ACXELIN_VPN_HOME") or Path.home() / ".acxelin-vpn" / "console")
 
@@ -51,6 +68,13 @@ def require_ca(a):
 
 
 def cmd_ca(a):
+    try:
+        return ca_command(a)
+    finally:
+        keep_owner(a.dir)
+
+
+def ca_command(a):
     if a.ca_cmd == "init":
         there = consoles_ca(a)
         ca = CA.init(a.dir, a.name, a.algorithm, a.days, None if a.no_encrypt else ca_passphrase(a.dir, new=True))

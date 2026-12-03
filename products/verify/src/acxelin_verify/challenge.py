@@ -75,10 +75,14 @@ def forbidden_groups(policy):
     return tuple(g for g in (*verify.HYBRID, "MLKEM1024") if g not in policy.groups)
 
 
+def scope_help(path):
+    return f"There is no Challenge scope file at {path}. Create it as the manual's Challenge section shows."
+
+
 def read_scope(path):
     path = Path(path)
     if path.is_symlink() or not path.is_file():
-        raise ValueError("The Challenge scope must be a regular file.")
+        raise ValueError(scope_help(path) if not path.exists() else f"The Challenge scope at {path} must be a regular file, not a link or folder.")
     meta = path.stat()
     if os.name != "nt" and (meta.st_uid != os.getuid() or meta.st_mode & 0o022):
         raise ValueError("The operator must own the Challenge scope and be its only writer.")

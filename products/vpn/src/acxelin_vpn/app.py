@@ -57,7 +57,7 @@ class App:
                                        "transport": "openvpn"},
                         "enrolled": (device / "cert.pem").exists(), "needs_passphrase": not (device / "cert.pem").exists() or encrypted(device / "key.pem"),
                         "openvpn_missing": self.openvpn_missing(), "openvpn_download": openvpn.DOWNLOAD,
-                        "openvpn_in_setup": platforms.system() == "Windows"}
+                        "openvpn_in_setup": platforms.system() == "Windows", "openvpn_hint": openvpn.install_hint(platforms.system())}
             except ValueError as e:
                 out["error"] = str(e)
         client = self.client
@@ -107,7 +107,8 @@ class App:
                     load_pem_private_key((device / "key.pem").read_bytes(), secret)
                 except (TypeError, ValueError):
                     raise ValueError("that passphrase does not unlock this device's key; try again") from None
-            self.client = openvpn.Client(inv["gateway_name"], inv["gateway"], device, apply=self.apply, key_passphrase=secret)
+            extra = {"status_file": platforms.folder() / f"{self.interface}.status.json"} if self.apply else {}  # `status`, for any user
+            self.client = openvpn.Client(inv["gateway_name"], inv["gateway"], device, apply=self.apply, key_passphrase=secret, **extra)
             self.thread = threading.Thread(target=self.client.run, daemon=True)
             self.thread.start()
         return self.state()

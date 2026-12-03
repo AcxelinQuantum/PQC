@@ -50,11 +50,11 @@ mkdir -p "$(dirname "$home")" "$bin"
 extra=$(cat "$here/extras" 2>/dev/null || true)  # the optional parts the product ships with
 pipi() { "$home/bin/python" -m pip install -q --disable-pip-version-check "$@"; }
 if ls "$here"/*.whl >/dev/null 2>&1; then
-  echo "  from the wheels next to it (offline)"
+  echo "  from the wheels next to it (offline); this takes one to three minutes"
   pipi --no-index --find-links "$here" "$cmd$extra" 2>/dev/null \
     || pipi --no-index --find-links "$here" "$cmd"  # without them where they have no wheel
 elif [ -f "$here/pyproject.toml" ] && [ -d "$here/../../core" ]; then
-  echo "  from this checkout"
+  echo "  from this checkout; this takes one to three minutes"
   pipi "$here/../../core" "$here$extra" 2>/dev/null || pipi "$here/../../core" "$here"
 else
   echo "Run this script from a release wheelhouse folder or from products/$PRODUCT in a checkout." >&2; exit 1

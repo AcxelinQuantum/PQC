@@ -25,7 +25,8 @@ UMask=0077
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 SystemCallFilter=@system-service @network-io
 SystemCallErrorNumber=EPERM
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE
+# CAP_DAC_READ_SEARCH: the CA folder belongs to the acxelin user (0700, UMask=0077); root reads its certificate, CRL and index, never writes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_DAC_READ_SEARCH
 
 [Install]
 WantedBy=multi-user.target
