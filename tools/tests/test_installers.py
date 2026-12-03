@@ -2,8 +2,10 @@
 working command on PATH, from a checkout or offline from a release wheelhouse."""
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -20,6 +22,78 @@ def install(script, tmp_path, *args):
     env |= {"ACXELIN_PREFIX": str(tmp_path / "prefix"), "ACXELIN_BIN": str(tmp_path / "bin"), "ACXELIN_APPLICATIONS": str(tmp_path / "apps"),
             "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"}
     return subprocess.run(["sh", str(script), *args], capture_output=True, text=True, env=env, cwd=tmp_path, timeout=280)
+
+
+def broken_folder(tmp_path, wheel=True):
+    """A release folder whose install fails (a wheel that is not acxelin's, or none at all), and an installed copy to keep."""
+    house = tmp_path / "house"
+    house.mkdir()
+    shutil.copyfile(ROOT / "products/tls/install.sh", house / "install.sh")
+    if wheel:
+        (house / "other-0-py3-none-any.whl").write_bytes(b"not a wheel")
+    kept = tmp_path / "prefix/tls/kept"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("the working install")
+    return house, kept
+
+
+@posix
+def test_installer_uses_an_older_supported_python_when_the_newest_lacks_ensurepip(tmp_path):
+    fake = tmp_path / "python-path"
+    fake.mkdir()
+    newest = fake / "python3.14"
+    newest.write_text(f"""#!/bin/sh
+case "$2" in
+    *sys.exit*) exit 0 ;;
+    *sys.version_info*) printf '3.14\n' ;;
+    venv) touch {tmp_path}/newest-used; exit 1 ;;
+    *) exit 1 ;;
+esac
+""")
+    newest.chmod(0o755)
+    (fake / "python3.13").symlink_to(Path(sys.executable).resolve())
+    house, _ = broken_folder(tmp_path)
+    env = {**os.environ, "PATH": f"{fake}:/usr/bin:/bin", "ACXELIN_PREFIX": str(tmp_path / "prefix"),
+           "ACXELIN_BIN": str(tmp_path / "bin")}
+    r = subprocess.run(["sh", str(house / "install.sh")], capture_output=True, text=True, env=env, cwd=tmp_path, timeout=120)
+    assert not (tmp_path / "newest-used").exists() and "cannot make environments" not in r.stderr, r.stderr
+    assert r.returncode != 0 and "No matching distribution found for acxelin-qguard" in r.stderr, "pip ran in the older Python's venv"
+
+
+@posix
+def test_installing_from_the_wrong_folder_leaves_the_installed_copy_alone(tmp_path):
+    house, kept = broken_folder(tmp_path, wheel=False)
+    r = install(house / "install.sh", tmp_path)
+    assert r.returncode == 1 and "Run this script from a release wheelhouse folder" in r.stderr
+    assert kept.read_text() == "the working install"
+
+
+@posix
+def test_a_failed_install_puts_the_installed_copy_back(tmp_path):
+    house, kept = broken_folder(tmp_path)
+    r = install(house / "install.sh", tmp_path)
+    assert r.returncode != 0 and "unchanged" in r.stderr, r.stdout + r.stderr
+    assert kept.read_text() == "the working install" and not (tmp_path / "prefix/tls.old").exists()
+
+
+@posix
+def test_an_interrupted_install_puts_the_installed_copy_back(tmp_path):
+    house, kept = broken_folder(tmp_path)
+    slow = tmp_path / "py/python3.14"
+    slow.parent.mkdir()
+    slow.write_text(f'#!/bin/sh\n[ "$2" = venv ] && sleep 30\nexec {Path(sys.executable).resolve()} "$@"\n')
+    slow.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
+    env |= {"ACXELIN_PREFIX": str(tmp_path / "prefix"), "ACXELIN_BIN": str(tmp_path / "bin"), "PATH": f"{slow.parent}:/usr/bin:/bin"}
+    p = subprocess.Popen(["sh", str(house / "install.sh")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=tmp_path,
+                         start_new_session=True)
+    for _ in range(100):
+        if not kept.exists():
+            break
+        time.sleep(0.1)
+    os.killpg(p.pid, signal.SIGINT)  # Ctrl+C reaches the installer and the step it is running
+    out, err = p.communicate(timeout=60)
+    assert p.returncode != 0 and kept.read_text() == "the working install", out + err
 
 
 @posix
@@ -177,3 +251,37 @@ def test_the_installers_say_how_long_the_silent_step_takes():
     """Customer journey: one to two and a half minutes without a word looked like a hang."""
     for name in ("install.ps1", "install.sh"):
         assert "takes one to three minutes" in (ROOT / f"products/tls/{name}").read_text(), name
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows command wrapper")
+def test_the_windows_wrapper_works_when_the_console_code_page_is_not_the_oem_one(tmp_path):
+    """Expert walkthrough: an install folder with a non-ASCII name (ACXELIN_PREFIX) gave an OEM-encoded .cmd wrapper, which cmd
+    misread in a UTF-8 console (chcp 65001): "The system cannot find the path specified", also for the installer's own doctor."""
+    script = (ROOT / "products/vpn/install.ps1").read_text(encoding="utf-8")
+    start = script.index("$exeDir = ")
+    block = script[start:script.index("# Start Menu entries", start)]
+    home, bin_ = tmp_path / "prefix ü" / "vpn", tmp_path / "bin"
+    (home / "Scripts").mkdir(parents=True)
+    bin_.mkdir()
+    shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", home / "Scripts" / "acxelin-qvpn.exe")
+    setup = f"$home_ = '{home}'; $bin = '{bin_}'; $cmd = 'acxelin-qvpn'; $old = 'acxelin-vpn'\n"
+    (tmp_path / "w.ps1").write_text(setup + block, encoding="utf-8-sig")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "w.ps1")], check=True, timeout=60)
+    (tmp_path / "run.bat").write_text(f'@chcp 65001 >nul\n@call "{bin_ / "acxelin-qvpn.cmd"}" /c echo reached\n')
+    r = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "run.bat")], capture_output=True, text=True, timeout=60)
+    assert "reached" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(os.name != "nt", reason="install.ps1")
+@pytest.mark.parametrize("wheel", [False, True])
+def test_install_ps1_keeps_the_installed_copy_when_the_install_cannot_finish(tmp_path, wheel):
+    """From a folder without wheels, or with a wheel that does not install, the copy already installed keeps working.
+    Both stop before install.ps1 changes the account's PATH or Start Menu."""
+    house, kept = broken_folder(tmp_path, wheel)
+    shutil.copyfile(ROOT / "products/tls/install.ps1", house / "install.ps1")
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
+    env |= {"ACXELIN_PREFIX": str(tmp_path / "prefix"), "ACXELIN_BIN": str(tmp_path / "bin"), "ACXELIN_MENU": str(tmp_path / "menu")}
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(house / "install.ps1")],
+                       capture_output=True, text=True, env=env, timeout=300)
+    assert r.returncode == 1 and kept.read_text() == "the working install", r.stdout + r.stderr
+    assert not (tmp_path / "prefix/tls.old").exists()

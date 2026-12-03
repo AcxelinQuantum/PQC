@@ -18,24 +18,33 @@ if [ "${1:-}" = "--uninstall" ]; then
     "$home/bin/$cmd" desktop --remove-launcher >/dev/null 2>&1 || true
     "$home/bin/$cmd" desktop --start-at-login off >/dev/null 2>&1 || true
   fi
-  rm -rf "$home" "$bin/$cmd" "$bin/$old"
+  rm -rf "$home" "$home.old" "$bin/$cmd" "$bin/$old"
   rm -f "$apps/$cmd"-*.desktop
   echo "Removed $cmd. Your certificates, consoles and settings stay where you put them."
   exit 0
 fi
 
-# The newest Python the release folder has compiled wheels for (3.11 to 3.14).
+# The newest usable Python the release folder has compiled wheels for (3.11 to 3.14).
 py=""
+without_venv=""
 for c in python3.14 python3.13 python3.12 python3.11 python3 python; do
-  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))' 2>/dev/null; then py=$c; break; fi
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))' 2>/dev/null; then
+    if "$c" -c 'import ensurepip, venv' 2>/dev/null; then py=$c; break; fi
+    [ -n "$without_venv" ] || without_venv=$c
+  fi
 done
 if [ -z "$py" ]; then
+  if [ -n "$without_venv" ]; then
+    v=$("$without_venv" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+    echo "Python $v cannot make environments here. Install its venv part with this command, then run this installer again:  sudo apt install python$v-venv" >&2; exit 1
+  fi
   if [ "$(uname)" = Darwin ]; then how="brew install python@3.13"; else how="sudo apt install python3 python3-venv (or your system's package manager)"; fi
   echo "$title needs Python 3.11 to 3.14. Install it with this command, then run this installer again:  $how" >&2; exit 1
 fi
-if ! "$py" -c 'import ensurepip, venv' 2>/dev/null; then
-  v=$("$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-  echo "Python $v cannot make environments here. Install its venv part with this command, then run this installer again:  sudo apt install python$v-venv" >&2; exit 1
+
+if ls "$here"/*.whl >/dev/null 2>&1; then from=wheels
+elif [ -f "$here/pyproject.toml" ] && [ -d "$here/../../core" ]; then from=checkout
+else echo "Run this script from a release wheelhouse folder or from products/$PRODUCT in a checkout." >&2; exit 1
 fi
 
 echo "Installing $cmd into $home"
@@ -44,21 +53,29 @@ if [ -d "$home" ] && command -v pkill >/dev/null 2>&1 && pkill -f -- "$home/bin/
   echo "Closing $title (running) to replace it"
   sleep 1
 fi
-rm -rf "$home"
+# the installed copy is kept aside until the new one works: a failed or interrupted install puts it back
+rm -rf "$home.old"
+[ ! -d "$home" ] || mv "$home" "$home.old"
+restore() {
+  rm -rf "$home"
+  if [ -d "$home.old" ]; then mv "$home.old" "$home"; echo "The $title installed before is unchanged." >&2; fi
+}
+trap restore EXIT
+trap 'exit 130' INT TERM HUP
 mkdir -p "$(dirname "$home")" "$bin"
 "$py" -m venv "$home" || { echo "Python could not create $home; run this installer again, and if it repeats, reinstall Python." >&2; exit 1; }
 extra=$(cat "$here/extras" 2>/dev/null || true)  # the optional parts the product ships with
 pipi() { "$home/bin/python" -m pip install -q --disable-pip-version-check "$@"; }
-if ls "$here"/*.whl >/dev/null 2>&1; then
+if [ "$from" = wheels ]; then
   echo "  from the wheels next to it (offline); this takes one to three minutes"
   pipi --no-index --find-links "$here" "$cmd$extra" 2>/dev/null \
     || pipi --no-index --find-links "$here" "$cmd"  # without them where they have no wheel
-elif [ -f "$here/pyproject.toml" ] && [ -d "$here/../../core" ]; then
+else
   echo "  from this checkout; this takes one to three minutes"
   pipi "$here/../../core" "$here$extra" 2>/dev/null || pipi "$here/../../core" "$here"
-else
-  echo "Run this script from a release wheelhouse folder or from products/$PRODUCT in a checkout." >&2; exit 1
 fi
+trap - EXIT INT TERM HUP
+rm -rf "$home.old"
 
 # OpenSSL 3.5+ for post-quantum TLS: the system's when it is new enough, otherwise Homebrew's or the one you point at.
 ssl="${ACXELIN_OPENSSL:-}"
