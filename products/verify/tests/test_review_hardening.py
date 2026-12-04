@@ -172,3 +172,21 @@ def test_cli_unknown_ids_and_text_evidence_are_helpful(tmp_path, capsys):
     assert "X25519" in out and "ecdsa_secp256r1_sha256" in out and "ECDSA (EC public key)" in out and "TLS_AES_128_GCM_SHA256" in out
 
 
+def test_verify_docs_and_example_configs_are_consistent_and_loadable():
+    from pathlib import Path
+    from acxelin_verify.service import load
+
+    root = Path(__file__).resolve().parents[1]
+    assert load(root / "config/verify.example.toml")[0]["public"].host == "example.com"
+    scope_text = (root / "config/challenge-scope.example.toml").read_text(encoding="utf-8")
+    assert "[targets.example]" in scope_text
+    manual = (root / "docs/manual.md").read_text(encoding="utf-8")
+    assert "## Inventory" in manual
+    assert "SHA256SUMS" in manual and "install.cmd" in manual and "--owner AcxelinQuantum" in manual
+    assert "120" in manual and "cooldown" in manual and "scope_invalid" in manual
+    assert "acxelin-qverify inventory" in manual
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "120" in readme and "verify.toml" in readme and "acxelin-qverify inventory" in readme
+
+
+

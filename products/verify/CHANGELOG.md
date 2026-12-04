@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: add an offline release-folder install guide and rename `## Configure` to `## Inventory` in `docs/manual.md` (matching CLI error messages); document `acxelin-qverify inventory`, the 12/120 MCP rate budgets, `cooldown`/`scope_invalid` refusal reasons, and example config setup in `README.md` and `docs/manual.md`. No upgrade action required.
 - Usability and setup: add `acxelin-qverify inventory [--json]` and subcommand/option `--help` descriptions; show observed group, signature, cipher and certificate key details in CLI text output (and record `cipher`/`required` on the `cipher` check); name offending entries and options in `verify.toml` and `challenge-scope.toml` errors and unknown CLI IDs; ship `config/verify.example.toml` and `config/challenge-scope.example.toml`. No upgrade action required.
 - Reliability: damaged saved reports give a plain error instead of a traceback; `mcp-https` catches missing `starlette`/`uvicorn` dependencies cleanly; `endpoint` falls back to the next eligible DNS or pinned address when the first is unreachable before TLS completes (for example IPv6-first dual-stack hosts on an IPv4-only network). No upgrade action required.
 - Challenge: check OpenSSL 3.5+ and platform trust roots before consuming an MCP approval, starting the cooldown or writing a send audit record; missing OpenSSL 3.5+ reports `UNSUPPORTED` instead of silent `INCONCLUSIVE` or a credential error. No upgrade action required.
