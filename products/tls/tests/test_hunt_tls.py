@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 
 from acxelin_core.http import explain
-from acxelin_core.pki import CA, CAError
+from acxelin_core.pki import CA
 
 from acxelin_tls.cli import main
 from support_tls import REASON
@@ -37,24 +37,7 @@ class CATest(unittest.TestCase):
         self.d = Path(self.tmp.name)
         self.ca = CA.init(self.d / "pki", "Root")
 
-    def test_a_renewed_or_expired_certificate_is_not_reported_as_expiring(self):
-        self.ca.issue("web.example", "server", days=10, out=self.d / "web")
-        self.assertEqual([r.common_name for r in self.ca.expiring(30, current=True)], ["web.example"])
-        self.ca.maintain(renew_within=30)
-        self.assertEqual(self.ca.expiring(30, current=True), [], "the renewed one lasts 397 days; the old one is superseded")
 
-    def test_a_certificate_signed_from_a_csr_is_not_renewed_with_a_key_the_ca_makes(self):
-        from acxelin_core.pki import generate
-        from acxelin_core.pki.est import _csr
-        import base64
-        from cryptography import x509
-        csr = x509.load_der_x509_csr(base64.b64decode(_csr(generate("ML-DSA-65"), "app.example", ["app.example"])))
-        _, rec = self.ca.sign(csr.public_key(), "app.example", "server", ["app.example"])
-        code, text = run("ca", "renew", rec.serial, "--dir", self.d / "pki")
-        self.assertEqual(code, 1)
-        self.assertIn("its key is with", text)
-        with self.assertRaisesRegex(CAError, "its key is with"):
-            self.ca.renew(rec.serial)
 
     def test_doctor_reads_paths_from_the_configuration_files_folder(self):
         self.ca.issue("localhost", "server", out=self.d / "cfg" / "certs")
@@ -65,10 +48,6 @@ class CATest(unittest.TestCase):
         self.assertFalse([m for level, m in found if level == "fail"], found)
 
 
-@pytest.mark.parametrize("argv", [("ca", "acme", "--days", "0"), ("ca", "maintain", "--renew-within", "-1"), ("ca", "list", "--expiring", "-5")])
-def test_numbers_that_can_only_fail_later_are_refused_at_once(tmp_path, argv):
-    code, text = run(*argv, "--dir", tmp_path)
-    assert code == 2 and "expected a number above 0" in text
 
 
 def test_connect_send_understands_the_escapes_the_manual_uses():
@@ -90,27 +69,5 @@ def test_an_http_error_is_explained_in_words():
     assert "urlopen" not in explain(urllib.error.URLError(socket.timeout("timed out")))
 
 
-def test_a_wildcard_listen_address_is_shown_as_this_machines_name():
-    from acxelin_tls.ca_commands import reachable
-    assert reachable("0.0.0.0", 8080) == f"{socket.getfqdn()}:8080"
-    assert reachable("::", 8080) == f"{socket.getfqdn()}:8080"
-    assert reachable("10.0.0.5", 8080) == "10.0.0.5:8080"
-    assert reachable("::1", 9443) == "[::1]:9443"
 
 
-@unittest.skipIf(REASON, REASON)
-class ACMEFinalizeTest(unittest.TestCase):
-    def test_a_signer_that_fails_unexpectedly_leaves_the_order_ready_to_retry(self):
-        from acxelin_tls.acme import Problem, Service
-        with tempfile.TemporaryDirectory() as d:
-            svc = Service(CA.init(Path(d) / "pki", "R"), "http://acme", validate_async=False)
-            svc.state["orders"]["o"] = {"account": "a", "status": "ready", "identifiers": [{"type": "dns", "value": "x.test"}],
-                                        "authorizations": [], "expires": "2999-01-01T00:00:00Z", "cert": None, "error": None}
-            from acxelin_core.pki import generate
-            from acxelin_core.pki.est import _csr
-            import base64
-            csr = base64.urlsafe_b64encode(base64.b64decode(_csr(generate("ML-DSA-65"), "x.test", ["x.test"]))).rstrip(b"=").decode()
-            with mock.patch.object(svc, "refresh"), mock.patch.object(svc.ca, "sign", side_effect=RuntimeError("HSM unplugged")), \
-                    self.assertRaises(Problem) as e:
-                svc.finalize("o", {"csr": csr}, "a")
-            self.assertEqual((e.exception.status, svc.state["orders"]["o"]["status"]), (500, "ready"))

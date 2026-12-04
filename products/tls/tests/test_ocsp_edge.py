@@ -1,13 +1,11 @@
 """An edge staples a fresh OCSP answer for its own certificate to clients that ask, follows the file that refreshes it, and never
 lets a missing or stale one break a handshake."""
 import socket
-import subprocess
-import sys
 import time
 
 import pytest
 from acxelin_core import openssl, tls
-from acxelin_core.pki import CA, CAError
+from acxelin_core.pki import CA
 from acxelin_core.pki import ocsp as ocsp_
 from cryptography import x509
 from cryptography.x509 import ocsp
@@ -107,16 +105,3 @@ def test_the_setting_is_checked_when_the_configuration_loads(world, tmp_path):
     assert edge.load_config(conf)[0][0].ocsp_staple == str(tmp_path / "staple.der")
 
 
-def test_the_ca_command_writes_the_answer_for_a_certificate(world):
-    ca, out, rec, _, _, tmp = world
-    run = lambda *a: subprocess.run([sys.executable, "-m", "acxelin_tls", *map(str, a)], capture_output=True, text=True, timeout=60)
-    done = run("ca", "ocsp", "--dir", tmp / "pki", "--cert", out / "chain.pem", "--out", tmp / "ans.der", "--hours", "12")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert "good" in done.stdout and "12 hours" in done.stdout
-    cert = x509.load_pem_x509_certificate((out / "cert.pem").read_bytes())
-    assert ocsp_.check((tmp / "ans.der").read_bytes(), cert, ca.cert) == ocsp.OCSPCertStatus.GOOD
-    bad = run("ca", "ocsp", "--dir", tmp / "pki", "--cert", out / "chain.pem", "--out", tmp / "x.der", "--hours", "500")
-    assert bad.returncode != 0 and "between 1 and 168" in bad.stdout + bad.stderr
-    assert not (tmp / "x.der").exists()
-    with pytest.raises(CAError):
-        ocsp_.check(b"junk", cert, ca.cert)

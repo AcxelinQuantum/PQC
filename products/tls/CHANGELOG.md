@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.0
+
+- **The certificate authority is its own product now: Acxelin QCertificate** (`acxelin-qcertificate`, released as
+  `qcertificate-vX.Y.Z`, with its own console). QGuard has no certificate authority: it uses the certificates you give it, from
+  QCertificate or any CA that signs with ML-DSA. No wire or file formats change: settings files (`edge.toml`), certificates, keys,
+  CRLs and the authority QGuard 2.x made keep working, and 2.x and 3.0 edges talk to each other as before.
+- Removed: `acxelin-qguard ca ...` (every subcommand), `doctor --ca`, the console's QCertificate tab, creating and unlocking an
+  authority in the console, and the console issuing a service's certificate. `acxelin-qguard ca X` is refused in one sentence
+  that prints `acxelin-qcertificate X`.
+- Console: **Protect a service** asks for the service's certificate (`chain.pem`) and key; with client certificates, for the
+  authority's `ca.crt` and its `crl.pem`. **Check a connection** trusts public authorities or a CA file you name, and takes a client
+  certificate by its files. The first screen is the console itself, with **Your servers**.
+- `acxelin-qguard bundle` takes `--cert` and `--key` (and `--client-ca` with `--crl` for `--mtls`), copies them into the bundle and
+  refuses a certificate that does not name `--host`; it no longer makes a CA.
+- Upgrade steps:
+  1. Install Acxelin QCertificate where you issue certificates (it uses the authority QGuard 2.x made, unchanged).
+  2. In scripts and scheduled jobs, replace `acxelin-qguard ca` with `acxelin-qcertificate`; on Linux, replace the
+     `acxelin-tls-maintain` and `acxelin-tls-acme-renew@` units with QCertificate's (its CHANGELOG).
+  3. `bundle` commands gain `--cert` and `--key`. Services the console already protects keep their certificates; nothing to do.
+
 ## 2.1.1
 
 - New: `acxelin-qguard upgrade` makes the TLS servers you already run negotiate post-quantum key exchange, with no proxy, CA or

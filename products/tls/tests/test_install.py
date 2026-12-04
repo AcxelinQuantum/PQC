@@ -39,11 +39,9 @@ def test_wheels_install_alone_and_the_product_works(tmp_path):
     assert lic.split() == ["True", "True", "True", "True"], lic
     cli = str(bin_ / "acxelin-qguard")
     assert run(cli, "--version").stdout.strip() == f"acxelin-qguard {__version__}"
-    # the CA commands work from the wheel, with no other product
-    pki = tmp_path / "pki"
-    run(cli, "ca", "init", "--name", "Wheel CA", "--dir", str(pki), "--no-encrypt")
-    run(cli, "ca", "issue", "server", "web.example.invalid", "--dir", str(pki), "--out", str(tmp_path / "web"))
-    assert "web.example.invalid" in run(cli, "ca", "list", "--dir", str(pki)).stdout
+    # the certificate authority is QCertificate's: the old command says where it went, and makes nothing
+    moved = subprocess.run([cli, "ca", "list", "--dir", str(tmp_path / "pki")], cwd=tmp_path, env=clean, capture_output=True, text=True)
+    assert moved.returncode == 2 and "acxelin-qcertificate list" in moved.stderr and not (tmp_path / "pki").exists()
     # the console starts from the installed wheel: its page, fonts and script ship, and nothing works without a session
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

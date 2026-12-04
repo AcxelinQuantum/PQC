@@ -58,7 +58,7 @@ class Route:
     shadow: bool = False  # serve like `transition`, and report who `policy` (strict or cnsa2) would refuse
     sni: list = field(default_factory=list)   # server names this route serves when it shares its port with others (exact, or *.example.com)
     alpn: list = field(default_factory=list)  # application protocols this route serves (h2, http/1.1, mqtt, ...)
-    ocsp_staple: str = ""  # a file holding a fresh OCSP answer for cert (`ca ocsp` writes it); stapled to clients that ask
+    ocsp_staple: str = ""  # a file holding a fresh OCSP answer for cert (`acxelin-qcertificate ocsp` writes it); stapled to clients that ask
     forwarded_headers: bool = False  # HTTP/1.x services: tell the app the visitor's address, https and host (forwarded.py)
     http2: bool = False  # offer "h2" (ALPN) and relay it as is to a target that speaks HTTP/2 without TLS (h2c, prior knowledge)
     shared: bool = False  # set from the configuration: this route is chosen per connection by sni and alpn on a port it shares
@@ -184,7 +184,7 @@ class Edge:
             raise ValueError(f"{r.name}: ocsp_staple needs cert to be a chain.pem that includes its CA, so the answer can be checked against it")
         follow = StapleFile(r.ocsp_staple, chain[1], chain[0])
         if follow() is None:
-            log.warning("%s: ocsp_staple: %s: no staple is sent until the file is fixed (`acxelin-qguard ca ocsp` writes it)", r.name, follow.problem)
+            log.warning("%s: ocsp_staple: %s: no staple is sent until the file is fixed (`acxelin-qcertificate ocsp` writes it)", r.name, follow.problem)
         return follow
 
     def bind(self, reuse_port=False):

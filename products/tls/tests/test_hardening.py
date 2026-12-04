@@ -75,18 +75,6 @@ def test_originate_listens_on_this_machine_only_by_default():
     assert seen[0].listen == "127.0.0.1:8443"
 
 
-@pytest.mark.skipif(bool(REASON), reason=REASON or "")
-def test_an_encrypted_key_is_not_renewed_into_an_unencrypted_one(tmp_path):
-    env = os.environ | {"ACXELIN_TLS_CA_PASSPHRASE": "ca-pass", "KP": "key-pass"}
-    assert run("ca", "init", "--dir", str(tmp_path / "pki"), "--name", "Root", env=env).returncode == 0
-    assert run("ca", "issue", "server", "web", "--dir", str(tmp_path / "pki"), "--out", str(tmp_path / "web"), "--key-passphrase-env", "KP", env=env).returncode == 0
-    serial = run("ca", "list", "--dir", str(tmp_path / "pki"), env=env).stdout.split()
-    serial = next(s for s in serial if len(s) >= 16 and all(c in "0123456789abcdef" for c in s))
-    r = run("ca", "renew", serial, "--dir", str(tmp_path / "pki"), env=env)
-    assert r.returncode != 0 and "encrypted" in r.stderr + r.stdout
-    assert b"ENCRYPTED" in (tmp_path / "web" / "key.pem").read_bytes()
-    r = run("ca", "renew", serial, "--dir", str(tmp_path / "pki"), "--out", str(tmp_path / "web2"), env=env)
-    assert r.returncode != 0 and "encrypted" in r.stderr + r.stdout and not (tmp_path / "web2" / "key.pem").exists()
 
 
 @pytest.mark.skipif(bool(REASON), reason=REASON or "")

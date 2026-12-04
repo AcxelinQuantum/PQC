@@ -15,7 +15,7 @@ from acxelin_core.http import ConfigWatch, explain, hostport
 
 from . import policies
 from .bundles import SERVICES
-from .common import ca_passphrase, policy, tls_client_args
+from .common import policy, tls_client_args
 
 log = logging.getLogger("acxelin_tls.edge")
 
@@ -172,7 +172,7 @@ def cmd_edge(a):
 
 def cmd_bundle(a):
     from .bundles import create
-    out = create(a.service, a.out or f"{a.service}-pqc", a.host, a.ca, a.mtls, a.policy, ca_passphrase(a.ca) if a.ca else None)
+    out = create(a.service, a.out or f"{a.service}-pqc", a.host, a.cert, a.key, a.mtls, a.policy, a.client_ca, a.crl)
     print((out / "README.txt").read_text())
     return 0
 
@@ -190,7 +190,7 @@ def add(sub):
                        ("--key-passphrase-env", "the key's passphrase is in this environment variable"),
                        ("--ca", "CA certificate that client certificates (terminate) or the remote edge (originate) must chain to"),
                        ("--crl", "refuse certificates revoked in this CRL file"),
-                       ("--crl-url", "fetch the CRL from here every minute (from `ca publish`), into --crl"),
+                       ("--crl-url", "fetch the CRL from here every minute (from `acxelin-qcertificate publish`), into --crl"),
                        ("--server-name", "originate: the name in the remote edge's certificate, if not its host"),
                        ("--metrics", "host:port for /metrics (Prometheus), /healthz and /status, e.g. 127.0.0.1:9100")):
         p.add_argument(flag, help=text)
@@ -212,13 +212,16 @@ def add(sub):
     p.add_argument("--http2", action="store_true",
                    help="offer HTTP/2 (h2) and relay it unchanged to a --target that speaks HTTP/2 without TLS (h2c); not with --forwarded-headers")
     p.add_argument("--workers", type=int, default=1, help="processes sharing the listen ports, e.g. one per CPU core (Linux)")
-    p = t.add_parser("bundle", help="nginx, postgres, pgvector or mqtt behind the edge, with certificates and a compose file")
+    p = t.add_parser("bundle", help="nginx, postgres, pgvector or mqtt behind the edge, with your certificate and a compose file")
     p.set_defaults(func=cmd_bundle)
     p.add_argument("service", choices=list(SERVICES))
     p.add_argument("--host", required=True, help="the name clients use; goes in the certificate")
     p.add_argument("--out", help="folder to create (default: SERVICE-pqc)")
-    p.add_argument("--ca", help="use this existing CA folder instead of creating one")
-    p.add_argument("--mtls", action="store_true", help="clients must present a certificate from the CA")
+    p.add_argument("--cert", required=True, help="the service's ML-DSA certificate chain for --host (chain.pem, from acxelin-qcertificate or any ML-DSA CA)")
+    p.add_argument("--key", required=True, help="its private key (key.pem, unencrypted: the edge in the container reads it)")
+    p.add_argument("--mtls", action="store_true", help="clients must present a certificate from --client-ca")
+    p.add_argument("--client-ca", help="with --mtls: the certificate of the authority that issues client certificates (ca.crt)")
+    p.add_argument("--crl", help="with --mtls: that authority's revocation list (crl.pem)")
     policy(p)
     p = t.add_parser("serve", help="an echo server, for testing clients")
     p.set_defaults(func=cmd_tls)

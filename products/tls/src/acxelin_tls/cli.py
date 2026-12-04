@@ -13,23 +13,14 @@ from acxelin_core.cli import JSONFormatter, explain_options
 from acxelin_core.http import explain, serve_http
 from acxelin_core.pki import CA, CAError
 
-from . import NAME, __version__, ca_commands, checks, edge_commands, evidence_commands, policies
+from . import NAME, __version__, checks, edge_commands, evidence_commands, policies
 
 HELP = {
     "key_passphrase_env": "the key's passphrase is in this environment variable",
     "passphrase_env": "the key's passphrase is in this environment variable (otherwise you are asked)",
     "json": "print JSON instead of text",
     "timeout": "seconds to wait for each connection",
-    "san": "another DNS name or IP address the certificate covers (repeatable)",
-    "days": "certificate lifetime in days",
-    "algorithm": "the key's algorithm",
     "out": "folder to write to",
-    "serial": "from `ca list`; the first 8 or more hex characters are enough",
-    "kind": "server or client",
-    "common_name": "the name it certifies, e.g. web.corp.example",
-    "csr": "the certificate signing request (PEM)",
-    "no_passphrase": "leave the private key unencrypted",
-    "names": "the DNS names the certificate is for",
     "server_name": "the name in the server's certificate, if not its host",
     "service": "the service to put behind the edge",
     "ca": "the CA certificate to trust",
@@ -44,7 +35,7 @@ def cmd_doctor(a):
     for r in checks.prerequisites():
         print(f"{'ok  ' if r['level'] == 'ok' else 'FAIL'}  {r['message'].rstrip('.')}" + (f". {r['action']}" if r['action'] else ""))
         broken = broken or r["level"] == "fail"
-    results = [r for d in a.ca for r in checks.ca(d)] + [r for f in a.config for r in checks.config(f)]
+    results = [r for f in a.config for r in checks.config(f)]
     mark = {"ok": "ok  ", "warn": "WARN", "fail": "FAIL"}
     for level, msg in results:
         print(f"{mark[level]}  {msg}")
@@ -127,33 +118,32 @@ def _tour():
             web.shutdown()
             web.server_close()
     print("\nThat is Acxelin QGuard: post-quantum protection in front of a service that did not change."
-          "\nNext: open the console to create your certificate authority and protect your first service: acxelin-qguard console")
+          "\nNext: open the console to upgrade the servers you run, or protect your first service: acxelin-qguard console")
     return 0
 
 
-START = """Acxelin QGuard: post-quantum TLS and mutual TLS in front of the services you run, with your own certificate authority.
+START = """Acxelin QGuard: post-quantum TLS and mutual TLS for the services you run: upgraded in place, or with QGuard in front.
 
 Start here:
-  acxelin-qguard console      your certificate authority, certificates and edges, in your browser
+  acxelin-qguard console      your servers, the services QGuard protects and connection checks, in your browser
+  acxelin-qguard upgrade      the servers on this computer, and which can become post-quantum in place
   acxelin-qguard try          a one-minute tour: a post-quantum client gets through, a classical one is refused
   acxelin-qguard doctor       check that this machine can do post-quantum TLS
-  acxelin-qguard --help       every command (edge, bundle, connect, ca ...)
+  acxelin-qguard --help       every command (edge, bundle, connect, upgrade ...)
+Certificates come from Acxelin QCertificate (acxelin-qcertificate) or any certificate authority that signs with ML-DSA.
 New here? `acxelin-qguard try` first; `acxelin-qguard doctor` if anything fails."""
 
 
 def parser():
-    ap = argparse.ArgumentParser(prog=NAME, description="Acxelin QGuard: post-quantum TLS 1.3 and mTLS in front of the services you already run, with its own certificate authority.")
+    ap = argparse.ArgumentParser(prog=NAME, description="Acxelin QGuard: post-quantum TLS 1.3 and mTLS for the services you already run.")
     ap.add_argument("--version", action="version", version=f"{NAME} {__version__}")
     ap.add_argument("--log-json", action="store_true", help="structured JSON logs")
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="cmd")
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--dir", default="pki", help="CA folder (default: pki)")
     p = sub.add_parser("try", help="a one-minute tour: the post-quantum edge in front of a web server")
     p.set_defaults(func=cmd_try)
-    p = sub.add_parser("doctor", help="check that this machine can run Acxelin QGuard, and check a CA folder or an edge configuration")
+    p = sub.add_parser("doctor", help="check that this machine can run Acxelin QGuard, and check an edge configuration")
     p.set_defaults(func=cmd_doctor)
-    p.add_argument("--ca", action="append", default=[], metavar="DIR", help="a CA folder to check (repeatable)")
     p.add_argument("--config", action="append", default=[], metavar="FILE", help="an edge configuration to check (repeatable)")
     p.add_argument("--strict", action="store_true", help="exit 1 on warnings")
     p = sub.add_parser("status", help="what a running edge reports: policy, connections and negotiated groups")
@@ -169,11 +159,21 @@ def parser():
     from . import upgrade
     upgrade.add(sub)
     evidence_commands.add(sub)
-    ca_commands.add(sub, common)
+    p = sub.add_parser("ca", help="moved: the certificate authority is Acxelin QCertificate (acxelin-qcertificate)", add_help=False)
+    p.set_defaults(func=cmd_moved)
+    p.add_argument("rest", nargs=argparse.REMAINDER)
     from . import console
     console.add(sub)
     explain_options(ap, HELP)
     return ap
+
+
+def cmd_moved(a):
+    import shlex
+    instead = shlex.join(["acxelin-qcertificate", *a.rest]) if a.rest else "acxelin-qcertificate --help"
+    print(f"error: the certificate authority is its own product since QGuard 3.0, Acxelin QCertificate: run `{instead}` "
+          "(install QCertificate from its release; it keeps using the authority QGuard 2.x made)", file=sys.stderr)
+    return 2
 
 
 def cmd_update(a):

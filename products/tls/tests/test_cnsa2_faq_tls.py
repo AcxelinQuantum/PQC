@@ -47,13 +47,8 @@ def test_a_cnsa2_edge_refuses_chains_with_an_ml_dsa_44_link(tmp_path, caplog):
 
 def test_new_keys_default_to_ml_dsa_87_and_fingerprints_are_sha_384():
     import inspect
-    from acxelin_tls import acme
-    from acxelin_tls.cli import _tour, parser
-    p = parser()
-    assert p.parse_args(["ca", "issue", "server", "web.example"]).algorithm == "ML-DSA-87"
-    assert p.parse_args(["ca", "csr", "web.example"]).algorithm == "ML-DSA-87"
-    assert inspect.signature(acme.make_csr).parameters["algorithm"].default == "ML-DSA-87"
-    sources = inspect.getsource(_tour) + inspect.getsource(__import__("acxelin_tls.ca_commands", fromlist=["x"]))
+    from acxelin_tls.cli import _tour
+    sources = inspect.getsource(_tour)
     assert "ML-DSA-65" not in sources and "SHA-256 fingerprint" not in sources
 
 

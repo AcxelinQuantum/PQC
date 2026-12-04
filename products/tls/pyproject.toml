@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "acxelin-qguard"
-version = "2.1.1"
-description = "Acxelin QGuard: post-quantum TLS 1.3 and mTLS in front of the services you already run, with its own certificate authority"
+version = "3.0.0"
+description = "Acxelin QGuard: post-quantum TLS 1.3 and mTLS for the services you already run, upgraded in place or with QGuard in front"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=49", "acxelin-core>=2.1.1,<3"]
@@ -14,8 +14,7 @@ license = {file = "LICENSE"}
 classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]
 
 [project.optional-dependencies]
-kms = ["boto3>=1.35"]
-test = ["coverage>=7.6", "hypothesis>=6.100", "pytest>=9", "acme>=4", "certbot>=4; sys_platform != 'win32'"]
+test = ["coverage>=7.6", "hypothesis>=6.100", "pytest>=9"]
 
 [project.scripts]
 acxelin-qguard = "acxelin_tls.cli:main"

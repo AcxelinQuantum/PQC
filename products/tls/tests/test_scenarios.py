@@ -386,7 +386,10 @@ class RevocationFollowTest(Scenario):
         import threading
         threading.Thread(target=echo, daemon=True).start()
         pub, front = free_port(), free_port()
-        self.pqc("ca", "publish", "--dir", self.d / "pki", "--listen", f"127.0.0.1:{pub}", log="publish.log")
+        from acxelin_core.http import PEM, serve_http  # what `acxelin-qcertificate publish` serves: the authority's crl.pem, read fresh
+        crl_file = self.d / "pki" / "crl.pem"
+        published = serve_http(f"127.0.0.1:{pub}", {"/crl.pem": (PEM, lambda: crl_file.read_text(encoding="ascii"))})
+        self.addCleanup(published.shutdown)
         wait_port(pub)
         srv, _ = self.ca.issue("service.internal", "server", ["127.0.0.1"], out=self.d / "srv")
         cli, rec = self.ca.issue("partner", "client", out=self.d / "partner")
@@ -398,8 +401,7 @@ class RevocationFollowTest(Scenario):
         conn = tls.connect("127.0.0.1", front, ctx, "service.internal", 10)
         conn.sendall(b"ping")
         self.assertEqual(conn.recv(timeout=5), b"ping")
-        r = subprocess.run([sys.executable, "-m", "acxelin_tls", "ca", "revoke", rec.serial, "--dir", self.d / "pki"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.ca.revoke(rec.serial)  # QCertificate revokes; QGuard only follows the published list
         deadline, cut = time.monotonic() + 30, False
         while time.monotonic() < deadline and not cut:
             try:

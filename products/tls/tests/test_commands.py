@@ -1,7 +1,6 @@
 """Acxelin QGuard's commands fail with one clear line and exit code 1, never a traceback or a silent success."""
 import contextlib
 import io
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,14 +39,6 @@ class CommandTest(unittest.TestCase):
                                            "--ca", self.d / "pki" / "ca.crt", "--crl", self.d / "nope-crl.pem"))
         self.assertIn("fixed listen port", self.fails(*edge, "--cert", self.srv / "chain.pem", "--key", self.srv / "key.pem", "--workers", "2"))
 
-    def test_passphrase_prompts_without_a_terminal_say_what_to_do(self):
-        from unittest import mock
-        self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.d)
-        with mock.patch("sys.stdin", io.StringIO("")):
-            for flags in ((), ("--encrypt",)):
-                self.assertIn("--no-encrypt", self.fails("ca", "init", "--name", "T", "--dir", "ca2", *flags))
-        self.assertFalse((self.d / "ops.key").exists() or (self.d / "ca2" / "ca.crt").exists())
 
     @unittest.skipIf(REASON, REASON)
     def test_connect_prints_a_reply_that_arrives_in_pieces(self):
@@ -68,10 +59,11 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(e.exception.code, 0)
         self.assertIn("penicillin", out.getvalue())
 
-    def test_bundles_never_invent_a_ca_or_leave_half_a_folder(self):
-        self.assertIn("no CA at", self.fails("bundle", "nginx", "--host", "web.example", "--ca", self.d / "typo", "--out", self.d / "b1"))
-        self.assertFalse((self.d / "typo").exists())
-        self.assertIn("not a valid host name", self.fails("bundle", "nginx", "--host", "bad host", "--out", self.d / "b2"))
+    def test_bundles_never_invent_a_certificate_or_leave_half_a_folder(self):
+        cert = ("--cert", self.srv / "chain.pem", "--key", self.srv / "key.pem")
+        self.assertIn("is not a certificate chain", self.fails("bundle", "nginx", "--host", "localhost", "--cert", self.d / "typo.pem", "--key", self.srv / "key.pem", "--out", self.d / "b1"))
+        self.assertFalse((self.d / "b1").exists() or (self.d / "pki").exists() and any((self.d / "pki").glob("b1*")))
+        self.assertIn("not a valid host name", self.fails("bundle", "nginx", "--host", "bad host", *cert, "--out", self.d / "b2"))
         self.assertFalse((self.d / "b2").exists())
 
     @unittest.skipIf(REASON, REASON)
@@ -94,15 +86,6 @@ class CommandTest(unittest.TestCase):
         self.assertIn("connection refused", self.fails("connect", f"127.0.0.1:{closed}", *ca))
         self.assertIn("0 to 65535", self.fails("connect", "127.0.0.1:99999", *ca))
 
-    def test_the_ca_key_is_encrypted_unless_asked_not_to(self):
-        from unittest import mock
-        with mock.patch.dict(os.environ, {"ACXELIN_TLS_CA_PASSPHRASE": "pw"}), contextlib.redirect_stdout(io.StringIO()):
-            for argv in (["--dir", self.d / "enc"], ["--dir", self.d / "plain", "--no-encrypt"]):
-                with self.assertRaises(SystemExit) as e:
-                    main(["ca", "init", "--name", "T", *map(str, argv)])
-                self.assertEqual(e.exception.code, 0)
-        self.assertIn(b"ENCRYPTED", (self.d / "enc" / "ca.key").read_bytes())
-        self.assertNotIn(b"ENCRYPTED", (self.d / "plain" / "ca.key").read_bytes())
 
 
 class CommandProblemsTest(CommandTest):
@@ -123,12 +106,6 @@ class CommandProblemsTest(CommandTest):
         cfg.write_bytes(b"\x80\x81 not text")
         self.assertIn("is not UTF-8 text", self.fails("edge", "--config", cfg))
 
-    def test_numbers_that_must_be_positive_are_refused_in_words(self):
-        for argv in (("ca", "crl", "--days", "0"), ("ca", "maintain", "--crl-days", "-1"), ("ca", "token", "server", "web", "--hours", "0")):
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
-                main([*argv, "--dir", str(self.d / "nowhere")])
-            self.assertIn("expected a number above 0", err.getvalue(), argv)
 
     def test_first_steps_are_explained(self):
         out = io.StringIO()
@@ -141,31 +118,6 @@ class CommandProblemsTest(CommandTest):
         self.assertIn("found [[route]]", self.fails("edge", "--config", cfg))
 
 
-def test_guided_enrollment_keeps_secrets_out_of_output_and_requires_trust(tmp_path, capsys):
-    import datetime as dt
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    import pytest
-    args = ["ca", "enroll", "--guide", "--out", str(tmp_path / "device")]
-    cert = SimpleNamespace(serial_number=1, not_valid_after_utc=dt.datetime.now(dt.timezone.utc))
-    with patch("sys.stdin.isatty", return_value=True), patch("acxelin_tls.checks.prerequisites", return_value=[]), \
-            patch("builtins.input", side_effect=["https://ca.example:9443", "device-1", "a" * 64]), \
-            patch("getpass.getpass", side_effect=["PRIVATE_TOKEN", "PRIVATE_PASSWORD", "PRIVATE_PASSWORD"]), \
-            patch.dict(os.environ, {"ACXELIN_TLS_ENROLL_TOKEN": ""}), \
-            patch("acxelin_core.pki.est.fetch_ca") as fetch, patch("acxelin_core.pki.est.enroll", return_value=cert) as enroll:
-        with pytest.raises(SystemExit) as result:
-            main(args)
-        assert result.value.code == 0
-        assert fetch.call_args.args[1] == "a" * 64
-        assert enroll.call_args.kwargs["passphrase"] == b"PRIVATE_PASSWORD"
-        assert enroll.call_args.args[1] == "PRIVATE_TOKEN"
-        assert "PRIVATE_" not in capsys.readouterr().out
-    with patch("sys.stdin.isatty", return_value=False), patch("acxelin_core.pki.est.enroll") as enroll:
-        with pytest.raises(SystemExit) as result:
-            main(args)
-        assert result.value.code != 0
-        enroll.assert_not_called()
 
 
 def test_prerequisites_rows_have_the_shape_the_commands_read():
