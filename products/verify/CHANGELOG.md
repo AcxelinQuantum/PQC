@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reliability: damaged saved reports give a plain error instead of a traceback; `mcp-https` catches missing `starlette`/`uvicorn` dependencies cleanly; `endpoint` falls back to the next eligible DNS or pinned address when the first is unreachable before TLS completes (for example IPv6-first dual-stack hosts on an IPv4-only network). No upgrade action required.
 - Challenge: check OpenSSL 3.5+ and platform trust roots before consuming an MCP approval, starting the cooldown or writing a send audit record; missing OpenSSL 3.5+ reports `UNSUPPORTED` instead of silent `INCONCLUSIVE` or a credential error. No upgrade action required.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
 

@@ -315,5 +315,11 @@ def run(home, scope, target_id, approved=True):
 def read_result(home, run_id):
     path = Path(home) / "challenge-reports" / f"{run_id}.json"
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id) or not path.is_file() or path.is_symlink():
-        raise Refused("unknown_id")
-    return json.loads(path.read_text(encoding="utf-8"))
+        raise Refused("unknown_id", detail=f"No saved Challenge report for run ID {run_id!r} in {Path(home) / 'challenge-reports'}.")
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(f"Saved Challenge report {path.name} is damaged and cannot be read.") from None
+    if not isinstance(report, dict) or not isinstance(report.get("verdict"), str) or not isinstance(report.get("summary"), str):
+        raise ValueError(f"Saved Challenge report {path.name} is damaged and cannot be read.")
+    return report

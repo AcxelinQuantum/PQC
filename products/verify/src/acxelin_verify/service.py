@@ -162,11 +162,17 @@ class Service:
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
             if not RUN_ID.fullmatch(args["run_id"]):
-                raise Refused("unknown_id")
+                raise Refused("unknown_id", detail=f"Unknown Verify run ID {args['run_id']!r}.")
             path = self.home / "reports" / (args["run_id"] + ".json")
             if not path.is_file() or path.is_symlink():
-                raise Refused("unknown_id")
-            return json.loads(path.read_text(encoding="utf-8"))
+                raise Refused("unknown_id", detail=f"No saved Verify report for run ID {args['run_id']!r} in {self.home / 'reports'}.")
+            try:
+                report = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise ValueError(f"Saved report {path.name} is damaged and cannot be read.") from None
+            if not isinstance(report, dict) or not isinstance(report.get("verdict"), str) or not isinstance(report.get("summary"), str):
+                raise ValueError(f"Saved report {path.name} is damaged and cannot be read.")
+            return report
         key, policy = args[TOOLS[tool][0]], args["policy_id"]
         table, run = ((self.endpoints, verify.endpoint_report) if tool == "verify_endpoint" else
                       (self.credentials, verify.credential_report))

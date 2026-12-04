@@ -152,10 +152,13 @@ def global_address(address):
     return ip.is_global and not any(ip in network for network in NON_GLOBAL_V6)
 
 
-def resolve(target):
-    if target.addresses:  # the operator's pinned address is the authority: no DNS, so a lab or internal name works too
-        ip = ipaddress.ip_address(target.addresses[0])
-        return socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (str(ip), target.port)
+def routes(target):
+    if target.addresses:  # the operator's pinned addresses are the authority: no DNS, so lab or internal names work too
+        out = []
+        for raw in target.addresses:
+            ip = ipaddress.ip_address(raw)
+            out.append((socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (str(ip), target.port)))
+        return out
     lookup = Future()
 
     def resolve_name():
@@ -166,11 +169,19 @@ def resolve(target):
 
     Thread(target=resolve_name, daemon=True).start()
     options = lookup.result(timeout=4)
+    seen, out = set(), []
     for family, kind, proto, _, address in options:
-        if not global_address(address[0]):
+        if address[0] in seen or not global_address(address[0]):
             continue
-        return family, kind, proto, address
-    raise ValueError("Endpoint did not resolve to an allowed address.")
+        seen.add(address[0])
+        out.append((family, kind, proto, address))
+    if not out:
+        raise ValueError("Endpoint did not resolve to an allowed address.")
+    return out
+
+
+def resolve(target):
+    return routes(target)[0]
 
 
 def attempt(target, route, ca, groups, schemes=(), cipher=None):
@@ -285,11 +296,12 @@ def revocation(result, required):
 def endpoint_report(target, policy_id):
     policy = POLICIES[policy_id]
     try:
-        route = resolve(target)
+        candidates = routes(target)
     except TimeoutError:
         return finish(policy_id, [check("tls", "INCONCLUSIVE", "Looking up the configured endpoint took too long.")])
     except (ValueError, OSError):
         return finish(policy_id, [check("tls", "INCONCLUSIVE", "The configured endpoint did not resolve to an allowed address.")])
+    route = candidates[0]
     meta = {"address": route[3][0], "server_name": target.server_name, "port": target.port}
     with tempfile.TemporaryDirectory(prefix="qverify-trust-") as temp:
         try:
@@ -297,7 +309,13 @@ def endpoint_report(target, policy_id):
         except (OSError, openssl.TLSError, ValueError):
             return finish(policy_id, [check("trust", "INCONCLUSIVE", "Configured trust anchors are unavailable.")], **meta)
         preferred = policy.groups + tuple(g for g in GROUPS if g not in policy.groups)
-        baseline, problem = probe(target, route, ca, preferred)
+        baseline = problem = None
+        for candidate in candidates:
+            route = candidate
+            meta = {"address": route[3][0], "server_name": target.server_name, "port": target.port}
+            baseline, problem = probe(target, route, ca, preferred)
+            if baseline or problem["check"] != "tls" or problem["verdict"] == "UNSUPPORTED" or problem.get("alert"):
+                break
         if not baseline:
             return finish(policy_id, [problem], **meta)
         checks = [check("tls", "PASS", "An ordinary TLS 1.3 handshake completed."),

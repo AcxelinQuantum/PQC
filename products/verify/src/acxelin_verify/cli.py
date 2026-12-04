@@ -172,11 +172,13 @@ def main(argv=None):
                 return mcp(service)
             tool = "verify_" + args.command
             body = {TOOLS[tool][0]: args.id}
-            if args.command != "result":
+            if args.command == "result":
+                report = service.call(tool, body)
+            else:
                 body["policy_id"] = args.policy
-            report = service.gated()(tool, body)
+                report = service.gated()(tool, body)
     except ModuleNotFoundError as error:
-        if args.command not in {"mcp", "mcp-https"} or error.name != "mcp":
+        if args.command not in {"mcp", "mcp-https"} or (error.name or "").split(".")[0] not in {"mcp", "starlette", "uvicorn"}:
             raise
         print("MCP is not installed here: run the QVerify installer again, which includes it.", file=sys.stderr)
         return 1
