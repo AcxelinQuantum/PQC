@@ -84,7 +84,7 @@ def test_update_honours_acxelin_qcertificate_home(monkeypatch, tmp_path):
 
 
 def test_manual_documents_install_cmd_windows_openssl_and_sha384():
-    manual = (Path(cli.__file__).resolve().parents[2] / "docs" / "manual.md").read_text(encoding="utf-8")
+    manual = (Path(__file__).resolve().parents[1] / "docs" / "manual.md").read_text(encoding="utf-8")
     assert "install.cmd" in manual
     assert "Unblock-File" not in manual
     assert "--ca-fingerprint SHA256" not in manual

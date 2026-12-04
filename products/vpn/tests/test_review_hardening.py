@@ -55,7 +55,7 @@ def test_laptop_status_handles_damaged_status_file(tmp_path):
 def test_cli_setup_and_manual_reflect_standalone_qcertificate_and_current_install():
     assert "QGuard's QCertificate" not in Path(cli.__file__).read_text(encoding="utf-8")
     assert "QGuard's QCertificate" not in Path(setup.__file__).read_text(encoding="utf-8")
-    manual = (Path(cli.__file__).resolve().parents[2] / "docs" / "manual.md").read_text(encoding="utf-8")
+    manual = (Path(__file__).resolve().parents[1] / "docs" / "manual.md").read_text(encoding="utf-8")
     assert "acxelin-qguard ca init" not in manual
     assert "QGuard's `ca maintain`" not in manual
     assert "acxelin-qcertificate init" in manual
