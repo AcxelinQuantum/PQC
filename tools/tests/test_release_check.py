@@ -1,3 +1,4 @@
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -30,9 +31,13 @@ def test_a_product_needs_a_released_core_in_its_range(product):
     for tags in ([], ["core-v1.3.0", "core-v1.4.0", "core-v1.4.1"], ["core-v2.0.0", "core-v2.0.1"], ["core-v3.0.0"]):  # 2.1 brought firstrun
         with pytest.raises(ValueError, match="release core first"):
             check(product, VERSION[product], tags=tags)
-    tags = ["core-v1.4.1", "core-v2.0.0", "core-v2.1.0", "core-v2.1.1", "core-v3.0.0"]
-    assert check(product, VERSION[product], tags=tags) == "acxelin-core 2.1.1"
-    assert check(product, VERSION[product], tags=["core-v2.1.0"]) == "acxelin-core 2.1.0"
+    tags = ["core-v1.4.1", "core-v2.0.0", "core-v2.1.0", "core-v2.1.1", "core-v2.1.2", "core-v3.0.0"]
+    assert check(product, VERSION[product], tags=tags) == "acxelin-core 2.1.2"
+    floor = re.search(r"acxelin-core>=([\d.]+)", (FOLDERS[product] / "pyproject.toml").read_text())[1]
+    assert check(product, VERSION[product], tags=[f"core-v{floor}"]) == f"acxelin-core {floor}"
+    if floor != "2.1.0":  # QGuard 2.1.1 needs core 2.1.1: the core before it is refused
+        with pytest.raises(ValueError, match="release core first"):
+            check(product, VERSION[product], tags=["core-v2.1.0"])
 
 
 def test_core_releases_need_no_core_tag():

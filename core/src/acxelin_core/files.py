@@ -100,7 +100,7 @@ def owner_only(path):
     import subprocess
     user, domain = os.environ.get("USERNAME"), os.environ.get("USERDOMAIN")
     who = f"{domain}\\{user}" if domain and user else user
-    r = subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"{who}:F"], capture_output=True, text=True)
+    r = subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"{who}:F"], capture_output=True, encoding="oem", errors="replace")
     if r.returncode:
         raise OSError(f"cannot make {path} readable by its owner only: {(r.stderr or r.stdout).strip()}")
 

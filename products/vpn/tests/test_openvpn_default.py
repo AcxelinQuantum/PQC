@@ -261,3 +261,23 @@ def test_turning_start_at_login_off_removes_the_run_entry(monkeypatch):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
         with pytest.raises(FileNotFoundError):
             winreg.QueryValueEx(key, "Acxelin VPN test entry")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows Run key")
+def test_removing_the_command_line_copy_keeps_the_setup_apps_login_entry(monkeypatch):
+    """The Windows Setup's app and install.ps1's copy share the Run entry's name: `install.cmd -Uninstall` turned start at login
+    off and so deleted the Setup app's entry, which then no longer started at login. Only an entry that starts this copy goes."""
+    import winreg
+    from acxelin_vpn import desktop
+    monkeypatch.setattr(desktop, "NAME", "Acxelin VPN test entry")
+    run = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    setup_app = r'"C:\Program Files\Acxelin VPN\Acxelin VPN.exe" desktop --background'
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, run) as key:
+        winreg.SetValueEx(key, desktop.NAME, 0, winreg.REG_SZ, setup_app)
+    try:
+        desktop.autostart(False)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run) as key:
+            assert winreg.QueryValueEx(key, desktop.NAME)[0] == setup_app
+    finally:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, desktop.NAME)

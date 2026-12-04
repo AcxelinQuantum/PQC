@@ -80,6 +80,24 @@ class ParserTest(unittest.TestCase):
         self.assertIn(b"5;note=x\r\nhello\r\n0\r\nChecksum: 1\r\n\r\n", up)
         self.assertEqual(up.count(b"X-Forwarded-For: 192.0.2.4"), 2)
 
+    def test_a_buffer_wholly_inside_a_body_can_pass_without_copying(self):
+        for head, end in ((b"Content-Length: 8192\r\n\r\n", b""),
+                          (b"Transfer-Encoding: chunked\r\n\r\n2000\r\n", b"\r\n0\r\n\r\n")):
+            f = Forwarder("192.0.2.4")
+            f.from_client(b"POST /upload HTTP/1.1\r\nHost: a\r\n" + head)
+            body = b"a" * 8192
+            self.assertIs(f.from_client(body), body)
+            self.assertIn(b"X-Forwarded-For: 192.0.2.4", f.from_client(end + GET))
+
+    def test_unconfirmed_websocket_data_has_a_buffer_limit(self):
+        head = b"GET /ws HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+        for parts in ((head + b"x" * 65537,), (head, b"x" * 32768, b"x" * 32769)):
+            f = Forwarder("192.0.2.4")
+            with self.assertRaises(Refused) as e:
+                for part in parts:
+                    f.from_client(part)
+            self.assertIn(b"Connection: close", e.exception.response)
+
     def test_http_1_0_without_a_host_still_gets_the_address_and_scheme(self):
         _, h = heads(feed(Forwarder("192.0.2.4"), b"GET / HTTP/1.0\r\n\r\n"))[0]
         self.assertEqual(h[b"x-forwarded-for"], [b"192.0.2.4"])

@@ -9,6 +9,7 @@ only as the first request on a connection; if the app refuses the upgrade, nothi
 import re
 
 MAX_HEAD = 64 * 1024
+MAX_EARLY_UPGRADE_DATA = 64 * 1024
 TOKEN = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 REQUEST = re.compile(rb"(" + TOKEN.pattern + rb") (\S+) HTTP/1\.([01])")
 CHUNK = re.compile(rb"[0-9A-Fa-f]{1,16}")
@@ -46,16 +47,27 @@ class Forwarder:
         if self.state == "closed":
             return b""
         if self.state == "upgrade":
-            self.held += data
+            self._hold_upgrade(data)
             return b""
+        if self.state in ("length", "chunk-data") and not self.buf and len(data) <= self.left:
+            self.left -= len(data)
+            if not self.left:
+                self.state = "head" if self.state == "length" else "chunk-end"
+            return data
         self.buf += data
         out = bytearray()
         while self.buf and self.state not in ("upgrade", "closed"):
             if not getattr(self, "_" + self.state.replace("-", "_"))(out):
                 break
         if self.state == "upgrade":
-            self.held, self.buf = self.buf, b""
+            self._hold_upgrade(self.buf)
+            self.buf = b""
         return bytes(out)
+
+    def _hold_upgrade(self, data):
+        if len(self.held) + len(data) > MAX_EARLY_UPGRADE_DATA:
+            raise Refused(400, "too much data before the app confirmed the protocol upgrade")
+        self.held += data
 
     def from_server(self, data):
         if self.state != "upgrade":

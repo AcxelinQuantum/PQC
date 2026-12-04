@@ -202,8 +202,8 @@ def add(sub):
                    help="new connections a second one address may open (default 50, bursts of twice that); 0: no limit, "
                         "for an edge behind a load balancer, where every client has the balancer's address")
     p.add_argument("--fallback-key", help="the fallback certificate's private key")
-    p.add_argument("--shadow", action="store_true", help="with --policy strict or cnsa2: serve every client as --policy transition would, "
-                                                         "and log which ones the policy would refuse and what they offered; nothing is refused")
+    p.add_argument("--shadow", action="store_true", help="use transition TLS and log which clients strict or cnsa2 would refuse. "
+                                                       "Certificate checks, including mutual TLS, still apply")
     p.add_argument("--require-client-cert", action="store_true", help="mutual TLS")
     p.add_argument("--proxy-protocol", action="store_true", help="send a PROXY v1 header so the upstream sees the client address")
     p.add_argument("--forwarded-headers", action="store_true",

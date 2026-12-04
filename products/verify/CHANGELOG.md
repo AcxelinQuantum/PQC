@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+
 ## 0.3.0
 
 - Errors name the file and how to create it: a missing inventory says where `verify.toml` belongs and points to the

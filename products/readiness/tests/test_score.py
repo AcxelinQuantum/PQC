@@ -81,3 +81,26 @@ def test_endpoint_coverage_is_the_share_that_could_be_graded(tmp_path):
         while app.routes[("GET", "/api/endpoints/status")]({})[1]["running"]:
             time.sleep(0.02)
     assert app.routes[("GET", "/api/endpoints/status")]({})[1]["history"][-1]["coverage"] == 0
+
+
+def test_a_file_that_cannot_be_opened_is_not_counted_as_analysed(tmp_path):
+    import os
+    import subprocess
+    import pytest
+    (tmp_path / "a.py").write_text("import hashlib\nhashlib.md5(b'x')\n")
+    locked = tmp_path / "b.py"
+    locked.write_text("from Crypto.Cipher import DES\n")
+    if os.name == "nt":
+        subprocess.run(["icacls", str(locked), "/deny", f"{os.environ['USERNAME']}:(RD)"], check=True, capture_output=True)
+    elif os.geteuid() == 0:
+        pytest.skip("root reads every file")
+    else:
+        locked.chmod(0)
+    try:
+        s = workspace.scan(tmp_path)["summary"]
+    finally:
+        if os.name == "nt":
+            subprocess.run(["icacls", str(locked), "/remove:d", os.environ["USERNAME"]], check=True, capture_output=True)
+        else:
+            locked.chmod(0o600)
+    assert s["coverage"] == 50 and s["coverage_detail"] == {"files": 2, "read": 1, "not_read": {"could not be opened": 1}}

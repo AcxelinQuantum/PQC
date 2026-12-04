@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+- Scans skip QReadiness's own output folder when it sits in the scanned project; files this account cannot open count
+  against coverage instead of as analysed; findings in tests no longer decide where the project is exposed; `watch` says
+  when nothing changed.
+- Settings has an **Appearance** choice (Automatic, Light or Dark) with acxelin-core 2.1.1 or later. Nothing to do when upgrading.
+
 ## 2.1.0
 
 - MCP: the local server is a standard-library stdio server and answers in about 5 seconds instead of 23 to 41 on a

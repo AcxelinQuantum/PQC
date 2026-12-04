@@ -14,7 +14,7 @@ One installation gives one command, `acxelin-qguard`, and three parts:
 | **QCertificate**, the certificate authority | Issues, renews and revokes the quantum-safe (ML-DSA) certificates, keeps the revocation list fresh, and enrols machines over EST and ACME. |
 | **The console** | A local web page for the everyday work: protect a service, watch what it sees, turn on enforcement, run QCertificate, check any connection. |
 
-A connection that cannot meet your policy ends. Nothing falls back silently to a key exchange a quantum computer could break.
+Watch mode and the transition policy prefer post-quantum key exchange and allow conventional TLS. Check the negotiated group to see which one the connection used. An enforced policy refuses connections that cannot meet it.
 
 ## 2. Before you start
 
@@ -105,6 +105,31 @@ acxelin-qguard try
 
 The tour sets up a CA, an ordinary web server and an edge in front of it, then shows a post-quantum client getting through and a classical client being refused. It needs nothing else and leaves nothing behind.
 
+## 4a. Or upgrade the servers you already run
+
+Most TLS servers built with OpenSSL 3.5 already offer post-quantum key exchange; what stops them is usually one setting. Two
+commands, run on the server with the rights its configuration needs (on Linux, `sudo "$(command -v acxelin-qguard)"`):
+
+```
+acxelin-qguard upgrade            # every listening service here: its key exchange, and what to do
+acxelin-qguard upgrade --apply    # fix nginx, Apache, HAProxy and PostgreSQL 18+ in place
+```
+
+Only the blocking lines change: ML-KEM groups go first in a pinned key-exchange list, with your own groups kept after them, so
+clients without ML-KEM still connect; TLS 1.3 is switched on where it was off; PostgreSQL, classical by default, gets
+`ssl_groups`. Each file is backed up in `~/.acxelin-tls/upgrade-backups`, tested with the server's own check, reloaded and checked
+live; anything that fails is put back. Undo with `acxelin-qguard upgrade nginx --rollback` (or `apache`, `haproxy`,
+`postgresql`). One server at a time: `acxelin-qguard upgrade nginx`.
+
+In the console, the same is one page: run `acxelin-qguard console` (as an administrator, or with `sudo`, if it should make the
+changes itself), choose **Check this computer's servers** on the first screen or **Your servers** later, then **Upgrade all
+fixable**. Each changed server gets an **Undo** button; **Protect with QGuard** sets up QGuard for anything that cannot be
+changed; **Check another address** checks any website, API or database, here or elsewhere.
+
+What it does not do: certificates stay as they are (browsers cannot verify ML-DSA yet), so the result is hybrid post-quantum key
+exchange, not CNSA 2.0. A server on OpenSSL older than 3.5, PostgreSQL 17 or older, Java applications, Windows IIS and managed
+cloud load balancers cannot be changed this way: `upgrade` says so, and QGuard in front (section 5) covers them.
+
 ## 5. Protect your first service in five minutes
 
 These steps put QGuard in front of a web app listening on `127.0.0.1:8080`.
@@ -116,6 +141,12 @@ These steps put QGuard in front of a web app listening on `127.0.0.1:8080`.
 3. **Protect your first service**: choose what it is (a public website, an internal app or API, a partner API, or a database), type the address people use (such as `shop.example.com`) and the port, and where the service runs now (`127.0.0.1:8080`). For a public website, also give its ordinary public certificate (section 6, "Public websites and browsers"). Choose **Protect service**: the console issues the certificate and writes QGuard's settings file.
 4. Choose **Start QGuard on this computer**. QGuard is now in front of the app.
 5. Choose **Check connection** on the service: it says whether the key exchange and the certificate are quantum-safe.
+
+New non-website services start in watch mode unless you turn it off. Watch mode does not change certificate trust: clients must still support and trust the server certificate. A public website can use its existing ordinary public certificate; for an internal service in watch mode, enter its existing certificate and matching key if clients cannot validate ML-DSA. Partner APIs require a client certificate only when you select **Require a client certificate (mutual TLS)**. That choice rejects clients without a valid trusted client certificate even in watch mode.
+
+Before turning on enforcement, check representative clients. Strict mode rejects conventional-only key exchange and clients that cannot authenticate with ML-DSA. CNSA 2.0 also rejects hybrid-only clients. To roll back enforcement, choose **Watch only** for that service and confirm. The conventional certificate files remain on disk when enforcement takes them out of service. To restore them, edit the service in watch mode and re-enter its full chain and key paths. Mutual TLS stays enabled in watch mode. Turn it off separately if you intend to remove client-certificate authentication. The console requires an explicit move to watch mode before changing an enforced route to Public website.
+
+If another console changes the route while you are editing, cancel and reopen it to review the latest settings before retrying. Check a connection includes the verified server certificate chain when it determines whether to display the CNSA 2.0 label.
 
 For a server, run QGuard as a system service instead of from the console (section 8). The console keeps editing the same settings file, and the running service applies every change within seconds.
 
@@ -159,6 +190,16 @@ From any machine that has `pki/ca.crt` (without `--ca`, `connect` trusts the pub
 acxelin-qguard connect web.example.com:8443 --ca pki/ca.crt --send "GET / HTTP/1.0\r\n\r\n"
 ```
 
+For PowerShell automation, capture the output and exit code before parsing it. Connection failures exit 1 and supply
+an `error` field on standard output. Argument parser errors exit 2.
+
+```powershell
+$qguardResult = acxelin-qguard connect web.example.com:8443 --ca .\pki\ca.crt --json
+$qguardExit = $LASTEXITCODE
+if ($qguardExit -eq 0) { $qguardResult | ConvertFrom-Json }
+elseif ($qguardExit -eq 1) { ($qguardResult | ConvertFrom-Json).error }
+```
+
 You see what was negotiated, a one-line verdict, then the app's reply:
 
 ```
@@ -186,7 +227,8 @@ A client that cannot do post-quantum key exchange is refused, and the edge's log
 | Issue a server certificate | `acxelin-qguard ca issue server NAME --dir pki --out FOLDER` |
 | Issue a client certificate (mutual TLS) | `acxelin-qguard ca issue client NAME --dir pki --out FOLDER` |
 | List what the CA issued | `acxelin-qguard ca list --dir pki` |
-| Renew a certificate | `acxelin-qguard ca renew SERIAL --dir pki` |
+| Renew a certificate into a new folder | `acxelin-qguard ca renew SERIAL --dir pki` |
+| Renew and rotate a running edge's existing certificate and key | `acxelin-qguard ca renew SERIAL --dir pki --out web` where `web` is the folder the edge already reads |
 | Certify a key made elsewhere | `acxelin-qguard ca sign-csr request.csr --kind server --dir pki --out FOLDER` |
 | Revoke a certificate | `acxelin-qguard ca revoke SERIAL --dir pki` |
 | Renew what expires soon and refresh the CRL | `acxelin-qguard ca maintain --dir pki` (daily) |
@@ -362,11 +404,10 @@ every ten seconds. Nothing else of the client is read or kept: not the server na
 application data. `/metrics` counts `shadow_ok` and `shadow_would_refuse` (and one counter per reason), and `/status` shows
 `"shadow": true`. Watch for a few days, fix or exempt the clients that appear, then remove `shadow` to enforce. In the console, the service shows who would be refused and why, and **Turn on enforcement** makes the change; it also removes a `fallback_cert`, which a `strict` route cannot have (by hand, remove both lines, or the edge refuses to start with the new settings and keeps the old ones).
 
-**Shadow mode does not enforce anything.** Classical clients are served, and they are as exposed to a recorded session as
-before. A client that cannot verify ML-DSA certificates still fails the handshake unless the route has a `fallback_cert` (a
-route in shadow mode may have one). The report is made from the client's first message, so it is correct whether or not the
-handshake then succeeds. Clients that send their hello in several records, or something that is not TLS, are counted as
-`shadow_unreadable`.
+**Watch mode still enforces certificate checks.** A client that cannot verify ML-DSA needs a compatible, trusted `fallback_cert`.
+When the route requires a client certificate, QGuard checks it and applies any configured revocation list. The report describes
+the algorithms advertised in the first message. Check actual application traffic with representative clients before enforcement.
+Fragmented or unreadable TLS hellos are counted as `shadow_unreadable`.
 
 ## 7. The console
 

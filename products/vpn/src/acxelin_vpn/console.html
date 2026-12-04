@@ -125,7 +125,8 @@ function shell() {
 function settingsView() {
   $("#panel").replaceChildren(h("h1", {}, "Settings"),
     h("p", {class: "legend"}, ...acxText("Certificate authority folder: `" + state.status.ca_dir + "`.")),
-    h("div", {class: "row", style: "margin:10px 0 0"}, h("button", {class: "btn quiet", type: "button", id: "first-run-again", onclick: async () => { try { state.run = await acxFirstRun.reopen(); await load(); } catch (e) {} }}, "Show getting started again")));
+    h("div", {class: "row", style: "margin:10px 0 0"}, h("button", {class: "btn quiet", type: "button", id: "first-run-again", onclick: async () => { try { state.run = await acxFirstRun.reopen(); await load(); } catch (e) {} }}, "Show getting started again")),
+    ...(window.acxTheme ? [h("h2", {class: "section"}, "Appearance"), acxTheme.control()] : []));  // acxTheme arrived in core 2.1.1
 }
 
 const ago = (s) => s == null ? "never" : s < 90 ? s + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";

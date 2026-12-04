@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.1.1
+
+- New: `acxelin-qguard upgrade` makes the TLS servers you already run negotiate post-quantum key exchange, with no proxy, CA or
+  new certificates. Step 1, `acxelin-qguard upgrade`, lists every listening service on the machine with the key exchange it
+  negotiates (TLS, and PostgreSQL's and MySQL/MariaDB's own TLS requests) and what to do. Step 2, `acxelin-qguard upgrade --apply`,
+  fixes nginx, Apache, HAProxy and PostgreSQL 18+ in place: ML-KEM groups go first in a pinned list (your own groups stay after
+  them, so classical clients still connect), TLS 1.3 is switched on where it was off, and PostgreSQL, which is classical by
+  default, gets `ssl_groups`. Each change is backed up in `~/.acxelin-tls/upgrade-backups`, checked with the server's own test,
+  reloaded, checked live, and rolled back if any step fails; `acxelin-qguard upgrade SERVER --rollback` undoes it. Measured: no
+  extra hop, so throughput is the server's own (nginx: 3,639 to 3,889 requests/s; handshake +0.3 ms). Certificates are untouched,
+  so this is not CNSA 2.0; for that, partner mTLS or a server that cannot be changed, put QGuard in front as before.
+- New in the console: **Your servers** does the same in a page. It lists every service on the computer with its key exchange;
+  **Upgrade all fixable** changes nginx, Apache, HAProxy and PostgreSQL in one click (four real servers in 19 s), each with an
+  **Undo** button; **Protect with QGuard** fills the service form for anything else; **Check another address** checks any
+  website, API, PostgreSQL or MySQL/MariaDB address. It is offered on the first screen too, before any certificate authority.
+  Without administrator rights it shows the one command to run instead of failing.
+- Settings has an **Appearance** choice: Automatic (follows the system), Light or Dark. It is kept in the browser.
+
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+
+- Partner API onboarding offers mutual TLS as an explicit choice. Existing routes retain their client-certificate requirements and listen address on edit. Watch mode can use an existing server certificate. Enforcement tells administrators which clients may lose access and blocks a move to transition through a service type edit. To roll back, choose **Watch only**, then restore the existing server certificate and key paths if needed. Review the policy and mutual TLS selections before saving.
+- The console serializes settings and process-control changes and refuses stale browser edits. Reopen the service before retrying a refused save. Check a connection verifies the server certificate chain before displaying the CNSA 2.0 label. No certificate reissue is needed to keep using a supported legacy chain under `strict` or `transition`.
+- `connect --json` prints an error object on standard output when a connection fails. Scripts can parse standard output after checking the exit code. The nonzero exit code and standard error diagnostic are preserved.
+- A refused key share now points to the configured TLS groups. The shared server diagnostic previously said `strict` required a hybrid, even though it accepts pure ML-KEM-1024. No policy changes are needed.
+- HTTP/1.x forwarding reuses buffers contained within a request body. It caps data held before an HTTP upgrade at 64 KiB. WebSocket clients should wait for HTTP 101 before sending application data. No settings migration is required.
+
 ## 2.1.0
 
 - `strict` also admits pure ML-KEM-1024, listed after the hybrids: a CNSA 2.0 client (one offering only ML-KEM-1024) was refused

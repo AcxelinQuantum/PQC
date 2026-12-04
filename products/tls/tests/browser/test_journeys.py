@@ -190,6 +190,39 @@ def test_watch_first_then_turn_on_enforcement_in_two_steps(page, console):
     assert "shadow" not in (home / "edge.toml").read_text()
 
 
+def test_partner_mtls_is_explicit_and_a_stale_browser_edit_is_refused(page, console, browser):
+    from acxelin_tls.edge import load_config
+
+    _, _, home = console
+    open_console(page, console)
+    create_ca(page)
+    page.get_by_label("Partner API").check()
+    assert not page.get_by_label("Require a client certificate").is_checked()
+    protect(page, "Partner API", "partners.example", 8443, "127.0.0.1:8080")
+    assert not load_config(home / "edge.toml")[0][0].require_client_cert
+    page.get_by_role("button", name="Edit partners.example").click()
+    page.get_by_role("button", name="Save changes").wait_for()
+
+    other = browser.new_context()
+    try:
+        second = other.new_page()
+        open_console(second, console)
+        tab(second, "Services")
+        second.get_by_role("button", name="Edit partners.example").click()
+        second.get_by_label("Partner API").check()
+        second.get_by_label("Require a client certificate").check()
+        second.get_by_role("button", name="Save changes").click()
+        second.get_by_role("button", name="Save changes").wait_for(state="hidden")
+
+        page.get_by_label("Where it runs now").fill("127.0.0.1:8081")
+        page.get_by_role("button", name="Save changes").click()
+        page.locator("#service-form [role=alert]").get_by_text("This service changed").wait_for()
+        route, = load_config(home / "edge.toml")[0]
+        assert route.require_client_cert and route.target == "127.0.0.1:8080"
+    finally:
+        other.close()
+
+
 def test_a_bad_address_is_explained_next_to_the_form_and_nothing_is_saved(page, console):
     app, base, home = console
     open_console(page, console)
@@ -337,6 +370,24 @@ def test_keyboard_only_creates_the_ca(page, console):
     page.keyboard.type("Keyboard CA")
     page.keyboard.press("Enter")
     page.get_by_role("heading", name="Protect your first service").wait_for()
+
+
+def test_partner_policy_controls_fit_at_200_percent_and_respond_to_keyboard(page, console):
+    page.set_viewport_size({"width": 640, "height": 600})
+    open_console(page, console)
+    create_ca(page)
+    page.evaluate("document.documentElement.style.zoom = '200%'")
+    partner = page.get_by_label("Partner API")
+    partner.focus()
+    page.keyboard.press("Space")
+    assert partner.is_checked()
+    mtls = page.get_by_label("Require a client certificate")
+    mtls.focus()
+    page.keyboard.press("Space")
+    assert mtls.is_checked()
+    page.get_by_role("button", name="Protect service").focus()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.get_by_role("button", name="Protect service").evaluate("el => el.getBoundingClientRect().right <= window.innerWidth")
 
 
 def test_no_browser_errors_through_every_view(browser, console):

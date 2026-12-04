@@ -2,14 +2,16 @@
 checks connections against public or QCertificate trust, and runs the enrollment a customer needs from day to day."""
 import json
 import socket
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from acxelin_core import openssl
 
 from acxelin_tls import console as tc
-from acxelin_tls.edge import Edge, load_config, serve_metrics
+from acxelin_tls.edge import Edge, load_config, render_config, serve_metrics
 
 needs_openssl = pytest.mark.skipif(openssl.available() is not None, reason="needs OpenSSL 3.5+ (set ACXELIN_OPENSSL)")
 
@@ -99,6 +101,128 @@ def test_watch_then_turn_on_enforcement(app, home):
     call(app, "POST", "/api/services/watch", {"name": "shop.example"})
     assert settings(home)[0][0].shadow is True
 
+
+def test_console_explicitly_leaves_client_certificates_off_for_a_partner(app, home):
+    save(app, kind="partner", watch=True, mtls=False)
+    route = settings(home)[0][0]
+    assert route.shadow and not route.require_client_cert
+    assert not route.ca and not route.crl
+
+
+def test_editing_cannot_silently_relax_an_enforced_policy(app, home):
+    save(app, cnsa2=True)
+    with pytest.raises(ValueError, match="policy"):
+        save(app, kind="website", original="shop.example")
+    assert settings(home)[0][0].policy == "cnsa2"
+
+
+def test_internal_watch_can_keep_its_existing_server_identity(app, home, tmp_path):
+    cert, key = tmp_path / "existing.pem", tmp_path / "existing.key"
+    cert.touch()
+    key.touch()
+    out = save(app, watch=True, public_cert=str(cert), public_key=str(key))
+    route = settings(home)[0][0]
+    assert route.shadow and route.policy == "strict"
+    assert route.fallback_cert == str(cert) and route.fallback_key == str(key)
+    assert out["services"][0]["kind"] == "app"
+    call(app, "POST", "/api/services/enforce", {"name": "shop.example"})
+    assert not settings(home)[0][0].fallback_cert
+
+
+def test_an_unrelated_edit_keeps_the_watch_certificate(app, home, tmp_path):
+    cert, key = tmp_path / "existing.pem", tmp_path / "existing.key"
+    cert.touch()
+    key.touch()
+    save(app, watch=True, public_cert=str(cert), public_key=str(key))
+    save(app, original="shop.example", target="127.0.0.1:9090")
+    route = settings(home)[0][0]
+    assert (route.fallback_cert, route.fallback_key) == (str(cert), str(key))
+
+
+def test_editing_does_not_widen_a_loopback_listener(app, home):
+    save(app)
+    config = home / "edge.toml"
+    config.write_text(config.read_text().replace("0.0.0.0:8443", "127.0.0.1:8443"))
+    save(app, original="shop.example", port=9443)
+    assert settings(home)[0][0].listen == "127.0.0.1:9443"
+
+
+def test_a_stale_edit_cannot_restore_watch_or_turn_off_mutual_tls(app, home):
+    row, = save(app, watch=True, mtls=False)["services"]
+    save(app, original="shop.example", watch=False, cnsa2=True, mtls=True)
+    with pytest.raises(ValueError, match="changed"):
+        save(app, original="shop.example", revision=row.get("revision"), watch=True, cnsa2=False, mtls=False)
+    route, = settings(home)[0]
+    assert not route.shadow and route.policy == "cnsa2" and route.require_client_cert
+
+
+def test_simultaneous_service_saves_keep_both_routes(app, home, monkeypatch):
+    before_write, second_read = threading.Event(), threading.Event()
+    first = app.routes[("POST", "/api/services/save")].__self__
+    second_app = tc.build(home)
+    second = second_app.routes[("POST", "/api/services/save")].__self__
+    save_settings, read_settings = first._save_settings, second._settings
+
+    def pause_write(routes, metrics):
+        before_write.set()
+        second_read.wait(1)
+        save_settings(routes, metrics)
+
+    def signal_read():
+        result = read_settings()
+        second_read.set()
+        return result
+
+    monkeypatch.setattr(first, "_save_settings", pause_write)
+    monkeypatch.setattr(second, "_settings", signal_read)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(save, app)
+        assert before_write.wait(5)
+        b = pool.submit(save, second_app, host="api.example")
+        a.result(timeout=10)
+        b.result(timeout=10)
+    assert {r.name for r in settings(home)[0]} == {"shop.example", "api.example"}
+
+
+def test_invalid_service_kind_is_refused_as_input(app, home):
+    with pytest.raises(ValueError, match="kind of service"):
+        save(app, kind=[])
+    assert not (home / "edge.toml").exists()
+
+
+@needs_openssl
+def test_stop_waits_for_a_concurrent_start_to_finish(app, home, monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+    save(app, port=port)
+    routes, _ = settings(home)
+    routes[0].listen = f"127.0.0.1:{port}"
+    (home / "edge.toml").write_text(render_config(routes, None), encoding="utf-8")
+    state = app.routes[("POST", "/api/guard/start")].__self__
+    starting, stopped = threading.Event(), threading.Event()
+
+    def live(metrics):
+        if state.guard is not None and not starting.is_set():
+            starting.set()
+            stopped.wait(1)
+        return {} if state._guard_alive() else None
+
+    def stop():
+        try:
+            return call(app, "POST", "/api/guard/stop")
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(state, "_live", live)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            start = pool.submit(call, app, "POST", "/api/guard/start")
+            assert starting.wait(5)
+            finish = pool.submit(stop)
+            assert start.result(timeout=10)["running"]
+            assert not finish.result(timeout=10)["running"]
+    finally:
+        state._stop()
 
 def test_a_website_cannot_be_watched_because_browsers_need_transition(app):
     save(app, kind="website", host="www.example", port=443)
@@ -190,6 +314,27 @@ def test_check_a_connection_with_qcertificate_or_public_trust(app, home):
         assert ok["ok"] and ok["verdict"].startswith("quantum-safe key exchange, quantum-safe certificate")
         pub = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "public"})
         assert not pub["ok"] and "public certificate authorities this computer trusts" in pub["error"]
+    finally:
+        srv.stop(0)
+
+
+@needs_openssl
+def test_check_does_not_label_a_legacy_ca_chain_cnsa2(tmp_path):
+    from acxelin_core import tls
+    from acxelin_core.pki import CA
+    from acxelin_core.server import Server
+
+    ca = CA.init(tmp_path / "ca", "Legacy CA", algorithm="ML-DSA-65")
+    leaf, _ = ca.issue("localhost", "server", ["localhost"], algorithm="ML-DSA-87")
+    profile = tls.Policy("compatible", "MLKEM1024", "mldsa87:mldsa65", "TLS_AES_256_GCM_SHA384")
+    srv = Server(("127.0.0.1", 0), lambda: tls.server_context(profile, leaf / "chain.pem", leaf / "key.pem"),
+                 lambda c, a: c.recv(timeout=6))
+    srv.start()
+    try:
+        app = tc.build(tmp_path)
+        result = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "qcertificate"})
+        assert result["ok"] and result["quantum_safe"] and result["peer_key"] == "ML-DSA-87"
+        assert not result["cnsa2"]
     finally:
         srv.stop(0)
 

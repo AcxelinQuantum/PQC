@@ -14,7 +14,7 @@ $home_ = Join-Path $root $Product
 $bin = if ($env:ACXELIN_BIN) { $env:ACXELIN_BIN } else { Join-Path $root "bin" }
 $menu = if ($env:ACXELIN_MENU) { $env:ACXELIN_MENU } else { Join-Path ([Environment]::GetFolderPath("Programs")) "Acxelin" }
 
-function Remove-Install {
+function Remove-Install([switch]$Aside) {
   # Only this product's own processes: those running from its install folder or holding its files open (a console, the app).
   if (-not (Test-Path $home_)) { return }
   $inside = (Resolve-Path $home_).Path.TrimEnd("\") + "\"
@@ -27,7 +27,12 @@ function Remove-Install {
     $running | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
   }
-  try { Remove-Item -Recurse -Force $home_ } catch {
+  try {
+    if ($Aside) {  # kept until the new copy works: a failed or interrupted install puts it back
+      if (Test-Path "$home_.old") { Remove-Item -Recurse -Force "$home_.old" }
+      Move-Item $home_ "$home_.old"
+    } else { Remove-Item -Recurse -Force $home_ }
+  } catch {
     Write-Output "$title is still running or open somewhere. Close it (its console, app or a terminal using it) and run this again."
     exit 1
   }
@@ -42,6 +47,7 @@ if ($Uninstall) {
     $ErrorActionPreference = "Stop"
   }
   Remove-Install
+  Remove-Item -Recurse -Force "$home_.old" -ErrorAction SilentlyContinue
   Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd"), (Join-Path $bin "$cmd.exe"), (Join-Path $bin "$old.exe") -ErrorAction SilentlyContinue
   foreach ($m in $menuItems) { Remove-Item -Force (Join-Path $menu "$($m[0]).lnk") -ErrorAction SilentlyContinue }
   if ((Test-Path $menu) -and -not (Get-ChildItem $menu)) { Remove-Item $menu }
@@ -74,9 +80,16 @@ if (-not $py) {
   exit 1
 }
 
+$wheels = Get-ChildItem -Path $here -Filter *.whl -ErrorAction SilentlyContinue
+if (-not $wheels -and -not ((Test-Path (Join-Path $here "pyproject.toml")) -and (Test-Path (Join-Path $here "..\..\core")))) {
+  Write-Output "Run this script from a release wheelhouse folder or from products\$Product in a checkout."; exit 1
+}
+
 Write-Output "Installing $cmd into $home_"
-Remove-Install
+Remove-Install -Aside
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
+$installed = 1
+try {
 $ErrorActionPreference = "Continue"
 & $py[0] @($py | Select-Object -Skip 1) -m venv $home_
 $made = $LASTEXITCODE
@@ -86,20 +99,25 @@ if ($made -ne 0 -or -not (Test-Path $python)) { Write-Output "Python could not c
 $extra = if (Test-Path (Join-Path $here "extras")) { (Get-Content (Join-Path $here "extras") -Raw).Trim() } else { "" }
 $quiet = @("-q", "--disable-pip-version-check")
 $ErrorActionPreference = "Continue"  # pip's message on stderr must not stop the script before the fallback runs
-if (Get-ChildItem -Path $here -Filter *.whl -ErrorAction SilentlyContinue) {
+if ($wheels) {
   Write-Output "  from the wheels next to it (offline); this takes one to three minutes"
   & $python -m pip install @quiet --no-index --find-links $here "$cmd$extra" 2>$null
   if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet --no-index --find-links $here $cmd }  # without them where they have no wheel
-} elseif ((Test-Path (Join-Path $here "pyproject.toml")) -and (Test-Path (Join-Path $here "..\..\core"))) {
+} else {
   Write-Output "  from this checkout; this takes one to three minutes"
   & $python -m pip install @quiet (Join-Path $here "..\..\core") "$here$extra" 2>$null
   if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet (Join-Path $here "..\..\core") $here }
-} else {
-  Write-Output "Run this script from a release wheelhouse folder or from products\$Product in a checkout."; exit 1
 }
 $installed = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
+} finally {
+  if ($installed -ne 0) {
+    Remove-Item -Recurse -Force $home_ -ErrorAction SilentlyContinue
+    if (Test-Path "$home_.old") { Move-Item "$home_.old" $home_; Write-Output "The $title installed before is unchanged." }
+  }
+}
 if ($installed -ne 0) { Write-Output "$cmd could not be installed (the reason is above). Run this installer again; if it repeats, send that message to info@acxelinquantum.com."; exit 1 }
+if (Test-Path "$home_.old") { Remove-Item -Recurse -Force "$home_.old" }
 
 # OpenSSL 3.5+ for post-quantum TLS: the copy in the release folder goes next to the product, where it is found with no setting.
 if (Test-Path (Join-Path $here "openssl\libssl-*-x64.dll")) {
@@ -109,6 +127,8 @@ if (Test-Path (Join-Path $here "openssl\libssl-*-x64.dll")) {
 # The command wrappers. %LOCALAPPDATA% is expanded when they run, so a user name outside the console's code page still works.
 $exeDir = Join-Path $home_ "Scripts"
 if ($env:LOCALAPPDATA -and $exeDir.StartsWith("$env:LOCALAPPDATA\", "OrdinalIgnoreCase")) { $exeDir = "%LOCALAPPDATA%" + $exeDir.Substring($env:LOCALAPPDATA.Length) }
+# cmd reads the wrapper in the console's code page, which may not be the one it was written in: other letters go by the short path
+if ($exeDir -match "[^\x00-\x7F]") { $exeDir = (New-Object -ComObject Scripting.FileSystemObject).GetFolder((Join-Path $home_ "Scripts")).ShortPath }
 $wrapper = @("@echo off")
 if ($env:ACXELIN_OPENSSL) { $wrapper += "if not defined ACXELIN_OPENSSL set `"ACXELIN_OPENSSL=$env:ACXELIN_OPENSSL`"" }
 foreach ($c in @($cmd, $old)) {

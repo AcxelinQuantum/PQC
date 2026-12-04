@@ -28,7 +28,7 @@ from pathlib import Path
 from acxelin_core import console as core
 from acxelin_core import update
 from acxelin_core import shell, tls
-from acxelin_core.files import append, write
+from acxelin_core.files import append, locked, write
 from acxelin_core.firstrun import FirstRun, Step
 from acxelin_core.http import explain, hostport
 from acxelin_core.pki import CA, CAError, encrypted, est
@@ -38,6 +38,7 @@ from cryptography.x509.oid import NameOID
 
 from . import __version__, acme, checks, policies, shadow
 from .checks import browser_setup, expiry
+from . import upgrade
 from .connection import KEYS, PQ_GROUPS, cnsa2, key_name, verdict, why_failed
 from .edge import Route, load_config, render_config
 
@@ -52,10 +53,10 @@ REASONS = {shadow.slug(t): t for p in ("strict", "cnsa2") for t in shadow.reason
 
 def _kind(r):
     """Which kind of service a route is, from its settings (the settings file has no field for it)."""
-    if r.require_client_cert:
-        return "partner"
-    if r.policy == "transition" or r.fallback_cert:
+    if r.policy == "transition":
         return "website"
+    if r.require_client_cert and r.forwarded_headers:
+        return "partner"
     return "app" if r.forwarded_headers else "tcp"
 
 
@@ -68,6 +69,24 @@ def task(fn):
         except (CAError, tls.TLSError, OSError) as e:
             raise ValueError(explain(e)) from None
     return run
+
+
+def settings_edit(fn):
+    @functools.wraps(fn)
+    def run(self, body):
+        self.settings.parent.mkdir(parents=True, exist_ok=True)
+        with locked(self.settings.parent, f".{self.settings.name}.lock"):
+            return fn(self, body)
+    return run
+
+
+def _revision(route):
+    return hashlib.sha384(render_config([route], None).encode()).hexdigest()
+
+
+def _check_revision(body, route):
+    if "revision" in body and body["revision"] != _revision(route):
+        raise ValueError("This service changed while you were working. Reopen the service and try again.")
 
 
 def _text(body, key, what, limit=253):
@@ -480,7 +499,7 @@ class TLSConsole:
             if (found := browser_setup(r.policy, r.fallback_cert, r.shadow)) and found[0] == "warn":
                 problems.append("Visitors' browsers will show \"Your connection is not private\": browsers cannot check quantum-safe "
                                 "certificates yet. Add the site's ordinary public certificate (such as Let's Encrypt) with Edit; "
-                                "the connection stays quantum-safe.")
+                                "post-quantum key exchange is preferred when the browser supports it.")
         s, status = live.get(r.name), None
         if isinstance(s, dict):
             n = lambda k: s[k] if isinstance(s.get(k), int) else 0
@@ -493,9 +512,10 @@ class TLSConsole:
                                   if k.startswith("shadow_would_refuse_") and isinstance(v, int)}}
         listen = hostport(r.listen, "127.0.0.1" if r.mode == "originate" else "0.0.0.0")
         return {"name": r.name, "kind": _kind(r), "label": KINDS[_kind(r)], "managed": r.mode == "terminate" and len(r.sni) == 1,
+                "revision": _revision(r),
                 "host": r.sni[0] if r.sni else "", "port": listen[1], "listen": r.listen, "target": r.target, "mode": r.mode,
                 "policy": r.policy, "shadow": r.shadow, "forwarded": r.forwarded_headers, "public_cert": r.fallback_cert,
-                "public_key": r.fallback_key, "cert": r.cert, "problems": problems, "status": status}
+                "public_key": r.fallback_key, "cert": r.cert, "mtls": r.require_client_cert, "problems": problems, "status": status}
 
     @task
     def services(self, body):
@@ -505,9 +525,10 @@ class TLSConsole:
                      "log": str(self.home / "qguard-service.log"), "services": [self._row(r, live or {}) for r in routes]}
 
     @task
+    @settings_edit
     def save_service(self, body):
         kind = body.get("kind")
-        if kind not in KINDS:
+        if not isinstance(kind, str) or kind not in KINDS:
             raise ValueError("Choose what kind of service this is: a public website, an internal app or API, a partner API, or a database or other service")
         host = _text(body, "host", "the name people use to reach the service, such as shop.example.com").lower()
         if not HOST.fullmatch(host):
@@ -522,19 +543,9 @@ class TLSConsole:
             th = tp = None
         if not th or not tp:
             raise ValueError("Where the service runs now must be host:port, such as 127.0.0.1:8080")
-        watch = body.get("watch", False)
-        if not isinstance(watch, bool):
-            raise ValueError("watch must be true or false")
-        if watch and kind == "website":
-            raise ValueError("A public website cannot start by watching: browsers need \"Quantum-safe, browsers welcome\" and a public certificate")
-        pub, pubkey = (body.get("public_cert") or "", body.get("public_key") or "")
-        if not (isinstance(pub, str) and isinstance(pubkey, str)) or bool(pub) != bool(pubkey):
-            raise ValueError("Give both the public certificate (full chain) and its key, or neither")
-        if pub and kind != "website":
-            raise ValueError("A public certificate is only for a public website: other services use your own certificate authority")
-        for p in (pub, pubkey):
-            if p and not Path(p).is_file():
-                raise ValueError(f"{p} does not exist on this computer: give the path of the file, such as /etc/letsencrypt/live/{host}/fullchain.pem")
+        for flag in ("watch", "cnsa2", "mtls"):
+            if flag in body and not isinstance(body[flag], bool):
+                raise ValueError(f"{flag} must be true or false")
         original = body.get("original")
         if original is not None and not isinstance(original, str):
             raise ValueError("original must be the name of the service being edited")
@@ -542,6 +553,29 @@ class TLSConsole:
         old = next((r for r in routes if r.name == original), None)
         if original and not old:
             raise ValueError(f"There is no service named {original}")
+        if old:
+            _check_revision(body, old)
+            if old.mode != "terminate" or len(old.sni) != 1:
+                raise ValueError("Edit this service in the settings file")
+        watch = body.get("watch", old.shadow if old else False)
+        keep_fallback = old and (kind == "website" or watch)
+        pub = body.get("public_cert", old.fallback_cert if keep_fallback else "")
+        pubkey = body.get("public_key", old.fallback_key if keep_fallback else "")
+        if not (isinstance(pub, str) and isinstance(pubkey, str)) or bool(pub) != bool(pubkey):
+            raise ValueError("Give both the server certificate (full chain) and its key, or neither")
+        for p in (pub, pubkey):
+            if p and not Path(p).is_file():
+                raise ValueError(f"{p} does not exist on this computer: give the path of the file, such as /etc/letsencrypt/live/{host}/fullchain.pem")
+        if pub and kind != "website" and not watch:
+            raise ValueError("An existing conventional certificate can be used in watch mode, not while enforcing a post-quantum policy")
+        if watch and kind == "website":
+            raise ValueError("A public website uses the transition policy and cannot use watch mode")
+        if old and kind == "website" and old.policy != "transition" and not old.shadow:
+            raise ValueError("Changing the service type would relax its enforced policy. Choose Watch only explicitly first, or keep the service type.")
+        wants = body.get("cnsa2")
+        policy = ("transition" if kind == "website" else "cnsa2" if wants or (wants is None and old and old.policy == "cnsa2")
+                  else "strict")
+        partner = body.get("mtls", old.require_client_cert if old else kind == "partner")
         for r in routes:
             if r is not old and r.mode == "terminate" and hostport(r.listen)[1] == port and host in (n.lower() for n in r.sni):
                 raise ValueError(f"{r.name} already protects {host} on port {port}: edit that one instead")
@@ -555,16 +589,13 @@ class TLSConsole:
             _, rec = ca.issue(host, "server", [host], 397, out=folder)
             self.audit("issue", {"serial": rec.serial, "common_name": host, "kind": "server"})
             cert, key = str(folder / "chain.pem"), str(folder / "key.pem")
-        wants = body.get("cnsa2")
-        if wants is not None and not isinstance(wants, bool):
-            raise ValueError("cnsa2 must be true or false")
-        policy = ("transition" if kind == "website" else "cnsa2" if wants or (wants is None and old and old.policy == "cnsa2")
-                  else "strict")
-        partner = kind == "partner"
-        changes = dict(name=host, mode="terminate", listen=f"0.0.0.0:{port}", target=target, policy=policy, cert=cert, key=key, sni=[host],
+        listen = old.listen.rpartition(":")[0] if old else "0.0.0.0"
+        existing_mtls = old and old.require_client_cert
+        changes = dict(name=host, mode="terminate", listen=f"{listen}:{port}", target=target, policy=policy, cert=cert, key=key, sni=[host],
                        forwarded_headers=kind != "tcp", shadow=watch and policy != "transition", fallback_cert=pub, fallback_key=pubkey,
-                       require_client_cert=partner, ca=str(self.ca_dir / "ca.crt") if partner else "",
-                       crl=str(self.ca_dir / "crl.pem") if partner else "", crl_url=old.crl_url if old and partner else "")
+                       require_client_cert=partner, ca=(old.ca if existing_mtls else str(self.ca_dir / "ca.crt")) if partner else "",
+                       crl=(old.crl if existing_mtls else str(self.ca_dir / "crl.pem")) if partner else "",
+                       crl_url=old.crl_url if existing_mtls and partner else "")
         new = dataclasses.replace(old, **changes) if old else Route(**changes)
         new.validate()
         self._save_settings([new if r is old else r for r in routes] if old else routes + [new], metrics or METRICS)
@@ -577,6 +608,7 @@ class TLSConsole:
         r = next((r for r in routes if r.name == name), None)
         if not r:
             raise ValueError(f"There is no service named {name}")
+        _check_revision(body, r)
         return routes, metrics, r
 
     def _replace(self, routes, metrics, old, new, action):
@@ -585,6 +617,7 @@ class TLSConsole:
         return self.services({})
 
     @task
+    @settings_edit
     def enforce(self, body):
         routes, metrics, r = self._service(body)
         if not r.shadow:
@@ -595,6 +628,7 @@ class TLSConsole:
                                                                      fallback_key=r.fallback_key if keep else ""), "enforced")
 
     @task
+    @settings_edit
     def watch(self, body):
         routes, metrics, r = self._service(body)
         if r.policy == "transition" or r.mode != "terminate":
@@ -602,6 +636,7 @@ class TLSConsole:
         return self._replace(routes, metrics, r, dataclasses.replace(r, shadow=True), "watching")
 
     @task
+    @settings_edit
     def remove_service(self, body):
         routes, metrics, r = self._service(body)
         self._save_settings([x for x in routes if x is not r], metrics)
@@ -614,6 +649,7 @@ class TLSConsole:
         return self.guard is not None and self.guard.poll() is None
 
     @task
+    @settings_edit
     def start_guard(self, body):
         routes, metrics = self._settings()
         if not routes:
@@ -653,12 +689,55 @@ class TLSConsole:
         self.guard = None
 
     @task
+    @settings_edit
     def stop_guard(self, body):
         if not self._guard_alive():
             raise ValueError("QGuard was not started from this console: stop it where it runs (its system service, or the terminal it runs in)")
         self._stop()
         self.audit("guard", {"change": "stopped here"})
         return self.services({})
+
+    # --- your servers: upgrade the ones already running, in place (upgrade.py)
+
+    @task
+    def upgrade_scan(self, body):
+        rows = [r for r in upgrade.scan() if not (r["process"].startswith("acxelin") and r["verdict"] == "no-tls")]  # this console
+        return 200, {"rows": rows, "fixable": sorted({r["server"] for r in rows if r["server"]}), "admin": upgrade.is_admin(), "undo": upgrade.undoable()}
+
+    def _server(self, body):
+        name = body.get("server")
+        if not isinstance(name, str) or name not in upgrade.SERVERS:
+            raise ValueError("Choose a server QGuard can upgrade in place: nginx, apache, haproxy or postgresql")
+        return name
+
+    @task
+    def upgrade_apply(self, body):
+        name = self._server(body)
+        if not upgrade.is_admin():  # its settings are the system's: say the one command instead of failing halfway
+            return 200, {"server": name, "needs_admin": True, "command": upgrade.admin_command(name)}
+        report = upgrade.apply_server(name)
+        self.audit("upgrade", {"server": name, "change": "applied"})
+        return 200, {"server": name, "report": report}
+
+    @task
+    def upgrade_rollback(self, body):
+        name = self._server(body)
+        if not upgrade.is_admin():
+            return 200, {"server": name, "needs_admin": True, "command": upgrade.admin_command(name).replace("--apply", "--rollback")}
+        report = upgrade.rollback_server(name)
+        self.audit("upgrade", {"server": name, "change": "rolled back"})
+        return 200, {"server": name, "report": report}
+
+    @task
+    def upgrade_check(self, body):
+        address = _text(body, "address", "the address to check, such as db.example.com:5432", 300)
+        m = re.fullmatch(r"\[?([A-Za-z0-9.:-]+?)\]?:(\d{1,5})", address)
+        if not m or not 0 < int(m[2]) < 65536:
+            raise ValueError("Enter host:port, such as db.example.com:5432 or api.example.com:443")
+        kind = body.get("kind") or "tls"
+        if kind not in ("tls", "postgres", "mysql"):
+            raise ValueError("Choose what it is: a website or API (tls), PostgreSQL (postgres) or MySQL/MariaDB (mysql)")
+        return 200, upgrade.check_address(m[1], int(m[2]), kind)
 
     # --- check any connection: trusting the public authorities this computer trusts, or QCertificate
 
@@ -703,6 +782,9 @@ class TLSConsole:
             with tls.connect(host, port, ctx, name, 5.0) as conn:
                 info = conn.info()
                 out |= {"ok": True, **info, "peer_key": key_name(info.get("peer_key")), "verdict": verdict(info)}
+                if cnsa2(out):
+                    chain = conn.peer_chain()
+                    out["cnsa2"] = bool(chain) and not tls._weak_link(policies.policy("cnsa2"), chain)
                 if refused := self._accepted(conn):
                     out |= {"ok": False, "refused_after_handshake": True, "error": refused}
         except (tls.TLSError, OSError) as e:
@@ -711,7 +793,7 @@ class TLSConsole:
             ctx.close()
         out["ms"] = round((time.monotonic() - started) * 1000)
         out["quantum_safe"] = out.get("group") in PQ_GROUPS
-        out["cnsa2"] = out["ok"] and cnsa2(out)
+        out["cnsa2"] = out["ok"] and out.get("cnsa2", False)
         self.audit("test", {"target": target, "ok": out["ok"], "client": out["client"]})
         if out["ok"] and out["quantum_safe"] and any(hostport(r.listen)[1] == port for r in self._settings()[0] if r.mode == "terminate"):
             self.first_run.mark("check")
@@ -816,7 +898,9 @@ def build(home, ca_dir=None, settings=None):
               ("POST", "/api/services/enforce"): t.enforce, ("POST", "/api/services/watch"): t.watch,
               ("POST", "/api/guard/start"): t.start_guard, ("POST", "/api/guard/stop"): t.stop_guard, ("POST", "/api/check"): t.check,
               ("GET", "/api/enrollment"): t.enrollment, ("POST", "/api/enrollment/token"): t.create_token, ("POST", "/api/enrollment/eab"): t.create_eab,
-              ("GET", "/api/authority"): t.authority, ("POST", "/api/ca/download"): t.download_ca, ("POST", "/api/ca/lock"): t.lock_ca}
+              ("GET", "/api/authority"): t.authority, ("GET", "/api/upgrade/scan"): t.upgrade_scan,
+              ("POST", "/api/upgrade/apply"): t.upgrade_apply, ("POST", "/api/upgrade/rollback"): t.upgrade_rollback,
+              ("POST", "/api/upgrade/check"): t.upgrade_check, ("POST", "/api/ca/download"): t.download_ca, ("POST", "/api/ca/lock"): t.lock_ca}
     return core.App(page(), routes | t.first_run.routes())
 
 

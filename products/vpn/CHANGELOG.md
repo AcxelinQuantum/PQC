@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+- An invitation for a gateway reached by IP address also carries the name on the gateway's certificate
+  (`--server-name`), so the joining computer checks the right name; removing the command-line copy on Windows no longer
+  removes the desktop app's start-at-login entry.
+- Settings has an **Appearance** choice (Automatic, Light or Dark) with acxelin-core 2.1.1 or later. Nothing to do when upgrading.
+
 ## 2.1.0
 
 From the customer-journey audit (QVPN 2.0 on Ubuntu with new users). No wire or file format changes: 2.0 gateways, computers,

@@ -35,9 +35,20 @@ class Detected:
 
 
 def coverage(root, scope, oversized_files, unparsed_python):
-    """Of the source and configuration files, how many were fully analysed: none over the read limit, none left unparsed."""
-    files = sum(1 for p in iter_files(root, scope, max_bytes=float("inf")) if p.suffix.lower() in LANGS or config.is_config(p))
-    not_read = {k: v for k, v in (("over 2 MB", oversized_files), ("Python that could not be parsed", unparsed_python)) if v}
+    """Of the source and configuration files, how many were fully analysed: none over the read limit, none left unparsed, none
+    this account could not open."""
+    paths = [p for p in iter_files(root, scope, max_bytes=float("inf")) if p.suffix.lower() in LANGS or config.is_config(p)]
+    closed = 0
+    for p in paths:
+        try:
+            if p.stat().st_size <= MAX_BYTES:
+                with open(p, "rb"):
+                    pass
+        except OSError:
+            closed += 1
+    files = len(paths)
+    not_read = {k: v for k, v in (("over 2 MB", oversized_files), ("Python that could not be parsed", unparsed_python),
+                                  ("could not be opened", closed)) if v}
     read = max(files - sum(not_read.values()), 0)
     return {"files": files, "read": read, "not_read": not_read, "percent": round(100 * read / files) if files else None}
 

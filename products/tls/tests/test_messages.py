@@ -134,6 +134,21 @@ class ConnectTest(Base):
         self.assertIn("post-quantum key exchange", err)
         self.assertIn("--policy transition", err)
 
+    def test_a_required_client_certificate_refusal_returns_json_and_exit_one(self):
+        import json
+
+        root = self.d / "pki" / "ca.crt"
+        reached = []
+        s = Server(("127.0.0.1", 0), lambda: tls.server_context(policies.policy("strict"), self.srv / "chain.pem",
+                                                               self.srv / "key.pem", root, require_client_cert=True),
+                   lambda c, a: reached.append(a))
+        s.start()
+        self.addCleanup(s.stop, 1)
+        code, out, _ = run("connect", f"127.0.0.1:{s.port}", "--server-name", "localhost", "--ca", root, "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("client certificate", json.loads(out)["error"])
+        self.assertEqual(reached, [])
+
     def test_transition_names_the_key_and_gives_a_verdict(self):
         site = classical_site(self.d)
         port = self.site("transition", site / "chain.pem", site / "key.pem")
