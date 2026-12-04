@@ -1,6 +1,7 @@
 import argparse
 import atexit
 import glob
+import math
 import os
 import shutil
 import sys
@@ -39,6 +40,16 @@ def _workers(text):
         return pacing.profile(workers=int(text)).workers
     except ValueError:
         raise argparse.ArgumentTypeError("endpoints probed at once: a whole number, 1 or more") from None
+
+
+def _timeout(text):
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("timeout in seconds: a number greater than 0") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("timeout in seconds: a number greater than 0")
+    return value
 
 
 def pacing_flags(p, workers=True):
@@ -144,13 +155,13 @@ def main(argv=None):
     g.add_argument("--html", metavar="FILE")
     pacing_flags(g)
     g.add_argument("--config", metavar="FILE", help="settings file: rate, workers and aggressive apply")
-    g.add_argument("--timeout", type=float, default=8.0)
+    g.add_argument("--timeout", type=_timeout, default=8.0)
     r = sub.add_parser("report", help="compliance evidence: NIST IR 8547 and CNSA 2.0 status of certificates, endpoints and CBOMs")
     r.add_argument("--certs", metavar="DIR", help="a folder of PEM certificates")
     r.add_argument("--targets", nargs="+", metavar="TARGET", help="endpoints to grade now: host, host:port, ssh://host, or .txt files with one per line")
     r.add_argument("--cbom", action="append", default=[], metavar="PATH", help="a scan's output folder or any cbom.json (repeatable): code, or another product's exported inventory")
     r.add_argument("-o", "--out", default="readiness-report")
-    r.add_argument("--timeout", type=float, default=8.0)
+    r.add_argument("--timeout", type=_timeout, default=8.0)
     r.add_argument("--config", metavar="FILE", help="settings file: rate, workers and aggressive apply")
     pacing_flags(r)
     sub.add_parser("doctor", help="check what this machine can scan")
@@ -218,6 +229,20 @@ def main(argv=None):
     for k, default in (("shelf_life", 10), ("migration", 5), ("crqc_year", 2035), ("threshold", 0.6), ("fail_on", None), ("name", None)):
         if getattr(a, k) is None:
             setattr(a, k, cfg.get(k, default))
+    for k, flag in (("shelf_life", "--shelf-life"), ("migration", "--migration")):
+        if not math.isfinite(getattr(a, k)) or getattr(a, k) < 0:
+            sys.exit(f"acxelin-qreadiness: {flag} must be 0 or more")
+    if not math.isfinite(a.threshold) or not 0 <= a.threshold <= 1:
+        sys.exit("acxelin-qreadiness: --threshold must be between 0 and 1")
+    if a.tls or a.ssh:
+        from . import endpoints
+        try:
+            for t in a.tls:
+                endpoints.endpoint(t)
+            for t in a.ssh:
+                endpoints.endpoint(t if t.startswith("ssh://") else f"ssh://{t}")
+        except ValueError as e:
+            sys.exit(f"acxelin-qreadiness: {e}")
     policy = dict(cfg.get("policy", {}))
     problems = compliance.check(policy)
     if problems:

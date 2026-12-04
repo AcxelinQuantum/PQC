@@ -2,6 +2,7 @@
 import copy
 import json
 import base64
+import math
 import zlib
 import time
 from collections import Counter
@@ -93,8 +94,14 @@ def read_settings(f):
     for k, v in cfg.items():
         if k not in SETTINGS:
             raise SettingsError(f"{Path(f).name}: unknown setting {k!r} (known: {', '.join(SETTINGS)})")
-        if not isinstance(v, SETTINGS[k]) or (SETTINGS[k] is list and not all(isinstance(x, str) for x in v)):
+        bad_bool = isinstance(v, bool) and SETTINGS[k] is not bool
+        if bad_bool or not isinstance(v, SETTINGS[k]) or (SETTINGS[k] is list and not all(isinstance(x, str) for x in v)):
             raise SettingsError(f"{Path(f).name}: {k} has the wrong type")
+    for k in ("shelf_life", "migration"):
+        if k in cfg and (not math.isfinite(cfg[k]) or cfg[k] < 0):
+            raise SettingsError(f"{Path(f).name}: {k} must be 0 or more")
+    if "threshold" in cfg and (not math.isfinite(cfg["threshold"]) or not 0 <= cfg["threshold"] <= 1):
+        raise SettingsError(f"{Path(f).name}: threshold must be between 0 and 1")
     try:
         pacing.profile(cfg.get("rate"), cfg.get("workers"))
     except ValueError as e:

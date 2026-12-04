@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Input validation: reject boolean, NaN or out-of-range numeric settings and CLI options (`--threshold`, `--shelf-life`, `--migration`, `--timeout`), and validate `--tls` and `--ssh` targets (including port range and `coaps://`) before scanning. No upgrade action required.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
 - Scans skip QReadiness's own output folder when it sits in the scanned project; files this account cannot open count
   against coverage instead of as analysed; findings in tests no longer decide where the project is exposed; `watch` says
