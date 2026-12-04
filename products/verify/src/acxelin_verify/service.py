@@ -55,15 +55,16 @@ def load(path):
     if len(raw) > 262144:
         raise ValueError("Inventory exceeds 256 KiB.")
     data = tomllib.loads(raw.decode("utf-8-sig"))
-    if set(data) - {"credentials", "endpoints"}:
-        raise ValueError("Unknown inventory section.")
+    extra_sections = sorted(set(data) - {"credentials", "endpoints"})
+    if extra_sections:
+        raise ValueError(f"Unknown inventory section: {', '.join(extra_sections)} (expected [endpoints.*] or [credentials.*]).")
 
     def recordset(key):
         records = data.get(key, {})
         if not isinstance(records, dict) or len(records) > 100 or any(
             not identifier(k) or not isinstance(v, dict) for k, v in records.items()
         ):
-            raise ValueError("Invalid inventory table.")
+            raise ValueError(f"Invalid inventory table [{key}].")
         return records
 
     def file(record, key):
@@ -71,40 +72,48 @@ def load(path):
         if value is None:
             return None
         if not isinstance(value, str) or not value:
-            raise ValueError("Configure an ordinary file path.")
+            raise ValueError(f"Configure an ordinary file path for {key!r}.")
         return (path.parent / value).resolve()
 
     credentials = {}
     for key, record in recordset("credentials").items():
-        if set(record) - {"purpose", "identity", "cert", "ca", "key"}:
-            raise ValueError("Unknown credential option.")
+        unknown = sorted(set(record) - {"purpose", "identity", "cert", "ca", "key"})
+        if unknown:
+            raise ValueError(f"Unknown credential option in [credentials.{key}]: {', '.join(unknown)}.")
         purpose, identity = record.get("purpose"), record.get("identity")
         cert, ca = file(record, "cert"), file(record, "ca")
+        if purpose == "client" and identity is not None:
+            raise ValueError(f"Credential {key!r} has purpose = \"client\" and must not set identity.")
         if not cert or not ca or purpose not in ("server", "client") or (purpose == "server") != (identity is not None):
-            raise ValueError("Credentials need a chain, anchors, purpose and a server identity when applicable.")
+            raise ValueError(f"Credential {key!r} needs cert, ca, purpose (\"server\" or \"client\") and identity for server credentials.")
         credentials[key] = verify.Credential(cert, ca, purpose, name(identity) if identity is not None else None, file(record, "key"))
     endpoints = {}
     for key, record in recordset("endpoints").items():
-        if set(record) - {"host", "server_name", "port", "ca", "require_revocation", "client", "addresses"}:
-            raise ValueError("Unknown endpoint option.")
+        unknown = sorted(set(record) - {"host", "server_name", "port", "ca", "require_revocation", "client", "addresses"})
+        if unknown:
+            raise ValueError(f"Unknown endpoint option in [endpoints.{key}]: {', '.join(unknown)}.")
         host = name(record.get("host"))
         port = record.get("port", 443)
         require = record.get("require_revocation", False)
         addresses = record.get("addresses", [])
         client_id = record.get("client")
         if type(port) is not int or not 1 <= port <= 65535 or type(require) is not bool:
-            raise ValueError("Invalid endpoint port or revocation setting.")
+            raise ValueError(f"Invalid port or require_revocation in [endpoints.{key}].")
         if not isinstance(addresses, list) or any(not isinstance(v, str) for v in addresses) or len(addresses) > 16:
-            raise ValueError("Configure up to 16 exact endpoint addresses.")
+            raise ValueError(f"Configure up to 16 exact IP addresses in [endpoints.{key}].")
+        try:
+            parsed_addresses = tuple(str(ipaddress.ip_address(v)) for v in addresses)
+        except ValueError:
+            raise ValueError(f"Invalid IP address in [endpoints.{key}].addresses.") from None
         client = None
         if client_id is not None:
             if not identifier(client_id) or client_id not in credentials:
-                raise ValueError("Unknown client credential.")
+                raise ValueError(f"Unknown client credential {client_id!r} in [endpoints.{key}].")
             client = credentials[client_id]
             if client.purpose != "client" or not client.key or not addresses:
-                raise ValueError("A bound client credential needs a key and pinned endpoint addresses.")
+                raise ValueError(f"Client credential {client_id!r} bound to [endpoints.{key}] needs a key and pinned endpoint addresses.")
         endpoints[key] = verify.Endpoint(host, port, name(record.get("server_name", host)), file(record, "ca"),
-                                         require, client, tuple(str(ipaddress.ip_address(v)) for v in addresses))
+                                         require, client, parsed_addresses)
     return endpoints, credentials, hashlib.sha384(raw).hexdigest()
 
 
@@ -162,11 +171,17 @@ class Service:
             return challenge.read_result(self.home, args["run_id"])
         if tool == "verify_result":
             if not RUN_ID.fullmatch(args["run_id"]):
-                raise Refused("unknown_id")
+                raise Refused("unknown_id", detail=f"Unknown Verify run ID {args['run_id']!r}.")
             path = self.home / "reports" / (args["run_id"] + ".json")
             if not path.is_file() or path.is_symlink():
-                raise Refused("unknown_id")
-            return json.loads(path.read_text(encoding="utf-8"))
+                raise Refused("unknown_id", detail=f"No saved Verify report for run ID {args['run_id']!r} in {self.home / 'reports'}.")
+            try:
+                report = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise ValueError(f"Saved report {path.name} is damaged and cannot be read.") from None
+            if not isinstance(report, dict) or not isinstance(report.get("verdict"), str) or not isinstance(report.get("summary"), str):
+                raise ValueError(f"Saved report {path.name} is damaged and cannot be read.")
+            return report
         key, policy = args[TOOLS[tool][0]], args["policy_id"]
         table, run = ((self.endpoints, verify.endpoint_report) if tool == "verify_endpoint" else
                       (self.credentials, verify.credential_report))

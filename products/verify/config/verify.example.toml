@@ -1,0 +1,23 @@
+# Copy to ~/.acxelin-qverify/verify.toml (or pass with --config PATH) and edit for your hosts and certificates.
+# Relative file paths are resolved against this file's folder.
+
+[endpoints.public]
+host = "example.com"
+port = 443
+
+# Internal or lab endpoint with pinned IP addresses (no DNS lookup) and a private CA:
+# [endpoints.internal]
+# host = "service.internal.example"
+# port = 8443
+# addresses = ["10.20.0.15"]
+# ca = "root.pem"
+# require_revocation = false
+# client = "operator"
+
+# Offline certificate check (server credentials require identity; client credentials must omit identity):
+# [credentials.service]
+# purpose = "server"
+# identity = "service.internal.example"
+# cert = "service-chain.pem"
+# ca = "root.pem"
+# key = "service-key.pem"

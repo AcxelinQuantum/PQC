@@ -64,7 +64,10 @@ def _split(target, default):
     host, _, port = target.rpartition(":")
     if not host or not port.isdigit() or ":" in host and not host.endswith("]"):
         return target.strip("[]"), default
-    return host.strip("[]"), int(port)
+    n = int(port)
+    if not 1 <= n <= 65535:
+        raise ValueError(f"port must be between 1 and 65535, got {target!r}")
+    return host.strip("[]"), n
 
 
 def group_algo(name):

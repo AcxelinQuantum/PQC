@@ -286,3 +286,31 @@ def test_install_ps1_keeps_the_installed_copy_when_the_install_cannot_finish(tmp
                        capture_output=True, text=True, env=env, timeout=300)
     assert r.returncode == 1 and kept.read_text() == "the working install", r.stdout + r.stderr
     assert not (tmp_path / "prefix/tls.old").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows command wrapper")
+def test_windows_reinstall_with_acxelin_openssl_removes_stale_exe_that_would_shadow_cmd(tmp_path):
+    """Reinstalling with ACXELIN_OPENSSL set after an earlier install without it must remove bin\\<cmd>.exe,
+    otherwise Windows PATHEXT runs the stale .exe instead of the .cmd wrapper that exports ACXELIN_OPENSSL."""
+    script = (ROOT / "products/tls/install.ps1").read_text(encoding="utf-8")
+    start = script.index("$exeDir = ")
+    block = script[start:script.index("# Start Menu entries", start)]
+    home, bin_ = tmp_path / "prefix" / "tls", tmp_path / "bin"
+    (home / "Scripts").mkdir(parents=True)
+    bin_.mkdir()
+    (home / "Scripts" / "acxelin-qguard.exe").write_bytes(b"new-exe")
+    (bin_ / "acxelin-qguard.exe").write_bytes(b"stale-exe")
+    setup = f"$home_ = '{home}'; $bin = '{bin_}'; $cmd = 'acxelin-qguard'; $old = @('acxelin-tls'); $env:ACXELIN_OPENSSL = 'C:\\openssl'\n"
+    (tmp_path / "w.ps1").write_text(setup + block, encoding="utf-8-sig")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "w.ps1")], check=True, timeout=60)
+    assert (bin_ / "acxelin-qguard.cmd").exists()
+    assert not (bin_ / "acxelin-qguard.exe").exists()
+
+
+def test_installers_warn_when_optional_extras_fallback_runs_and_posix_uninstall_stops_running_app():
+    for p in ("tls", "readiness", "vpn", "verify", "certificate"):
+        ps1 = (ROOT / f"products/{p}/install.ps1").read_text(encoding="utf-8")
+        sh = (ROOT / f"products/{p}/install.sh").read_text(encoding="utf-8")
+        assert "optional extras" in ps1 and "optional extras" in sh, p
+        uninstall = sh[sh.index('if [ "${1:-}" = "--uninstall" ]'):sh.index("exit 0", sh.index('if [ "${1:-}" = "--uninstall" ]'))]
+        assert "pkill -f" in uninstall, p

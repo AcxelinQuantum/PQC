@@ -50,7 +50,7 @@ So does a certificate the server never received, because its key type was outsid
   approval from `acxelin-qverify challenge-approve`. The approval names the target, runs out after the minutes you set,
   covers a set number of runs, and is tied to the scope as it was when you approved it.
 - **Every test is logged before it is sent.** If the log cannot be written, the run stops before any connection.
-- **Bounded.** Each target has a 60 second cooldown, and each workspace allows 12 tool calls a minute.
+- **Bounded.** Each target has a 60 second cooldown; traffic-sending tools (`verify_endpoint`, `challenge_run`) share 12 calls a minute per workspace, and read tools share 120 calls a minute.
 - **Untrusted text stays data.** Certificate names and other text from a target come back labelled as untrusted and
   capped in length. Every result carries its own one-line verdict, written by QVerify.
 
@@ -74,10 +74,12 @@ You need Python 3.11 to 3.14 and OpenSSL 3.5 or newer (on Windows the release fo
 macOS; on Windows, double-click `install.cmd`. The installers work offline from a release folder, put `acxelin-qverify` on your
 PATH, and are run again to repair or upgrade; `install.cmd -Uninstall` (or `sh install.sh --uninstall`) removes it.
 `acxelin-qverify update` installs the newest release after checking Acxelin's signature on it, and refuses anything it cannot
-verify (`--check` only says whether there is one). Then:
+verify (`--check` only says whether there is one). Copy `config/verify.example.toml` to `~/.acxelin-qverify/verify.toml`
+(and `config/challenge-scope.example.toml` to `challenge-scope.toml` for Challenge), edit your hosts, then:
 
 ```
 acxelin-qverify doctor
+acxelin-qverify inventory
 acxelin-qverify endpoint payments --policy strict
 acxelin-qverify challenge-run payments
 acxelin-qverify mcp

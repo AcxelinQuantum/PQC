@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Console, bundles, CLI and docs: QGuard's service form strips surrounding quotes from pasted Windows paths and validates that `cert`, `key`, `client_ca` and `client_crl` are valid matching PEM files (and rejects unconfigured encrypted keys) before saving `edge.toml`; damaged `edges.json` no longer breaks Settings; `bundle` accepts IP address SANs and verifies that `--key` exists and matches `--cert`; `update` honours `ACXELIN_TLS_HOME`; `evidence` closes its TLS context after handshakes; Dockerfile exposes console port 8902; `README.md` removes the outdated "does not serve HTTP/2" statement and `docs/manual.md` updates Windows `install.cmd`/OpenSSL instructions and removes the stale CA-key troubleshooting row. No upgrade action required.
+- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
+
 ## 3.0.0
 
 - **The certificate authority is its own product now: Acxelin QCertificate** (`acxelin-qcertificate`, released as

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Console, CLI and manual: a damaged `crl.pem` no longer locks the user out of the console (`status` and `authority` report `crl_damaged: true` and `crl: null` so Refresh can re-sign it); external signers (KMS/HSM) are reported accurately (`external_signer: true`) in `status` and `authority`; `authority` exposes `fingerprint_sha384` (CNSA 2.0 default, alongside `fingerprint`); `enroll` error text and manual use `SHA384`; `acme --http-port` and `enroll --within-days` validate numeric ranges; `update` honours `ACXELIN_QCERTIFICATE_HOME`; manual updated for Windows `install.cmd` and bundled OpenSSL 3.5. No upgrade action required.
+- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
+
 ## 1.0.0
 
 - New product: Acxelin QCertificate, the certificate authority that was built into QGuard 2.x, now installed and released on its

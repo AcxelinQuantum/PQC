@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Windows: OpenSSL library discovery skips directories on `PATH` that cannot be listed (`PermissionError`/`OSError`) instead of crashing `doctor` and TLS handshakes.
+
 ## 2.1.1
 
 - Windows: making a secret owner-only in a folder whose name has letters outside the console's code page (`pki ü`) printed a

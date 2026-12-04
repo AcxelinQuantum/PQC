@@ -76,7 +76,12 @@ def cmd_vpn(a):
 
 def laptop_status(path, a):
     import time
-    s = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(s, dict) or "state" not in s:
+            raise ValueError("missing state")
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{path} is damaged ({e}); reconnect with `acxelin-qipvpn app` or `acxelin-qipvpn join`, or remove the file") from None
     if s["state"] not in ("disconnected",) and time.time() - s.get("updated", 0) > 30:
         s |= {"state": "stopped", "last_seen": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s.get("updated", 0)))}
     print(json.dumps(s, indent=1) if a.json else describe_vpn(s, a.details))
@@ -487,7 +492,7 @@ def parser():
     p.add_argument("--route", action="append", default=[], help="a network behind the gateway that laptops reach (repeatable)")
     p.add_argument("--dns", action="append", default=[], help="a DNS server for laptops (repeatable)")
     p.add_argument("--full-tunnel", action="store_true", help="send all of the laptops' traffic through the gateway, with a kill switch")
-    p.add_argument("--ca", metavar="DIR", help="use this existing CA folder instead of making one, such as QGuard's QCertificate CA")
+    p.add_argument("--ca", metavar="DIR", help="use this existing CA folder instead of making one, such as an Acxelin QCertificate CA")
     p.add_argument("--no-encrypt", action="store_true", help="leave a new CA key unencrypted (by default it is encrypted)")
     p.add_argument("--force", action="store_true", help="replace an existing gateway.toml and gateway certificate (the CA is kept)")
     p.add_argument("--gateway", action="store_true", help="Linux, as root: also install and start the CA's enrollment service, the "

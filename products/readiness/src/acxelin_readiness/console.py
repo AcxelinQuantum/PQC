@@ -139,7 +139,7 @@ class Readiness:
             raise ValueError("Folder: this folder cannot be read; choose another") from None
         names.sort(key=str.casefold)
         return 200, {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "more": len(names) > 500,
-                     "folders": [{"name": n, "path": str(path / n)} for n in names[:500]], "roots": roots(), "home": str(Path.home())}
+                     "folders": [{"name": n, "path": str(path / n)} for n in names[:500]], "roots": roots(), "home": str(Path.home().resolve())}
 
     def choose(self, body):
         """Make one folder a project: its parent becomes the repositories folder, and the folder itself is registered and selected."""

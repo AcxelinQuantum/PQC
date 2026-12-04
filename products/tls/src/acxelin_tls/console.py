@@ -131,7 +131,13 @@ class TLSConsole:
 
     def _edges(self):
         f = self.home / "edges.json"
-        return json.loads(f.read_text()) if f.exists() else []
+        if not f.exists():
+            return []
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [u for u in data if isinstance(u, str)] if isinstance(data, list) else []
 
     @task
     def add_edge(self, body):
@@ -312,8 +318,8 @@ class TLSConsole:
                 raise ValueError("Edit this service in the settings file")
         watch = body.get("watch", old.shadow if old else False)
         keep_fallback = old and (kind == "website" or watch)
-        pub = body.get("public_cert", old.fallback_cert if keep_fallback else "")
-        pubkey = body.get("public_key", old.fallback_key if keep_fallback else "")
+        pub = _unquote(body.get("public_cert", old.fallback_cert if keep_fallback else ""))
+        pubkey = _unquote(body.get("public_key", old.fallback_key if keep_fallback else ""))
         if not (isinstance(pub, str) and isinstance(pubkey, str)) or bool(pub) != bool(pubkey):
             raise ValueError("Give both the server certificate (full chain) and its key, or neither")
         for p in (pub, pubkey):
@@ -340,11 +346,14 @@ class TLSConsole:
         if not cert or not key:
             raise ValueError("Give the service's post-quantum certificate (its full chain) and its key: issue them in QCertificate "
                              "(acxelin-qcertificate console), or with any certificate authority that signs with ML-DSA")
+        _check_cert_key(cert, key, allow_encrypted=bool(old and old.key_passphrase_env))
         client_ca = _path(body, "client_ca", old.ca if existing_mtls else "") if partner else ""
         client_crl = _path(body, "client_crl", old.crl if existing_mtls else "") if partner else ""
         if partner and not (client_ca and (client_crl or (existing_mtls and old.crl_url))):
             raise ValueError("Requiring a client certificate needs the certificate of the authority that issues them (its ca.crt) "
                              "and its revocation list (crl.pem), so revoked clients are refused")
+        if partner:
+            _check_mtls_files(client_ca, client_crl)
         listen = old.listen.rpartition(":")[0] if old else "0.0.0.0"
         changes = dict(name=host, mode="terminate", listen=f"{listen}:{port}", target=target, policy=policy, cert=cert, key=key, sni=[host],
                        forwarded_headers=kind != "tcp", shadow=watch and policy != "transition", fallback_cert=pub, fallback_key=pubkey,
@@ -549,6 +558,13 @@ class TLSConsole:
         return 200, {"checks": rows, "version": __version__}
 
 
+def _unquote(v):
+    if not isinstance(v, str):
+        return v
+    s = v.strip()
+    return s[1:-1].strip() if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'") else s
+
+
 def _path(body, key, default):
     """A file path from the form: empty for none, otherwise a file that exists on this computer."""
     p = body.get(key, default)
@@ -556,10 +572,46 @@ def _path(body, key, default):
         return ""
     if not isinstance(p, str) or len(p) > 4096:
         raise ValueError(f"{key} must be the path of a file on this computer")
-    p = p.strip()
+    p = _unquote(p)
     if p and not Path(p).is_file():
         raise ValueError(f"{p} does not exist on this computer: give the path of the file")
     return p
+
+
+def _check_cert_key(cert_path, key_path, allow_encrypted=False):
+    """Validate that cert_path is a PEM certificate, key_path is its private key, and it can be opened."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from acxelin_core.pki import encrypted
+    try:
+        leaf = x509.load_pem_x509_certificates(Path(cert_path).read_bytes())[0]
+    except (OSError, ValueError, IndexError):
+        raise ValueError(f"{cert_path} is not a PEM certificate file (give chain.pem, not key.pem)") from None
+    if encrypted(key_path):
+        if allow_encrypted:
+            return
+        raise ValueError(f"{key_path} is encrypted with a passphrase, which the console cannot hold: use an unencrypted key "
+                         "(QCertificate issues one unless asked otherwise), or set key_passphrase_env in the settings file")
+    try:
+        priv = serialization.load_pem_private_key(Path(key_path).read_bytes(), password=None)
+    except (OSError, ValueError, TypeError):
+        raise ValueError(f"{key_path} is not a PEM private key file (give key.pem, not chain.pem)") from None
+    pub = lambda k: k.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if pub(priv.public_key()) != pub(leaf.public_key()):
+        raise ValueError(f"{key_path} does not match the certificate in {cert_path}: give the key.pem issued alongside that chain.pem")
+
+
+def _check_mtls_files(ca_path, crl_path):
+    from cryptography import x509
+    try:
+        x509.load_pem_x509_certificates(Path(ca_path).read_bytes())
+    except (OSError, ValueError):
+        raise ValueError(f"{ca_path} is not a PEM certificate authority file (give QCertificate's ca.crt)") from None
+    if crl_path:
+        try:
+            x509.load_pem_x509_crl(Path(crl_path).read_bytes())
+        except (OSError, ValueError):
+            raise ValueError(f"{crl_path} is not a PEM revocation list file (give QCertificate's crl.pem)") from None
 
 
 def page():

@@ -165,7 +165,7 @@ class Tray:
 
     def look_for_update(self):
         """At most once a day, in the background: a newer release shows in the menu (ACXELIN_NO_UPDATE_CHECK=1 turns it off)."""
-        self.latest = update.check(folder(), "qvpn", __version__)
+        self.latest = update.check(folder(), "qipvpn", __version__)
         if self.latest:
             self.show()
             self.notify(f"Update available: {self.latest}. Choose it in the menu.")
@@ -174,7 +174,7 @@ class Tray:
         """The packaged app: its release page, for the new Setup. Installed with install.ps1: `update` in a window, which asks first."""
         if getattr(sys, "frozen", False):
             import webbrowser
-            webbrowser.open(f"https://github.com/{update.REPO}/releases/tag/qvpn-v{self.latest}")
+            webbrowser.open(f"https://github.com/{update.REPO}/releases/tag/qipvpn-v{self.latest}")
         elif os.name == "nt":
             console = Path(sys.executable).with_name("python.exe")
             subprocess.Popen([str(console), "-m", "acxelin_vpn", "update"], creationflags=subprocess.CREATE_NEW_CONSOLE)

@@ -72,7 +72,7 @@ class VPNConsole:
         self.ca_dir = Path(ca_dir) if ca_dir else self.home / "ca"
         self.passphrase = None
         self.lock = threading.Lock()
-        given = os.environ.get(CA_PASS_ENV)  # a service's secret, so nobody types it into a browser
+        given = os.environ.pop(CA_PASS_ENV, None)  # read once and removed: the browser this opens inherits the environment
         if given and self._exists() and encrypted(self.ca_dir / "ca.key"):
             try:
                 CA(self.ca_dir, given.encode()).signer
@@ -520,7 +520,7 @@ def build(home, ca_dir=None):
 def run(home, port=8901, open_browser=True, ca_dir=None, host="127.0.0.1"):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home, ca_dir)
-    app.offer(update.Notice(home, "qvpn", __version__, "acxelin-qipvpn", "acxelin_vpn", "vpn"))
+    app.offer(update.Notice(home, "qipvpn", __version__, "acxelin-qipvpn", "acxelin_vpn", "vpn"))
     try:
         server = core.start(app, home, port, host)
     except core.AlreadyRunning as running:
@@ -529,8 +529,9 @@ def run(home, port=8901, open_browser=True, ca_dir=None, host="127.0.0.1"):
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"
     if open_browser and core.open_in_browser(url, home):
         print(f"Acxelin QIPVPN console is open in your browser (http://127.0.0.1:{port}). Press Ctrl+C to stop.")
-    else:
-        core.link_running(port, home)
+    elif core.link_running(port, home) is None:  # not a terminal: the address without its ticket, which never goes into a log
+        print(f"Acxelin QIPVPN console is running on http://127.0.0.1:{port}. For a sign-in address, run "
+              f"`acxelin-qipvpn console link --port {port} --home {home}` in an interactive terminal. Press Ctrl+C to stop.", flush=True)
     try:
         while True:
             time.sleep(3600)
@@ -544,10 +545,12 @@ def cmd_console(a):
     home = Path(a.home) if a.home else console_home()
     if a.action == "link":
         try:
-            if core.link_running(a.port, home) is None:
-                print("acxelin-qipvpn: console link prints only to a terminal; run it in an interactive session", file=sys.stderr)
+            url = core.link_running(a.port, home)
         except (OSError, ValueError) as e:
             sys.exit(f"acxelin-qipvpn: no console is running on port {a.port} ({e}); start one with `acxelin-qipvpn console`")
+        if url is None:
+            sys.exit("acxelin-qipvpn: console link prints only to a terminal (a sign-in address must never go into a log); "
+                     "run it in an interactive session")
         return 0
     ca = a.ca or ("pki" if Path("pki/ca.crt").exists() else None)  # the folder the manual creates with `ca init --dir pki`
     return run(home, a.port, open_browser=not a.no_browser and not a.container, ca_dir=ca, host="0.0.0.0" if a.container else "127.0.0.1")

@@ -19,7 +19,7 @@ Watch mode and the transition policy prefer post-quantum key exchange and allow 
 ## 2. Before you start
 
 - **Python 3.11 to 3.14**, on Linux, macOS or Windows.
-- **OpenSSL 3.5 or newer.** Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, `choco install openssl`. The Docker image includes it.
+- **OpenSSL 3.5 or newer.** Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, the release folder brings it (or run `winget install ShiningLight.OpenSSL.Light`). The Docker image includes it.
 - For the console: a web browser on the same machine, or an SSH connection to it.
 
 ## 3. Install
@@ -71,9 +71,9 @@ cd acxelin-qguard-3.0.0-wheelhouse
 | System | Run |
 |---|---|
 | Linux, macOS | `sh install.sh` |
-| Windows | `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1` |
+| Windows | double-click `install.cmd`, or run `.\install.cmd` in PowerShell |
 
-On Windows, the first command tells Windows you trust this downloaded script, and the second runs it.
+On Windows, `install.cmd` starts `install.ps1` without changing your system execution policy, and installs the bundled OpenSSL 3.5 DLLs next to QGuard.
 
 The installer checks your Python, finds OpenSSL 3.5, puts `acxelin-qguard` on your PATH and runs a health check. A ready machine prints:
 
@@ -557,7 +557,6 @@ What Wireshark cannot show you: the certificate, the HTTP inside, or the keys. T
 | `peer did not return a certificate` | Mutual TLS is on, and the client sent no certificate. | Give the client a certificate from your CA, and point it at its `chain.pem` and `key.pem`. |
 | `the server closed the connection right after the handshake` | The edge refused the client certificate (missing, untrusted or revoked), or the service behind the edge is down. | Read the edge's log, which says which one. Check that the target is listening. |
 | Every client is refused after a week | The CRL has expired, and mutual TLS fails closed. | Run `acxelin-qcertificate maintain --dir pki` now, and schedule it daily (QCertificate's manual). |
-| `The CA key is locked` in the console | The console restarted and forgot the passphrase. | Enter the passphrase again. |
 | `port 443 is already in use` | Another program, perhaps a second copy of QGuard or a web server, listens on that port. | Stop it, or choose another port. |
 | "Your connection is not private" in a browser | The route has no public certificate, or it is `strict`. | For a public website, use `transition` with `fallback_cert` and `fallback_key` (section 6, "Public websites and browsers"). |
 | A web app redirects to `http://...` or sees every visitor as `127.0.0.1` | The route does not pass forwarded headers. | Set `forwarded_headers = true` (section 6, "Web apps behind QGuard"). |

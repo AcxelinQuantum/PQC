@@ -17,7 +17,7 @@ NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-
 def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), full_tunnel=False, passphrase=None, force=False, ca_dir=None,
             state=None):
     """Set up a gateway called `name` in `folder`; returns the configuration file's path. `ca_dir` is an existing certificate
-    authority to use instead of `folder`/pki, such as QGuard's QCertificate folder (the same acxelin-core CA format)."""
+    authority to use instead of `folder`/pki, such as an Acxelin QCertificate folder (the same acxelin-core CA format)."""
     from .openvpn import load_gateway
     if not NAME.match(name) or len(name) > 253:
         raise ValueError(f"{name!r} is not a host name: use the name laptops reach the gateway by, such as vpn.acme.example")

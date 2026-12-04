@@ -56,7 +56,8 @@ def cmd_doctor(a):
 
 def cmd_update(a):
     from acxelin_core import update
-    return update.run("qcertificate", __version__, Path.home() / ".acxelin-qcertificate", NAME, "certificate", a.check, a.yes)
+    home = Path(os.environ.get("ACXELIN_QCERTIFICATE_HOME") or Path.home() / ".acxelin-qcertificate")
+    return update.run("qcertificate", __version__, home, NAME, "certificate", a.check, a.yes)
 
 
 def parser():

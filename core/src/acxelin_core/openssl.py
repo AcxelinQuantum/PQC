@@ -173,7 +173,11 @@ def _names(stem):
         found = []
         for folder in windows_folders():
             if os.path.isdir(folder):
-                matches = [(int(m.group(1)), os.path.join(folder, f)) for f in os.listdir(folder) if (m := rx.match(f))]
+                try:
+                    entries = os.listdir(folder)
+                except OSError:
+                    continue
+                matches = [(int(m.group(1)), os.path.join(folder, f)) for f in entries if (m := rx.match(f))]
                 found.extend(f for _, f in sorted(matches, reverse=True))
         # a build that says it is older than 3.5 (Git's, an old installer's) is passed over: loading it first would bind every later
         # libssl to it, since Windows reuses a loaded DLL of the same name

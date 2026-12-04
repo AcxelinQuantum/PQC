@@ -1,6 +1,7 @@
 import argparse
 import atexit
 import glob
+import math
 import os
 import shutil
 import sys
@@ -39,6 +40,16 @@ def _workers(text):
         return pacing.profile(workers=int(text)).workers
     except ValueError:
         raise argparse.ArgumentTypeError("endpoints probed at once: a whole number, 1 or more") from None
+
+
+def _timeout(text):
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("timeout in seconds: a number greater than 0") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("timeout in seconds: a number greater than 0")
+    return value
 
 
 def pacing_flags(p, workers=True):
@@ -123,7 +134,7 @@ def main(argv=None):
     s.add_argument("-v", "--verbose", action="store_true", help="also show how the scan decided: detections made, checked, held back and ranked")
     pacing_flags(s)
     w = sub.add_parser("watch", help="scan again on a schedule and say what appeared or disappeared since the last scan")
-    w.add_argument("path", nargs="?", default=".", help="folder or GitHub link to scan; its .acxelin-readiness.toml adds endpoints and other settings")
+    w.add_argument("path", nargs="?", default=".", help="folder or GitHub link to scan; pass --config FILE to also probe endpoints or AWS regions from a settings file")
     w.add_argument("-o", "--out", default="readiness-watch", help="results of the latest scan, and changes.json")
     w.add_argument("--every", type=float, default=24, metavar="HOURS", help="hours between scans (default 24)")
     w.add_argument("--once", action="store_true", help="scan once and stop, for cron, a systemd timer or Windows Task Scheduler")
@@ -144,13 +155,13 @@ def main(argv=None):
     g.add_argument("--html", metavar="FILE")
     pacing_flags(g)
     g.add_argument("--config", metavar="FILE", help="settings file: rate, workers and aggressive apply")
-    g.add_argument("--timeout", type=float, default=8.0)
+    g.add_argument("--timeout", type=_timeout, default=8.0)
     r = sub.add_parser("report", help="compliance evidence: NIST IR 8547 and CNSA 2.0 status of certificates, endpoints and CBOMs")
     r.add_argument("--certs", metavar="DIR", help="a folder of PEM certificates")
     r.add_argument("--targets", nargs="+", metavar="TARGET", help="endpoints to grade now: host, host:port, ssh://host, or .txt files with one per line")
     r.add_argument("--cbom", action="append", default=[], metavar="PATH", help="a scan's output folder or any cbom.json (repeatable): code, or another product's exported inventory")
     r.add_argument("-o", "--out", default="readiness-report")
-    r.add_argument("--timeout", type=float, default=8.0)
+    r.add_argument("--timeout", type=_timeout, default=8.0)
     r.add_argument("--config", metavar="FILE", help="settings file: rate, workers and aggressive apply")
     pacing_flags(r)
     sub.add_parser("doctor", help="check what this machine can scan")
@@ -188,7 +199,8 @@ def main(argv=None):
         return doctor()
     if a.cmd == "update":
         from acxelin_core import update
-        return update.run("qreadiness", __version__, Path.home() / ".acxelin-readiness", "acxelin-qreadiness", "readiness", a.check, a.yes)
+        home = Path(os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness").expanduser()
+        return update.run("qreadiness", __version__, home, "acxelin-qreadiness", "readiness", a.check, a.yes)
     if a.cmd == "console":
         return console(a)
     if a.cmd in {"mcp", "mcp-https"}:
@@ -199,15 +211,16 @@ def main(argv=None):
                 return readiness_mcp.remote(a.remote_config)
             return readiness_mcp.run(Path(a.home or os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness").expanduser(), a.endpoint)
         except ModuleNotFoundError as error:
-            if error.name == "mcp":
+            if (error.name or "").split(".")[0] in {"mcp", "starlette", "uvicorn"}:
                 sys.exit("The MCP server is not installed here: run the QReadiness installer again, which includes it.")
             raise
         except ValueError as error:
             sys.exit(str(error))
-        except OSError:
-            sys.exit("QReadiness could not load the MCP configuration or open the interface.")
+        except OSError as error:
+            sys.exit(f"QReadiness could not load the MCP configuration or open the interface ({plain(error)}).")
 
-    link = a.path and (a.path.startswith(("https://github.com/", "http://github.com/")) or a.path.startswith("github.com/") and not Path(a.path).exists())
+    lower = a.path.lower() if a.path else ""
+    link = bool(a.path) and (lower.startswith(("https://github.com/", "http://github.com/")) or lower.startswith("github.com/") and not Path(a.path).exists())
     cfg = settings(a.config, None if link or a.path is None and (a.tls or a.ssh or a.pcap or a.aws) else Path(a.path or "."))  # a downloaded repository's settings are not trusted
     a.exclude = cfg.get("exclude", []) + a.exclude
     a.test_path = cfg.get("test_paths", []) + a.test_path
@@ -218,6 +231,20 @@ def main(argv=None):
     for k, default in (("shelf_life", 10), ("migration", 5), ("crqc_year", 2035), ("threshold", 0.6), ("fail_on", None), ("name", None)):
         if getattr(a, k) is None:
             setattr(a, k, cfg.get(k, default))
+    for k, flag in (("shelf_life", "--shelf-life"), ("migration", "--migration")):
+        if not math.isfinite(getattr(a, k)) or getattr(a, k) < 0:
+            sys.exit(f"acxelin-qreadiness: {flag} must be 0 or more")
+    if not math.isfinite(a.threshold) or not 0 <= a.threshold <= 1:
+        sys.exit("acxelin-qreadiness: --threshold must be between 0 and 1")
+    if a.tls or a.ssh:
+        from . import endpoints
+        try:
+            for t in a.tls:
+                endpoints.endpoint(t)
+            for t in a.ssh:
+                endpoints.endpoint(t if t.startswith("ssh://") else f"ssh://{t}")
+        except ValueError as e:
+            sys.exit(f"acxelin-qreadiness: {e}")
     policy = dict(cfg.get("policy", {}))
     problems = compliance.check(policy)
     if problems:
@@ -325,13 +352,17 @@ def watch(a):
     import shlex
     import subprocess
     import time
+    from acxelin_core.files import write
     if not a.once and not 0 < a.every <= 24 * 366:
         sys.exit("acxelin-qreadiness: --every takes hours between scans, more than 0")
     out = Path(a.out)
     bom, changes = out / "cbom.json", out / "changes.json"
     try:
         while True:
-            before = pipeline.load_baseline(bom) if bom.exists() else None
+            try:
+                before = pipeline.load_baseline(bom) if bom.exists() else None
+            except (OSError, ValueError, AttributeError) as e:
+                sys.exit(f"acxelin-qreadiness: cannot read previous {bom}: {plain(e)}; remove or fix it before watching again")
             try:
                 main(["scan", a.path, "-o", str(out), "-q"] + (["--config", a.config] if a.config else []) + (["--rate", str(a.rate)] if a.rate is not None else [])
                      + (["--workers", str(a.workers)] if a.workers is not None else []) + (["--aggressive"] if a.aggressive else []))
@@ -341,7 +372,7 @@ def watch(a):
             after = pipeline.load_baseline(bom)
             new, gone = (sorted(after - before), sorted(before - after)) if before is not None else ([], [])
             run = {"finished": time.time(), "first": before is None, "new": new, "gone": gone}
-            changes.write_text(json.dumps(run, indent=2), encoding="utf-8")
+            write(changes, json.dumps(run, indent=2).encode("utf-8"))
             record(Path(a.home or os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness"),
                    run | {"path": a.path, "out": str(out.resolve()), "new": new[:20], "gone": gone[:20], "new_count": len(new), "gone_count": len(gone)})
             print(f"{time.strftime('%Y-%m-%d %H:%M')}: " + ("first scan; later scans report changes against it" if before is None else
@@ -486,7 +517,9 @@ def grade(a):
 
 
 def doctor():
+    import importlib.util
     from acxelin_core import openssl
+    print(f"acxelin-qreadiness {__version__}")
     reason = openssl.available()
     print(f"full TLS handshakes (OpenSSL 3.5+): {'available' if reason is None else 'not available: ' + reason}")
     print("  without them, grades and group acceptance still work; certificates of post-quantum-only endpoints are reported as not observed")
@@ -495,6 +528,9 @@ def doctor():
         print("JavaScript, TypeScript, Java and Go relationships: available")
     except ImportError:
         print('JavaScript, TypeScript, Java and Go relationships: not available: run the QReadiness installer again, which includes them')
+    print(f"AWS KMS and ACM scanning (boto3): {'available' if importlib.util.find_spec('boto3') else 'not available: run the QReadiness installer again, which includes it'}")
+    hosted = all(importlib.util.find_spec(m) for m in ("mcp", "starlette", "uvicorn"))
+    print(f"customer-hosted MCP over HTTPS: {'available' if hosted else 'not available: run the QReadiness installer again, which includes it'}")
     return 0
 
 

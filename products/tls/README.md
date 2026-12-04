@@ -62,7 +62,7 @@ The manual (`docs/manual.md`) covers every task, including how to watch the quan
 ## Limits
 
 - Browsers cannot verify quantum-safe (ML-DSA) certificates yet, so a public website uses an ordinary public certificate as well, as above.
-- QGuard does not serve HTTP/2. There is no PFX export (no tool can write an ML-DSA key into one yet).
+- HTTP/2 (`http2 = true`) relays `h2` unchanged to an `h2c` upstream and cannot be combined with `forwarded_headers`. There is no PFX export (no tool can write an ML-DSA key into one yet).
 - A revoked partner keeps access until the guard has the new revocation list: at once when it reads the authority's own `crl.pem`, within `crl_every` seconds (60 by default) through `crl_url`.
 - Upgrade in place changes key exchange only; certificates stay as they are, so it is not CNSA 2.0. OpenSSL older than 3.5, PostgreSQL 17 and older, Java, IIS and cloud load balancers are reported, not changed.
 

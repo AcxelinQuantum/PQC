@@ -374,14 +374,20 @@ def tool_specs(names):
 
 
 def run(home, inventory):
+    from .detectors.tls import SCHEMES
+
     allowed = {}
     for entry in inventory:
         alias, sep, target = entry.partition("=")
-        if not sep or alias in allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", alias) or not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", target):
+        if not sep or alias in allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", alias) or not target or any(c.isspace() for c in target):
             raise ValueError("Endpoint must be a unique ID=TLS_HOST[:PORT].")
-        if ":" in target and not 1 <= int(target.rsplit(":", 1)[1]) <= 65535:
-            raise ValueError("Endpoint port must be between 1 and 65535.")
-        endpoints.endpoint(target)
+        if "://" in target and target.split("://", 1)[0].lower() not in SCHEMES:
+            raise ValueError("Endpoint must be a unique ID=TLS_HOST[:PORT] (or supported TLS scheme).")
+        if "/" in target.split("://", 1)[-1]:
+            raise ValueError("Endpoint must be a unique ID=TLS_HOST[:PORT].")
+        kind, _, _ = endpoints.endpoint(target)
+        if kind != "tls":
+            raise ValueError("Endpoint must be a TLS target, not SSH.")
         allowed[alias] = target
     from importlib.metadata import version
     run_stdio(stdio_server("QReadiness", tool_specs(FIELDS), Tools(home, allowed).call, instructions=INSTRUCTIONS,
