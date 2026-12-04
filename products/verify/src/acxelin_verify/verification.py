@@ -353,7 +353,8 @@ def endpoint_report(target, policy_id):
                             "Compared the verified handshake signature against the policy.", scheme=signature))
         if policy.cipher:
             checks.append(check("cipher", "PASS" if baseline["cipher"] == policy.cipher else "FAIL",
-                                "Compared the baseline TLS cipher against the policy."))
+                                "Compared the baseline TLS cipher against the policy.",
+                                cipher=baseline["cipher"], required=policy.cipher))
         checks.extend([cert_profile(baseline["chain"], policy), issuer_profile(baseline["chain"], policy),
                        revocation(baseline, target.require_revocation)])
         evidence = {k: baseline[k] for k in ("version", "cipher", "group", "signature")}

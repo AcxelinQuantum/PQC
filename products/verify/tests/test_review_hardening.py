@@ -99,3 +99,76 @@ def test_endpoint_report_falls_back_to_second_address_when_first_is_unreachable(
     assert tried[0] == "2001:4860:4860::8888" and "93.184.216.34" in tried
     assert report["address"] == "93.184.216.34"
 
+
+def test_config_and_scope_errors_name_offending_entries_and_options(tmp_path):
+    from acxelin_verify.service import load
+
+    inv = tmp_path / "verify.toml"
+    inv.write_text('[endpoints.payments]\nhost = "api.example.com"\nbad_key = true\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="payments.*bad_key|bad_key.*payments"):
+        load(inv)
+    inv.write_text('[endpoints.payments]\nhost = "api.example.com"\naddresses = ["not-an-ip"]\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="payments"):
+        load(inv)
+    inv.write_text('[credentials.c1]\npurpose = "client"\nidentity = "x.example"\ncert = "c.pem"\nca = "a.pem"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="c1"):
+        load(inv)
+    scope = tmp_path / "scope.toml"
+    scope.write_text('[targets.edge]\nhost = "lab.test"\naddresses = ["127.0.0.1"]\npolicy = "strict"\ncases = ["nope"]\n', encoding="utf-8")
+    if os.name != "nt":
+        scope.chmod(0o600)
+    with pytest.raises(ValueError, match="edge.*nope|nope.*edge"):
+        challenge.targets(scope)
+
+
+def test_cli_help_lists_subcommands_and_inventory_command_lists_ids(tmp_path, capsys):
+    from acxelin_verify import cli
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--help"])
+    assert exc.value.code == 0
+    help_text = capsys.readouterr().out
+    for cmd in ("endpoint", "credential", "inventory", "challenge-cases", "challenge-run", "doctor"):
+        assert f"  {cmd}" in help_text, help_text
+
+    (tmp_path / "verify.toml").write_text('[endpoints.public]\nhost = "example.com"\n', encoding="utf-8")
+    _write_scope(tmp_path / "challenge-scope.toml")
+    assert cli.main(["--home", str(tmp_path), "inventory"]) == 0
+    out = capsys.readouterr().out
+    assert "public" in out and "lab" in out
+    assert cli.main(["--home", str(tmp_path), "inventory", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["endpoints"] == ["public"] and data["challenge_targets"][0]["target_id"] == "lab"
+
+
+def test_cli_unknown_ids_and_text_evidence_are_helpful(tmp_path, capsys):
+    from acxelin_verify import cli
+
+    (tmp_path / "verify.toml").write_text('[endpoints.public]\nhost = "example.com"\n', encoding="utf-8")
+    _write_scope(tmp_path / "challenge-scope.toml")
+    assert cli.main(["--home", str(tmp_path), "endpoint", "typo", "--policy", "strict"]) == 1
+    err = capsys.readouterr().err
+    assert "typo" in err and "public" in err
+    assert cli.main(["--home", str(tmp_path), "challenge-cases", "typo"]) == 1
+    err = capsys.readouterr().err
+    assert "typo" in err and "lab" in err
+
+    run_id = "c" * 32
+    (tmp_path / "reports").mkdir()
+    sample = {
+        "verdict": "FAIL",
+        "summary": "FAIL: An observed result violates the policy.",
+        "run_id": run_id,
+        "checks": [
+            {"check": "group", "verdict": "FAIL", "reason": "Group mismatch.", "negotiated": "X25519", "required": ["X25519MLKEM768"]},
+            {"check": "signature", "verdict": "FAIL", "reason": "Compared signature.", "scheme": "ecdsa_secp256r1_sha256"},
+            {"check": "certificate_profile", "verdict": "FAIL", "reason": "Compared leaf key.", "key_name": "ECDSA (EC public key)"},
+            {"check": "cipher", "verdict": "FAIL", "reason": "Compared cipher.", "cipher": "TLS_AES_128_GCM_SHA256", "required": "TLS_AES_256_GCM_SHA384"},
+        ],
+    }
+    (tmp_path / "reports" / f"{run_id}.json").write_text(json.dumps(sample), encoding="utf-8")
+    assert cli.main(["--home", str(tmp_path), "result", run_id]) == 2
+    out = capsys.readouterr().out
+    assert "X25519" in out and "ecdsa_secp256r1_sha256" in out and "ECDSA (EC public key)" in out and "TLS_AES_128_GCM_SHA256" in out
+
+

@@ -115,52 +115,64 @@ def targets(path):
 
     out = {}
     for key, t in found.items():
-        if not ID.fullmatch(key) or not isinstance(t, dict) or set(t) - FIELDS:
-            raise ValueError("Unknown Challenge target or option.")
+        if not ID.fullmatch(key) or not isinstance(t, dict):
+            raise ValueError(f"Invalid Challenge target {key!r}.")
+        unknown = sorted(set(t) - FIELDS)
+        if unknown:
+            raise ValueError(f"Unknown Challenge option in [targets.{key}]: {', '.join(unknown)}.")
         host = name(t.get("host"))
         port = t.get("port", 443)
         if type(port) is not int or not 1 <= port <= 65535:
-            raise ValueError("Configure a TCP port between 1 and 65535.")
+            raise ValueError(f"Configure a TCP port between 1 and 65535 in [targets.{key}].")
         addresses = t.get("addresses")
         try:
             if not isinstance(addresses, list) or not 1 <= len(addresses) <= 16:
                 raise ValueError
             addresses = tuple(str(ipaddress.ip_address(a)) for a in addresses)
         except (TypeError, ValueError):
-            raise ValueError("List the exact IP addresses the target may be reached at.") from None
+            raise ValueError(f"List the exact IP addresses [targets.{key}] may be reached at.") from None
         policy = t.get("policy")
         if policy not in verify.POLICIES or not verify.POLICIES[policy].groups:
-            raise ValueError("Choose a restricting policy: transition, strict or cnsa2.")
+            raise ValueError(f"Choose a restricting policy in [targets.{key}]: transition, strict or cnsa2.")
         cases = t.get("cases")
-        if (not isinstance(cases, list) or not cases or len(cases) != len(set(cases))
-                or not all(isinstance(c, str) and c in CASES for c in cases)):
-            raise ValueError("Unknown or repeated Challenge case.")
+        if not isinstance(cases, list) or not cases:
+            raise ValueError(f"List at least one Challenge case in [targets.{key}].")
+        bad_cases = [c for c in cases if not isinstance(c, str) or c not in CASES]
+        if bad_cases:
+            raise ValueError(f"Unknown Challenge case in [targets.{key}]: {', '.join(map(str, bad_cases))} (valid: {', '.join(CASES)}).")
+        if len(cases) != len(set(cases)):
+            raise ValueError(f"Repeated Challenge case in [targets.{key}].")
         client = pair(t["client"], "client") if "client" in t else None
         credentials = t.get("credentials", {})
         if not isinstance(credentials, dict) or set(credentials) - SUPPLIED:
-            raise ValueError("Supplied credentials are only for the expired, revoked and wrong identity cases.")
+            raise ValueError(f"Supplied credentials in [targets.{key}] are only for expired, revoked and wrong identity cases.")
         credentials = {case: pair(value, case) for case, value in credentials.items()}
         rules = verify.POLICIES[policy]
         for case in cases:
             if case in CLIENT and not client:
-                raise ValueError("Client certificate cases need the target's working client credential.")
+                raise ValueError(f"Client certificate case {case!r} in [targets.{key}] needs a working client credential.")
             if case in SUPPLIED and case not in credentials:
-                raise ValueError(f"The {case} case needs its credential.")
+                raise ValueError(f"The {case} case in [targets.{key}] needs its credential.")
             if (case == "classical_only" and not rules.forbid_classical or case == "forbidden_group" and not forbidden_groups(rules)
                     or case == "forbidden_signature" and not rules.schemes):
-                raise ValueError(f"The {policy} policy permits what {case} offers.")
+                raise ValueError(f"The {policy} policy in [targets.{key}] permits what {case} offers.")
         probe = t.get("probe", "tls")
         if probe not in ("tls", "http"):
-            raise ValueError("Choose probe = \"tls\" or probe = \"http\" for servers that refuse in HTTP.")
+            raise ValueError(f"Choose probe = \"tls\" or probe = \"http\" in [targets.{key}] for servers that refuse in HTTP.")
         ca = file(t["ca"]) if "ca" in t else None
         out[key] = Target(host, port, name(t.get("server_name", host)), addresses, policy, ca, tuple(cases), client, credentials, probe)
     return out, digest
 
 
+def _missing_target(target_id, found, path):
+    configured = ", ".join(sorted(found)) or "none"
+    return f"Unknown Challenge target {target_id!r} in {path} (configured: {configured})."
+
+
 def cases(path, target_id):
     found, digest = scoped(path)
     if target_id not in found:
-        raise Refused("out_of_scope")
+        raise Refused("out_of_scope", detail=_missing_target(target_id, found, path))
     t = found[target_id]
     return verdict("OK", "Scoped Challenge cases returned.", target_id=target_id, scope_digest=digest, policy=t.policy,
                    port=t.port, addresses=list(t.addresses),
@@ -170,7 +182,7 @@ def cases(path, target_id):
 def approve(home, scope, target_id, minutes=30, runs=1, now=None):
     found, digest = targets(scope)
     if target_id not in found:
-        raise ValueError("Unknown Challenge target.")
+        raise ValueError(_missing_target(target_id, found, scope))
     if type(minutes) is not int or not 1 <= minutes <= 1440 or type(runs) is not int or not 1 <= runs <= 20:
         raise ValueError("Approve 1 to 1440 minutes and 1 to 20 runs.")
     record = {"target": target_id, "scope_digest": digest, "expires": (time.time() if now is None else now) + minutes * 60, "runs": runs}
@@ -253,7 +265,7 @@ def run(home, scope, target_id, approved=True):
     with locked(home, ".challenge.lock"):
         found, digest = scoped(scope)
         if target_id not in found:
-            raise Refused("out_of_scope")
+            raise Refused("out_of_scope", detail=_missing_target(target_id, found, scope))
         t = found[target_id]
         marker = home / "challenge-last" / target_id
         if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:

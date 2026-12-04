@@ -4,13 +4,14 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from . import challenge
+from . import challenge, verification as verify
 from .service import TOOLS, Service, inventory_help, load
 
 
 START = """Acxelin QVerify: check that your sites and certificates meet a post-quantum policy, and that they refuse what they should.
 
 Start here:
+  acxelin-qverify inventory                          list configured sites, certificates, policies and Challenge targets
   acxelin-qverify endpoint ID --policy transition    check one site from ~/.acxelin-qverify/verify.toml (the manual shows the format)
   acxelin-qverify credential ID --policy strict      check a certificate and key offline
   acxelin-qverify challenge-cases ID                 see the refusal tests for a target in challenge-scope.toml
@@ -94,36 +95,72 @@ def remote(config):
     return 0
 
 
+def _check_detail(entry):
+    parts = []
+    if entry.get("alert"):
+        parts.append(entry["alert"])
+    if entry.get("group"):
+        parts.append(f"group={entry['group']}")
+    elif entry.get("negotiated"):
+        req = ", ".join(entry.get("required") or ())
+        parts.append(f"negotiated={entry['negotiated']}" + (f", required={req}" if req else ""))
+    if entry.get("scheme"):
+        parts.append(f"signature={entry['scheme']}")
+    if entry.get("cipher"):
+        req = entry.get("required")
+        parts.append(f"cipher={entry['cipher']}" + (f", required={req}" if req and req != entry["cipher"] else ""))
+    if entry.get("key_name"):
+        parts.append(f"key={entry['key_name']}")
+    if entry.get("signatures"):
+        parts.append("issuers=" + ", ".join(entry["signatures"]))
+    if entry.get("verify_code") is not None:
+        parts.append(f"verify_code={entry['verify_code']}")
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="acxelin-qverify", description="Verify TLS endpoints and credentials against a policy.")
     parser.add_argument("--version", action="version", version=f"acxelin-qverify {version('acxelin-qverify')}")
-    parser.add_argument("--home", type=Path, default=Path.home() / ".acxelin-qverify")
+    parser.add_argument("--home", type=Path, default=Path.home() / ".acxelin-qverify", help="workspace directory (default: ~/.acxelin-qverify)")
     parser.add_argument("--config", type=Path, help="operator inventory (default: HOME/verify.toml)")
     parser.add_argument("--scope", type=Path, help="operator Challenge scope (default: HOME/challenge-scope.toml)")
     commands = parser.add_subparsers(dest="command")
+    help_text = {
+        "endpoint": "check a configured TLS endpoint against a policy",
+        "credential": "check a configured certificate and optional key offline against a policy",
+        "result": "read a saved Verify report by run ID",
+    }
     for command in ("endpoint", "credential", "result"):
-        action = commands.add_parser(command)
-        action.add_argument("id")
+        action = commands.add_parser(command, help=help_text[command])
+        action.add_argument("id", help="run ID" if command == "result" else f"configured {command} ID from verify.toml")
         if command != "result":
-            action.add_argument("--policy", default="observe")
-        action.add_argument("--json", action="store_true")
-    commands.add_parser("mcp")
-    remote_parser = commands.add_parser("mcp-https")
-    remote_parser.add_argument("--remote-config", type=Path, required=True)
-    commands.add_parser("doctor")
+            action.add_argument("--policy", default="observe", choices=list(verify.POLICIES),
+                                help=f"policy to check against: {', '.join(verify.POLICIES)} (default: observe)")
+        action.add_argument("--json", action="store_true", help="print the full JSON report")
+    inv = commands.add_parser("inventory", help="list configured endpoints, credentials, policies, Challenge targets and recent runs")
+    inv.add_argument("--json", action="store_true", help="print the inventory as JSON")
+    commands.add_parser("mcp", help="run the local MCP server over stdio")
+    remote_parser = commands.add_parser("mcp-https", help="serve saved reports read-only over HTTPS with external OAuth")
+    remote_parser.add_argument("--remote-config", type=Path, required=True, help="customer-hosted HTTPS MCP TOML configuration")
+    commands.add_parser("doctor", help="check OpenSSL 3.5+, inventory and Challenge scope files")
     upd = commands.add_parser("update", help="install the newest release, after checking Acxelin's signature on it; --check only says whether there is one")
     upd.add_argument("--check", action="store_true", help="only say whether a newer release exists")
     upd.add_argument("--yes", action="store_true", help="do not ask before installing")
-    challenge_parsers = {command: commands.add_parser(command) for command in ("challenge-cases", "challenge-run", "challenge-approve")}
+    challenge_help = {
+        "challenge-cases": "list the scoped negative TLS tests for one Challenge target",
+        "challenge-run": "send the scoped negative TLS tests to one Challenge target",
+        "challenge-approve": "approve time-limited MCP challenge_run access for one Challenge target",
+    }
+    challenge_parsers = {command: commands.add_parser(command, help=challenge_help[command]) for command in challenge_help}
     for action in challenge_parsers.values():
-        action.add_argument("target")
-        action.add_argument("--json", action="store_true")
+        action.add_argument("target", help="target ID from challenge-scope.toml")
+        action.add_argument("--json", action="store_true", help="print JSON output")
     approve = challenge_parsers["challenge-approve"]
     approve.add_argument("--minutes", type=int, default=30, help="how long MCP may run this target (default 30)")
     approve.add_argument("--runs", type=int, default=1, help="how many MCP runs the approval covers (default 1)")
-    action = commands.add_parser("challenge-result")
-    action.add_argument("run_id")
-    action.add_argument("--json", action="store_true")
+    action = commands.add_parser("challenge-result", help="read a saved Challenge report by run ID")
+    action.add_argument("run_id", help="Challenge run ID")
+    action.add_argument("--json", action="store_true", help="print the full JSON report")
     args = parser.parse_args(argv)
     config = args.config or args.home / "verify.toml"
     scope = args.scope or args.home / "challenge-scope.toml"
@@ -170,11 +207,29 @@ def main(argv=None):
             service = Service(endpoints, credentials, args.home, revision, scope)
             if args.command == "mcp":
                 return mcp(service)
+            if args.command == "inventory":
+                report = service.call("verify_inventory", {})
+                if args.json:
+                    print(json.dumps(report, ensure_ascii=True, indent=2))
+                else:
+                    print(f"Inventory: {config} ({'found' if config.is_file() else 'missing'})")
+                    print("Endpoints:", ", ".join(report["endpoints"]) or "none")
+                    print("Credentials:", ", ".join(report["credentials"]) or "none")
+                    print(f"Challenge scope: {scope} ({report['challenge_scope']})")
+                    print("Challenge targets:", ", ".join(t["target_id"] for t in report["challenge_targets"]) or "none")
+                    print("Policies:", ", ".join(report["policies"]))
+                    if report["recent_runs"]:
+                        print("Recent runs:", ", ".join(f"{r['run_id']} ({r['inventory_id']} {r['policy']} {r['verdict']})" for r in report["recent_runs"][:5]))
+                return 0
             tool = "verify_" + args.command
             body = {TOOLS[tool][0]: args.id}
             if args.command == "result":
                 report = service.call(tool, body)
             else:
+                table = endpoints if args.command == "endpoint" else credentials
+                if args.id not in table:
+                    configured = ", ".join(sorted(table)) or "none"
+                    raise ValueError(f"Unknown {args.command} ID {args.id!r} in {config} (configured: {configured}).")
                 body["policy_id"] = args.policy
                 report = service.gated()(tool, body)
     except ModuleNotFoundError as error:
@@ -193,7 +248,7 @@ def main(argv=None):
     else:
         print(report["summary"])
         for check in report.get("checks", []):
-            print(f"{check['check']}: {check['verdict']}. {check['reason']}" + (f" ({check['alert']})" if check.get("alert") else ""))
+            print(f"{check['check']}: {check['verdict']}. {check['reason']}{_check_detail(check)}")
         for item in report.get("items", []):
             print(f"{item['case_id']}: {item['description']} Expected: {item['expected']}.")
         if report.get("run_id"):
