@@ -1,4 +1,4 @@
-"""Acxelin QVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people.
+"""Acxelin QIPVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people.
 
 Key exchange is IKEv2 with a hybrid classical + ML-KEM exchange (RFC 9370), on the initial exchange and on every rekey. The
 `cnsa2-rfc9370` profile is NSA's CNSA 2.0 form for IKEv2 (P-384, then ML-KEM-1024); the older `cnsa2` uses ML-KEM-1024 alone.
@@ -15,8 +15,8 @@ from acxelin_core.config import build, read_toml
 
 from .grace import check_minutes
 
-NAME = "acxelin-qvpn"
-__version__ = "2.1.0"
+NAME = "acxelin-qipvpn"
+__version__ = "2.2.0"
 
 PROFILES = {
     "standard": ("aes256gcm16-prfsha384-x25519-ke1_mlkem768", "aes256gcm16-x25519-ke1_mlkem768"),

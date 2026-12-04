@@ -1,4 +1,4 @@
-"""Every `acxelin-qvpn` command explains itself and fails in words, and the whole invite-then-join journey runs with no other
+"""Every `acxelin-qipvpn` command explains itself and fails in words, and the whole invite-then-join journey runs with no other
 Acxelin product, nor the old suite, importable."""
 import contextlib
 import io
@@ -35,19 +35,19 @@ def test_every_command_has_help():
     assert {" ".join(c) for c in found} == expected
     for c in found:
         code, text = run(*c, "--help")
-        assert code == 0 and "usage: acxelin-qvpn" in text and len(text) > 120, c
+        assert code == 0 and "usage: acxelin-qipvpn" in text and len(text) > 120, c
 
 
 def test_no_command_prints_where_to_start():
     code, text = run()
-    assert code == 0 and "Start here" in text and "acxelin-qvpn join" in text
+    assert code == 0 and "Start here" in text and "acxelin-qipvpn join" in text
 
 
 @pytest.mark.parametrize("argv,words", [
     (("invite", "bob", "--enroll", "http://ca.example:9443", "--gateway", "vpn.example:1194"), "--enroll must be the https:// address"),
     (("join", "no-such.acxinvite", "--no-apply"), "could not be read"),
     (("ca", "list", "--dir", "no-such-ca"), "no-such-ca"),
-    (("status", "--vici", "unix:///no/such/charon.vici"), r"cannot reach charon|run the QVPN installer again"),
+    (("status", "--vici", "unix:///no/such/charon.vici"), r"cannot reach charon|run the QIPVPN installer again"),
     (("up", "--config", "no-such.toml"), "no-such.toml"),
 ], ids=["invite-http", "join-missing", "ca-missing", "status-no-charon", "up-missing"])
 def test_errors_are_one_line_in_words(argv, words, tmp_path, monkeypatch):
@@ -67,7 +67,7 @@ def test_invite_then_join_needs_no_other_product():
     assert r.returncode == 0 and "1 passed" in r.stdout, r.stdout + r.stderr
 
 
-# Moved from the suite's tests/test_cli.py with their assertions; the commands are now acxelin-qvpn's.
+# Moved from the suite's tests/test_cli.py with their assertions; the commands are now acxelin-qipvpn's.
 
 def test_config_files_name_what_is_missing_or_wrong(tmp_path):
     cfg = tmp_path / "c.toml"
@@ -85,14 +85,14 @@ def test_a_1x_wireguard_gateway_is_refused_with_what_to_do(tmp_path):
     for argv in (("gateway", "--config", str(cfg)), ("doctor", "--config", str(cfg))):
         code, out = run(*argv)
         assert code != 0 and "Traceback" not in out, out
-        assert "QVPN 1.x WireGuard gateway" in out and "acxelin-qvpn setup" in out and "new invitation" in out, out
+        assert "QVPN 1.x WireGuard gateway" in out and "acxelin-qipvpn setup" in out and "new invitation" in out, out
 
 
 def test_check_without_the_gateway_extra_says_how_to_add_it():
     from unittest import mock
     with mock.patch.dict(sys.modules, {"vici": None}):
         code, out = run("check")
-    assert code == 1 and "run the QVPN installer again" in out
+    assert code == 1 and "run the QIPVPN installer again" in out
 
 
 def test_a_guided_join_prompts_for_the_device_key_without_disclosing_the_secret(tmp_path):

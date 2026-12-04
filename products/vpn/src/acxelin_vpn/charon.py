@@ -22,7 +22,7 @@ def connect(uri):
     try:
         import vici
     except ImportError:
-        raise CharonError('the site-to-site VPN needs its vici part: run the QVPN installer again, which includes it') from None
+        raise CharonError('the site-to-site VPN needs its vici part: run the QIPVPN installer again, which includes it') from None
     u = urlparse(uri)
     s = None
     try:

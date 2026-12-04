@@ -1,4 +1,4 @@
-# acxelin-qvpn gateway --config config/gateway.toml   (Linux, as root, with OpenVPN 2.7+ and OpenSSL 3.5+)
+# acxelin-qipvpn gateway --config config/gateway.toml   (Linux, as root, with OpenVPN 2.7+ and OpenSSL 3.5+)
 # The gateway certificate is a server certificate named after `name`; people get client certificates from the same CA.
 [openvpn]
 name = "vpn.acme.example"

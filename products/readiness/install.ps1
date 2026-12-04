@@ -7,7 +7,8 @@ $cmd = "acxelin-qreadiness"
 $title = "Acxelin QReadiness"
 $menuItems = @(, @("QReadiness Console", "console"))  # Start Menu entries: name, arguments
 $app = $null  # the arguments that make the product add its desktop app to the Start Menu
-$old = "acxelin-$Product"  # the 1.x name, still installed
+$old = @("acxelin-$Product")  # earlier command names, still installed
+$oldMenuItems = @()  # Start Menu entries of earlier releases
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = if ($env:ACXELIN_PREFIX) { $env:ACXELIN_PREFIX } else { Join-Path $env:LOCALAPPDATA "Acxelin" }
 $home_ = Join-Path $root $Product
@@ -48,7 +49,7 @@ if ($Uninstall) {
   }
   Remove-Install
   Remove-Item -Recurse -Force "$home_.old" -ErrorAction SilentlyContinue
-  Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd"), (Join-Path $bin "$cmd.exe"), (Join-Path $bin "$old.exe") -ErrorAction SilentlyContinue
+  foreach ($c in @($cmd) + $old) { Remove-Item -Force (Join-Path $bin "$c.cmd"), (Join-Path $bin "$c.exe") -ErrorAction SilentlyContinue }
   foreach ($m in $menuItems) { Remove-Item -Force (Join-Path $menu "$($m[0]).lnk") -ErrorAction SilentlyContinue }
   if ((Test-Path $menu) -and -not (Get-ChildItem $menu)) { Remove-Item $menu }
   if ((Test-Path $bin) -and -not (Get-ChildItem $bin)) {
@@ -131,7 +132,7 @@ if ($env:LOCALAPPDATA -and $exeDir.StartsWith("$env:LOCALAPPDATA\", "OrdinalIgno
 if ($exeDir -match "[^\x00-\x7F]") { $exeDir = (New-Object -ComObject Scripting.FileSystemObject).GetFolder((Join-Path $home_ "Scripts")).ShortPath }
 $wrapper = @("@echo off")
 if ($env:ACXELIN_OPENSSL) { $wrapper += "if not defined ACXELIN_OPENSSL set `"ACXELIN_OPENSSL=$env:ACXELIN_OPENSSL`"" }
-foreach ($c in @($cmd, $old)) {
+foreach ($c in @($cmd) + $old) {
   if (Test-Path (Join-Path $home_ "Scripts\$c.exe")) {
     Set-Content -Path (Join-Path $bin "$c.cmd") -Value ($wrapper + "`"$exeDir\$c.exe`" %*") -Encoding Oem
     # The launcher itself too, for programs that start a command without a shell (MCP clients): it finds its Python by full path.
@@ -142,6 +143,7 @@ foreach ($c in @($cmd, $old)) {
 # Start Menu entries
 if ($menuItems.Count) {
   New-Item -ItemType Directory -Force -Path $menu | Out-Null
+  foreach ($m in $oldMenuItems) { Remove-Item -Force (Join-Path $menu "$m.lnk") -ErrorAction SilentlyContinue }
   $shell = New-Object -ComObject WScript.Shell
   foreach ($m in $menuItems) {
     $link = $shell.CreateShortcut((Join-Path $menu "$($m[0]).lnk"))

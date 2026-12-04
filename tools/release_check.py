@@ -1,6 +1,6 @@
 """Gate a release: python tools/release_check.py TAG
 
-The tag (core-v1.0.0, qguard-v1.0.0, qvpn-v1.0.0, qreadiness-v1.0.0) must match the version in that package's pyproject.toml and a heading in
+The tag (core-v1.0.0, qguard-v1.0.0, qipvpn-v2.2.0, qreadiness-v1.0.0, qverify-v0.3.0) must match the version in that package's pyproject.toml and a heading in
 its CHANGELOG.md, and a product's acxelin-core range must include a core version that was already released (a core-v* tag).
 """
 import re
@@ -14,9 +14,9 @@ from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = {"core": ROOT / "core", "qguard": ROOT / "products/tls", "qreadiness": ROOT / "products/readiness",
-           "qvpn": ROOT / "products/vpn", "qverify": ROOT / "products/verify"}
+           "qipvpn": ROOT / "products/vpn", "qverify": ROOT / "products/verify"}
 TITLES = {"core": "Acxelin Core", "qguard": "Acxelin QGuard", "qreadiness": "Acxelin QReadiness",
-          "qvpn": "Acxelin QVPN", "qverify": "Acxelin QVerify"}
+          "qipvpn": "Acxelin QIPVPN", "qverify": "Acxelin QVerify"}
 
 
 def parse_tag(tag):

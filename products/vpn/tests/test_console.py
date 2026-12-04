@@ -18,7 +18,7 @@ PASS = "vpn-ca-pass-31c9"
 
 
 class Status:
-    """A running site or gateway's /status, as `acxelin-qvpn up` and `acxelin-qvpn gateway` serve it with metrics on."""
+    """A running site or gateway's /status, as `acxelin-qipvpn up` and `acxelin-qipvpn gateway` serve it with metrics on."""
     def __init__(self, data):
         self.data = data
         outer = self
@@ -312,7 +312,7 @@ def test_the_console_listens_on_loopback_and_the_page_carries_no_cookie(home):
         c.request("GET", "/", headers={"Host": f"127.0.0.1:{srv.server_address[1]}"})
         r = c.getresponse()
         page = r.read().decode()
-        assert r.status == 200 and "Set-Cookie" not in dict(r.getheaders()) and "Acxelin QVPN" in page
+        assert r.status == 200 and "Set-Cookie" not in dict(r.getheaders()) and "Acxelin QIPVPN" in page
         assert all(t in page for t in ("Sites", "People", "Health"))
     finally:
         srv.shutdown()
@@ -332,7 +332,7 @@ def test_the_gateways_name_is_all_an_administrator_types_and_invitations_use_ope
 
 
 def test_a_gateway_made_by_setup_needs_nothing_typed(tmp_path):
-    """`acxelin-qvpn setup` writes gateway.toml next to the CA: the console reads it, so invitations and who is connected work at once."""
+    """`acxelin-qipvpn setup` writes gateway.toml next to the CA: the console reads it, so invitations and who is connected work at once."""
     from acxelin_vpn import setup
     conf = setup.gateway(tmp_path / "vpn", "vpn.acme.example", passphrase=PASS.encode())
     a = console.VPNConsole(tmp_path / "console", conf.parent / "pki")
@@ -345,7 +345,7 @@ def test_a_gateway_made_by_setup_needs_nothing_typed(tmp_path):
 
 
 def test_1x_settings_pointing_at_a_wireguard_gateway_invite_nobody_until_the_openvpn_gateway_is_named(app, home):
-    """Settings saved by 1.x (enrollment and gateway only, a WireGuard gateway): QVPN 2.0 cannot connect there, so the console
+    """Settings saved by 1.x (enrollment and gateway only, a WireGuard gateway): QIPVPN cannot connect there, so the console
     asks for the OpenVPN gateway's name instead of writing an invitation nobody can use."""
     unlocked(app)
     (home / "settings.json").write_text(json.dumps({"enroll": "https://ca.example:9443", "gateway": "vpn.example:7444", "server_name": None}))

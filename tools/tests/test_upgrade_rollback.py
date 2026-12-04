@@ -156,7 +156,7 @@ def old_vpn(tmp_path_factory):
 
 
 def test_a_1x_invitation_still_reads_in_1x_and_2_0_refuses_it_saying_what_to_do(old_vpn, tmp_path):
-    """QVPN 2.0 removed WireGuard remote access: a 1.x (WireGuard) invitation keeps working with the release that made it, and the
+    """QIPVPN removed WireGuard remote access: a 1.x (WireGuard) invitation keeps working with the release that made it, and the
     new one refuses it in one line that says to ask for an OpenVPN invitation, instead of misreading it."""
     f = tmp_path / "x.acxinvite"
     f.write_text(json.dumps(INVITE), encoding="utf-8")

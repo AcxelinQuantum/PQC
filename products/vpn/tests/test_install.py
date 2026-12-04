@@ -1,4 +1,4 @@
-"""The built-wheel install test: Acxelin QVPN's wheels installed into a fresh environment outside the repository, with no index
+"""The built-wheel install test: Acxelin QIPVPN's wheels installed into a fresh environment outside the repository, with no index
 and no editable installs, then a CA, an invitation and the console from the installed copy. Slow; runs when
 ACXELIN_INSTALL_TEST=1 (always in CI)."""
 import json
@@ -28,13 +28,13 @@ def test_wheels_install_alone_and_the_product_works(tmp_path):
     bin_ = env_dir / ("Scripts" if os.name == "nt" else "bin")
     clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")}
     run = lambda *cmd: subprocess.run(cmd, cwd=tmp_path, env=clean, capture_output=True, text=True, check=True)
-    run(str(bin_ / "python"), "-m", "pip", "install", "--quiet", "--no-index", "--find-links", str(house), "acxelin-qvpn[vpn]")
+    run(str(bin_ / "python"), "-m", "pip", "install", "--quiet", "--no-index", "--find-links", str(house), "acxelin-qipvpn[vpn]")
     installed = {d["name"].lower(): d for d in json.loads(run(str(bin_ / "python"), "-m", "pip", "list", "--format", "json", "-v").stdout)}
-    assert {"acxelin-qvpn", "acxelin-core", "vici"} <= set(installed)
+    assert {"acxelin-qipvpn", "acxelin-core", "vici"} <= set(installed)
     assert not any("editable_project_location" in d for d in installed.values())
     assert not set(installed) & {"acxelin-qreadiness", "acxelin-qguard"}
-    cli = str(bin_ / "acxelin-qvpn")
-    assert run(cli, "--version").stdout.strip() == f"acxelin-qvpn {__version__}"
+    cli = str(bin_ / "acxelin-qipvpn")
+    assert run(cli, "--version").stdout.strip() == f"acxelin-qipvpn {__version__}"
     doctor = subprocess.run([cli, "doctor", "--json"], cwd=tmp_path, env=clean, capture_output=True, text=True)
     assert doctor.returncode in (0, 3), doctor.stderr  # 3: this machine's OpenSSL is older than 3.5, and doctor says so
     assert json.loads(doctor.stdout)["checks"][0]["product"] == "key agreement"
@@ -58,7 +58,7 @@ def test_wheels_install_alone_and_the_product_works(tmp_path):
                 time.sleep(0.1)
         else:
             raise AssertionError("the console did not start")
-        assert "Acxelin QVPN" in page and "data:font/woff2;base64," in page and "sessionStorage" in page
+        assert "Acxelin QIPVPN" in page and "data:font/woff2;base64," in page and "sessionStorage" in page
         with pytest.raises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=2)
         assert refused.value.code == 401
@@ -112,7 +112,7 @@ def test_reinstalling_over_a_running_console_stops_it_and_keeps_its_settings(tmp
         env["PATH"] = f"{Path(sys.executable).parent}:/usr/bin:/bin"
     (tmp_path / "appdata").mkdir()
     install = (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)] if os.name == "nt" else ["sh", str(script)])
-    command = [str(tmp_path / "bin" / "acxelin-qvpn.cmd")] if os.name == "nt" else [str(tmp_path / "bin" / "acxelin-qvpn")]
+    command = [str(tmp_path / "bin" / "acxelin-qipvpn.cmd")] if os.name == "nt" else [str(tmp_path / "bin" / "acxelin-qipvpn")]
     saved_path = None
     if os.name == "nt":  # install.ps1 adds its bin folder to this account's PATH: put the real one back afterwards
         import winreg
@@ -130,12 +130,12 @@ def test_reinstalling_over_a_running_console_stops_it_and_keeps_its_settings(tmp
 
         r = subprocess.run(install, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=900)
         assert r.returncode == 0, r.stdout + r.stderr
-        assert "Closing Acxelin QVPN" in r.stdout, r.stdout
+        assert "Closing Acxelin QIPVPN" in r.stdout, r.stdout
         first.proc.wait(60)  # stopped by the installer, not by this test
         with pytest.raises(OSError):
             urllib.request.urlopen(f"http://127.0.0.1:{first.port}/", timeout=3)
 
-        assert subprocess.run([*command, "--version"], env=env, capture_output=True, text=True).stdout.strip() == f"acxelin-qvpn {__version__}"
+        assert subprocess.run([*command, "--version"], env=env, capture_output=True, text=True).stdout.strip() == f"acxelin-qipvpn {__version__}"
         second = Console(command, home, env)
         assert (home / "settings.json").read_bytes() == settings
         status, invited = second.call("people/invite", {"name": "bob"})

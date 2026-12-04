@@ -1,6 +1,6 @@
-"""Acxelin QVPN on the desktop: a tray icon that shows whether this computer is protected, and the VPN window.
+"""Acxelin QIPVPN on the desktop: a tray icon that shows whether this computer is protected, and the VPN window.
 
-The tray runs as the person. The part that changes the network is `acxelin-qvpn app`, which the tray starts with
+The tray runs as the person. The part that changes the network is `acxelin-qipvpn app`, which the tray starts with
 administrator rights through the system's own prompt (UAC, polkit, the macOS password dialog) and then talks to over the
 window's loopback API with a key only this account can read. Closing the window or the tray leaves the VPN as it is;
 "Quit" disconnects and stops it. Needs the `desktop` extra (pystray, Pillow)."""
@@ -23,7 +23,7 @@ from acxelin_core.files import write
 from . import __version__, app, platforms
 
 NAME = "Acxelin VPN"  # the autostart entry's name; kept so upgrades replace it instead of adding a second
-TITLE = "Acxelin QVPN"
+TITLE = "Acxelin QIPVPN"
 TONES = {"protected": "#26734d", "connecting": "#c98a00", "not_protected": "#b3431f"}
 WORDS = {"protected": "Protected", "connecting": "Connecting", "not_protected": "Not protected", "disconnected": "Disconnected", "none": "Not set up", "stopped": "VPN service not running"}
 
@@ -113,7 +113,7 @@ def python():
 
 
 def entry():
-    """How to start Acxelin QVPN: the packaged app's own program, or this Python with `-m acxelin_vpn`."""
+    """How to start Acxelin QIPVPN: the packaged app's own program, or this Python with `-m acxelin_vpn`."""
     return [sys.executable] if getattr(sys, "frozen", False) else [python(), "-m", "acxelin_vpn"]
 
 
@@ -125,12 +125,12 @@ def elevated(command):
         script = shlex.join(command) + " >/dev/null 2>&1 &"
         return ["osascript", "-e", f'do shell script "{script.replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}" with administrator privileges']
     if not shutil.which("pkexec"):
-        raise ValueError("this desktop has no administrator prompt (polkit's pkexec); start the VPN service with `sudo acxelin-qvpn app` instead")
+        raise ValueError("this desktop has no administrator prompt (polkit's pkexec); start the VPN service with `sudo acxelin-qipvpn app` instead")
     return ["pkexec", *command]
 
 
 def start_service(command, apply):
-    """Start `acxelin-qvpn app` in the background, through the administrator prompt when it will change the network. That prompt is
+    """Start `acxelin-qipvpn app` in the background, through the administrator prompt when it will change the network. That prompt is
     only used for code an ordinary user cannot change (`platforms.require_protected_code`), checked before any prompt appears."""
     from .join import administrator
     if not apply or administrator():
@@ -179,7 +179,7 @@ class Tray:
             console = Path(sys.executable).with_name("python.exe")
             subprocess.Popen([str(console), "-m", "acxelin_vpn", "update"], creationflags=subprocess.CREATE_NEW_CONSOLE)
         else:
-            self.notify(f"Run `acxelin-qvpn update` in a terminal to install {self.latest}.")
+            self.notify(f"Run `acxelin-qipvpn update` in a terminal to install {self.latest}.")
 
     @staticmethod
     def load(path):
@@ -358,7 +358,7 @@ def autostart(enable=None):
 
 
 def launcher(remove=False):
-    """Add Acxelin QVPN to the Start menu, Applications or the desktop's application list (or remove it); returns its path."""
+    """Add Acxelin QIPVPN to the Start menu, Applications or the desktop's application list (or remove it); returns its path."""
     command = [*entry(), "desktop"]
     exe, args = command[0], subprocess.list2cmdline(command[1:]) if os.name == "nt" else shlex.join(command[1:])
     icons = folder()
@@ -404,7 +404,7 @@ def main(invitation=None, interface="qvpn", apply=True, background=False):
     try:
         import PIL, pystray  # noqa: F401
     except ImportError:
-        raise ImportError('the desktop app needs its tray part: run the QVPN installer again, which includes it (or use `acxelin-qvpn app` for the window in your browser)') from None
+        raise ImportError('the desktop app needs its tray part: run the QIPVPN installer again, which includes it (or use `acxelin-qipvpn app` for the window in your browser)') from None
     tray = Tray(invitation, interface, apply)
     held, _ = app.claim(tray.folder, f"{interface}.desktop")
     if not held:

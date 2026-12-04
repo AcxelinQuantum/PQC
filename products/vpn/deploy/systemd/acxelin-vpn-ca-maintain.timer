@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Acxelin QVPN CA maintenance
+Description=Daily Acxelin QIPVPN CA maintenance
 
 [Timer]
 OnCalendar=daily

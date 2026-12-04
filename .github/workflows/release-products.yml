@@ -1,14 +1,14 @@
 name: release-products
-# One release per product: push core-vX.Y.Z, qguard-vX.Y.Z, qvpn-vX.Y.Z or qreadiness-vX.Y.Z. Core goes first; tools/release_check.py refuses a
+# One release per product: push core-vX.Y.Z, qguard-vX.Y.Z, qipvpn-vX.Y.Z, qreadiness-vX.Y.Z or qverify-vX.Y.Z. Core goes first; tools/release_check.py refuses a
 # product whose acxelin-core range has no released core in it.
-# A dry run (Actions > release-products > Run workflow, or `gh workflow run release-products.yml -f tag=qvpn-v2.0.0`) builds, signs and
+# A dry run (Actions > release-products > Run workflow, or `gh workflow run release-products.yml -f tag=qipvpn-v2.2.0`) builds, signs and
 # checks everything a release would, keeps it as workflow artifacts, and publishes nothing: no tag, release, image or attestation.
 on:
   push:
-    tags: ["core-v*", "qguard-v*", "qvpn-v*", "qreadiness-v*", "qverify-v*"]
+    tags: ["core-v*", "qguard-v*", "qipvpn-v*", "qreadiness-v*", "qverify-v*"]
   workflow_dispatch:
     inputs:
-      tag: {description: "the release to rehearse, such as qvpn-v2.0.0", required: true}
+      tag: {description: "the release to rehearse, such as qipvpn-v2.2.0", required: true}
 permissions:
   contents: read
 env:
@@ -154,6 +154,18 @@ jobs:
           else
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" "acxelin-$PRODUCT-$VERSION-wheelhouse.tar.gz" $sig SHA256SUMS "acxelin-$PRODUCT-$VERSION.cdx.json" --title "$TITLE $VERSION" --notes-file notes.md
           fi
+      - name: The same release under QVPN's name, so `acxelin-qvpn update` on 2.1 finds it (QVPN was renamed QIPVPN in 2.2)
+        if: env.DRY != 'true' && env.PRODUCT == 'qipvpn' && env.RELEASE_SIGNING_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old="acxelin-qvpn-$VERSION-wheelhouse" && mkdir bridge && cp -r "acxelin-$PRODUCT-$VERSION-wheelhouse" "bridge/$old" && cd bridge
+          tar czf "$old.tar.gz" "$old" && python ../tools/sign_release.py sign "$old.tar.gz" && python ../tools/sign_release.py verify "$old.tar.gz"
+          { sha256sum "$old.tar.gz" "$old.tar.gz.sig"; find "$old" -type f | LC_ALL=C sort | xargs sha256sum; } > SHA256SUMS
+          python ../tools/verify_release.py SHA256SUMS .
+          printf 'Acxelin QVPN is now Acxelin QIPVPN. This copy of [qipvpn-v%s](../qipvpn-v%s) lets `acxelin-qvpn update` on QVPN 2.1 install it; later releases are tagged qipvpn-v only.
+' "$VERSION" "$VERSION" > notes.md
+          gh release view "qvpn-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1             || gh release create "qvpn-v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "$old.tar.gz" "$old.tar.gz.sig" SHA256SUMS --title "Acxelin QVPN $VERSION (now QIPVPN)" --notes-file notes.md
   image:
     needs: [gate, build]
     if: needs.gate.outputs.product != 'core'
@@ -188,9 +200,9 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
   installers:
-    # Acxelin QVPN's desktop app: the Windows Setup, the macOS disk image and the Linux package, each installed and checked before upload
+    # Acxelin QIPVPN's desktop app: the Windows Setup, the macOS disk image and the Linux package, each installed and checked before upload
     needs: [gate, build]
-    if: needs.gate.outputs.product == 'qvpn'
+    if: needs.gate.outputs.product == 'qipvpn'
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
@@ -232,6 +244,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh release download "$TAG" -R "$REPO" -p SHA256SUMS -p "Acxelin-QVPN-*" -p "acxelin-vpn_*"
-          sha256sum Acxelin-QVPN-* acxelin-vpn_* >> SHA256SUMS
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS -p "Acxelin-QIPVPN-*" -p "acxelin-vpn_*"
+          sha256sum Acxelin-QIPVPN-* acxelin-vpn_* >> SHA256SUMS
           gh release upload "$TAG" -R "$REPO" SHA256SUMS --clobber

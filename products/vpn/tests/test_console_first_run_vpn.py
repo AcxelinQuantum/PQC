@@ -1,4 +1,4 @@
-"""The QVPN console's guided first run, on core's first-run steps: set up the gateway, invite the first person, see them connect.
+"""The QIPVPN console's guided first run, on core's first-run steps: set up the gateway, invite the first person, see them connect.
 Each step is done when its work can be seen; the page cannot tick one off; progress survives a restart; Settings reopens it;
 a console that already has people starts with it closed."""
 import http.client
@@ -51,7 +51,7 @@ def test_steps_follow_the_real_work_resume_and_close_when_done(tmp_path):
     code, out = call(app, "POST", "/api/gateway/setup", {"name": "vpn.acme.example", "routes": ["192.168.10.0/24"], "passphrase": "ca-pass-123456"})
     assert code == 200, out
     assert (tmp_path / "gateway.toml").exists() and (tmp_path / "ca" / "ca.crt").exists()
-    assert "acxelin-qvpn ca serve" in out["next"] and "acxelin-qvpn gateway --config" in out["next"]
+    assert "acxelin-qipvpn ca serve" in out["next"] and "acxelin-qipvpn gateway --config" in out["next"]
     assert run(console.build(tmp_path))["current"] == "invite", "a restarted console resumes"
     code, _ = call(app, "POST", "/api/people/invite", {"name": "alice"})
     assert code == 200 and run(app)["current"] == "connect"
@@ -97,7 +97,7 @@ def test_status_gives_the_page_what_it_needs_for_the_linux_service_command(tmp_p
     s = call(console.build(tmp_path), "GET", "/api/status")[1]
     assert "system" in s and s["configured"] is False
     page = console.page().decode() if isinstance(console.page(), bytes) else console.page()
-    assert 'sudo "$(command -v acxelin-qvpn)" setup ' in page and "--gateway" in page
+    assert 'sudo "$(command -v acxelin-qipvpn)" setup ' in page and "--gateway" in page
     assert "acxFirstRun" in page and "Show getting started again" in page
 
 

@@ -1,10 +1,10 @@
-"""Build the Acxelin QVPN installer for this operating system, or check an installed one.
+"""Build the Acxelin QIPVPN installer for this operating system, or check an installed one.
 
     python products/vpn/packaging/build.py --openssl DIR    Windows: DIR holds libssl-3-x64.dll; macOS: openssl@3's lib folder
     LD_LIBRARY_PATH=DIR python products/vpn/packaging/build.py    Linux: DIR is OpenSSL 3.5's lib folder
     python products/vpn/packaging/build.py smoke PROGRAM     check an installed acxelin-vpn
 
-Writes dist/installers/ (at the repository root): : Acxelin-QVPN-VERSION-Setup.exe (Inno Setup), Acxelin-QVPN-VERSION.dmg, or acxelin-vpn_VERSION_ARCH.deb.
+Writes dist/installers/ (at the repository root): : Acxelin-QIPVPN-VERSION-Setup.exe (Inno Setup), Acxelin-QIPVPN-VERSION.dmg, or acxelin-vpn_VERSION_ARCH.deb.
 Needs PyInstaller and the desktop extra; on Windows, Inno Setup 6 and internet access for OpenVPN's installer. The installers
 are not code-signed."""
 import argparse
@@ -38,7 +38,7 @@ OPENVPN_MSI = ("https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.9-I0
 OPENVPN_SOURCE = ("https://swupdate.openvpn.org/community/releases/openvpn-2.7.9.tar.gz",
                   "c42a6ed892ddfe2d6e3317a5040f19bec5827564affb2fe3f2b3904a94daacb1")
 OPENVPN_FEATURES = "OpenVPN,Drivers,Drivers.OvpnDco,Drivers.TAPWindows6"  # the MSI's Feature table: openvpn.exe, its service, both drivers
-OPENVPN_NOTICE = f"""OpenVPN {OPENVPN}, included with the Acxelin QVPN Setup for Windows
+OPENVPN_NOTICE = f"""OpenVPN {OPENVPN}, included with the Acxelin QIPVPN Setup for Windows
 
 The Setup carries OpenVPN's own Windows installer, {OPENVPN_MSI[0].rsplit('/', 1)[1]}, exactly as OpenVPN Inc. publishes and
 signs it (SHA-256 {OPENVPN_MSI[1]}), and runs it only when OpenVPN 2.7 or newer is not installed. Acxelin Quantum did not
@@ -158,14 +158,14 @@ def bundle(libs):
 ISS = r'''#define Version "{version}"
 [Setup]
 AppId={{{{6B0F3C1E-5A7D-4E2B-9C8A-ACE1A1B00001}}
-AppName=Acxelin QVPN
+AppName=Acxelin QIPVPN
 AppVersion={{#Version}}
 AppPublisher=Acxelin Quantum
 AppPublisherURL=https://acxelinquantum.github.io/PQC/
 DefaultDirName={{autopf}}\Acxelin VPN
 DisableProgramGroupPage=yes
 OutputDir={out}
-OutputBaseFilename=Acxelin-QVPN-{{#Version}}-Setup
+OutputBaseFilename=Acxelin-QIPVPN-{{#Version}}-Setup
 SetupIconFile={icon}
 UninstallDisplayIcon={{app}}\Acxelin VPN.exe
 Compression=lzma2
@@ -177,7 +177,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 
 [Tasks]
-Name: "startatlogin"; Description: "Show Acxelin QVPN in the tray when I log in"
+Name: "startatlogin"; Description: "Show Acxelin QIPVPN in the tray when I log in"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
@@ -188,16 +188,18 @@ Source: "{openvpn}\licence\*"; DestDir: "{{app}}\OpenVPN"; Flags: ignoreversion
 [InstallDelete]
 Type: files; Name: "{{autoprograms}}\Acxelin VPN.lnk"
 Type: files; Name: "{{autodesktop}}\Acxelin VPN.lnk"
+Type: files; Name: "{{autoprograms}}\Acxelin QVPN.lnk"
+Type: files; Name: "{{autodesktop}}\Acxelin QVPN.lnk"
 
 [Icons]
-Name: "{{autoprograms}}\Acxelin QVPN"; Filename: "{{app}}\Acxelin VPN.exe"
-Name: "{{autodesktop}}\Acxelin QVPN"; Filename: "{{app}}\Acxelin VPN.exe"; Tasks: desktopicon
+Name: "{{autoprograms}}\Acxelin QIPVPN"; Filename: "{{app}}\Acxelin VPN.exe"
+Name: "{{autodesktop}}\Acxelin QIPVPN"; Filename: "{{app}}\Acxelin VPN.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Acxelin VPN"; ValueData: """{{app}}\Acxelin VPN.exe"" desktop --background"; Tasks: startatlogin; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{{app}}\Acxelin VPN.exe"; Description: "Open Acxelin QVPN"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{{app}}\Acxelin VPN.exe"; Description: "Open Acxelin QIPVPN"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{{sys}}\taskkill.exe"; Parameters: "/F /IM ""Acxelin VPN.exe"""; Flags: runhidden; RunOnceId: "StopAcxelinVPN"
@@ -217,11 +219,11 @@ end;
 procedure InitializeWizard();
 begin
   OpenVPNPage := CreateOutputMsgPage(wpSelectTasks, 'OpenVPN {openvpn_version}',
-    'Acxelin QVPN connects with OpenVPN, which this Setup installs for you.',
+    'Acxelin QIPVPN connects with OpenVPN, which this Setup installs for you.',
     'OpenVPN 2.7 or newer is not installed on this computer. This Setup includes OpenVPN''s own installer, unchanged and signed ' +
-    'by OpenVPN Inc., and runs it after Acxelin QVPN: it adds OpenVPN {openvpn_version} and its network drivers. OpenVPN is ' +
+    'by OpenVPN Inc., and runs it after Acxelin QIPVPN: it adds OpenVPN {openvpn_version} and its network drivers. OpenVPN is ' +
     'free software from OpenVPN Inc. under the GNU GPL version 2; its licence and where to get its source are in the OpenVPN ' +
-    'folder of Acxelin QVPN''s install folder. OpenVPN stays installed if you remove Acxelin QVPN; remove it in Settings > Apps.');
+    'folder of Acxelin QIPVPN''s install folder. OpenVPN stays installed if you remove Acxelin QIPVPN; remove it in Settings > Apps.');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -264,7 +266,7 @@ def windows(folder, out):
     script.write_text(ISS.format(version=__version__, out=out, icon=BUILD / "acxelin-vpn.ico", bundle=folder / NAME, openvpn=openvpn_files(),
                                  openvpn_version=OPENVPN, openvpn_features=OPENVPN_FEATURES), encoding="utf-8")
     run(iscc, "/Q", script)
-    return out / f"Acxelin-QVPN-{__version__}-Setup.exe"
+    return out / f"Acxelin-QIPVPN-{__version__}-Setup.exe"
 
 
 def macos(folder, out):
@@ -273,9 +275,9 @@ def macos(folder, out):
     stage.mkdir(parents=True)
     run("ditto", folder / f"{NAME}.app", stage / f"{NAME}.app")
     (stage / "Applications").symlink_to("/Applications")
-    (stage / "Before you connect.txt").write_text("Acxelin QVPN connects with OpenVPN 2.7, which is installed separately: brew install openvpn, "
+    (stage / "Before you connect.txt").write_text("Acxelin QIPVPN connects with OpenVPN 2.7, which is installed separately: brew install openvpn, "
                                                   "or Tunnelblick from https://tunnelblick.net/.\n", encoding="utf-8")
-    dmg = out / f"Acxelin-QVPN-{__version__}.dmg"
+    dmg = out / f"Acxelin-QIPVPN-{__version__}.dmg"
     dmg.unlink(missing_ok=True)
     run("hdiutil", "create", "-volname", NAME, "-srcfolder", stage, "-ov", "-format", "UDZO", dmg)
     return dmg
@@ -289,21 +291,21 @@ def linux(folder, out):
     shutil.copytree(folder / NAME, app, symlinks=True)
     (stage / "usr" / "bin").mkdir(parents=True)
     (stage / "usr" / "bin" / "acxelin-vpn").symlink_to("/opt/acxelin-vpn/acxelin-vpn")
-    (stage / "usr" / "bin" / "acxelin-qvpn").symlink_to("/opt/acxelin-vpn/acxelin-vpn")
+    (stage / "usr" / "bin" / "acxelin-qipvpn").symlink_to("/opt/acxelin-vpn/acxelin-vpn")
     icons = stage / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
     icons.mkdir(parents=True)
     shutil.copy2(BUILD / "acxelin-vpn.png", icons / "acxelin-vpn.png")
     apps = stage / "usr" / "share" / "applications"
     apps.mkdir(parents=True)
     (apps / "acxelin-vpn.desktop").write_text(
-        "[Desktop Entry]\nType=Application\nName=Acxelin QVPN\nComment=Post-quantum VPN: connect, and see whether this computer is protected\n"
+        "[Desktop Entry]\nType=Application\nName=Acxelin QIPVPN\nComment=Post-quantum VPN: connect, and see whether this computer is protected\n"
         'Exec="/opt/acxelin-vpn/Acxelin VPN"\nIcon=acxelin-vpn\nTerminal=false\nCategories=Network;Security;\n', encoding="utf-8")
     (stage / "DEBIAN").mkdir()
     size = sum(f.stat().st_size for f in stage.rglob("*") if f.is_file() and not f.is_symlink()) // 1024
     (stage / "DEBIAN" / "control").write_text(
         f"Package: acxelin-vpn\nVersion: {__version__}\nArchitecture: {arch}\nMaintainer: Acxelin Quantum <noreply@acxelin.example>\n"
         f"Installed-Size: {size}\nDepends: openvpn (>= 2.7), pkexec | policykit-1\nSection: net\nPriority: optional\n"
-        "Homepage: https://acxelinquantum.github.io/PQC/\nDescription: Acxelin QVPN, the post-quantum VPN client\n"
+        "Homepage: https://acxelinquantum.github.io/PQC/\nDescription: Acxelin QIPVPN, the post-quantum VPN client\n"
         " A tray icon that shows whether this computer is protected, and a window to join from an\n"
         " invitation file, connect and disconnect. OpenSSL 3.5 is included; OpenVPN is not:\n"
         " connecting needs OpenVPN 2.7 or newer (Ubuntu 26.04's openvpn package, or OpenVPN's own\n"

@@ -7,7 +7,7 @@ release. A customer installs only the product that fits their problem.
 |---|---|---|---|
 | **Acxelin QReadiness + CBOM**: find the cryptography in code, configuration, keys and endpoints, write a CycloneDX 1.6 CBOM, and rank what to migrate | [`products/readiness`](products/readiness/README.md) | `acxelin-qreadiness` | 2.0.0 |
 | **Acxelin QGuard** with **QCertificate**: post-quantum TLS 1.3 in front of any TCP service, mutual TLS, and QCertificate, its ML-DSA certificate authority | [`products/tls`](products/tls/README.md) | `acxelin-qguard` | 2.0.0 |
-| **Acxelin QVPN**: site-to-site IPsec with hybrid ML-KEM, OpenVPN remote access and the desktop app | [`products/vpn`](products/vpn/README.md) | `acxelin-qvpn` | 2.0.0 |
+| **Acxelin QIPVPN**: site-to-site IPsec with hybrid ML-KEM, OpenVPN remote access and the desktop app | [`products/vpn`](products/vpn/README.md) | `acxelin-qipvpn` | 2.0.0 |
 | **Acxelin QVerify**: checks TLS endpoints and certificates against post-quantum and CNSA 2.0 policies, and runs approved negative tests, from an AI assistant (MCP) or the command line | [`products/verify`](products/verify/README.md) | `acxelin-qverify` | 0.2.0 |
 
 Start with a product's own README: install (double-click `install.cmd` on Windows, or `sh install.sh`; `acxelin-<product> update` later), first
@@ -33,7 +33,7 @@ core/                 acxelin-core: shared mechanisms only (config, safe files, 
                       signers, EST, the console shell); no product names or policies
 products/readiness/   Acxelin QReadiness + CBOM: src, tests, docs, examples, deploy (Docker), action.yml, installers
 products/tls/         Acxelin QGuard and QCertificate (its CA): src, tests, docs, config, deploy (Docker, systemd), installers
-products/vpn/         Acxelin QVPN: src, tests, docs, config, deploy (gateway image, systemd), packaging (desktop installers), installers
+products/vpn/         Acxelin QIPVPN: src, tests, docs, config, deploy (gateway image, systemd), packaging (desktop installers), installers
 connectors/           the Claude plugin and Codex setup for the QReadiness and QVerify MCP servers, and the listing checklist
 documents/            the release-verification guide and the product film script
 website/              the shared home page and one section per product, built by tools/build_site.py

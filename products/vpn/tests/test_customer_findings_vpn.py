@@ -1,4 +1,4 @@
-"""Problems found by using Acxelin QVPN as a first-time customer would; each test shows the problem fixed."""
+"""Problems found by using Acxelin QIPVPN as a first-time customer would; each test shows the problem fixed."""
 import contextlib
 import io
 import json
@@ -19,7 +19,7 @@ from acxelin_vpn import app, checks, cli, join, setup
 def test_the_printed_next_steps_survive_a_folder_with_spaces(tmp_path):
     folder = tmp_path / "VPN Ops Ünï" / "acxelin-vpn"
     text = setup.next_steps(folder / "gateway.toml", "vpn.acme.example")
-    commands = [line.strip() for line in text.splitlines() if line.strip().startswith("acxelin-qvpn ")]
+    commands = [line.strip() for line in text.splitlines() if line.strip().startswith("acxelin-qipvpn ")]
     assert len(commands) == 3, text
     for line in commands:
         args = shlex.split(line) if os.name != "nt" else line
@@ -102,8 +102,8 @@ def test_v4_a_wrong_invitation_file_says_what_happened_and_what_to_do(tmp_path):
     w = app.App(folder=tmp_path, apply=False)
     for text in ("\x89PNG\r\n\x1a\n", "{}", invitation_text(acxelin_invite=2)):
         status, body = w.handle("POST", "/api/invitation", {"name": "holiday.png", "text": text})
-        assert status == 400 and "holiday.png is not an Acxelin QVPN invitation" in body["error"] and "administrator" in body["error"]
-        assert "acxelin-qvpn invite" not in body["error"], "the person is not the administrator"
+        assert status == 400 and "holiday.png is not an Acxelin QIPVPN invitation" in body["error"] and "administrator" in body["error"]
+        assert "acxelin-qipvpn invite" not in body["error"], "the person is not the administrator"
     assert list(tmp_path.glob("*.acxinvite")) == []
 
 

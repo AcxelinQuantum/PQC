@@ -1,11 +1,11 @@
 [Unit]
-Description=Acxelin QVPN remote-access gateway: OpenVPN 2.7, CNSA 2.0 first
+Description=Acxelin QIPVPN remote-access gateway: OpenVPN 2.7, CNSA 2.0 first
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/acxelin-vpn/gateway.toml
 
 [Service]
-ExecStart=/opt/acxelin-vpn/bin/acxelin-qvpn gateway --config /etc/acxelin-vpn/gateway.toml
+ExecStart=/opt/acxelin-vpn/bin/acxelin-qipvpn gateway --config /etc/acxelin-vpn/gateway.toml
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 StateDirectory=acxelin-vpn

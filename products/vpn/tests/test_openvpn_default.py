@@ -36,8 +36,8 @@ def test_doctor_checks_openvpn_and_says_how_to_get_it_on_this_os(no_tools, monke
 def test_on_windows_doctor_and_the_window_say_openvpn_comes_with_the_setup(no_tools, monkeypatch):
     monkeypatch.setattr(platforms, "system", lambda: "Windows")
     row = next(r for r in checks.prerequisites() if r["product"] == "openvpn")
-    assert "included with the Acxelin QVPN Setup" in row["action"], row
-    assert "It is included with the Acxelin QVPN Setup" in (ROOT / "src" / "acxelin_vpn" / "app.html").read_text(encoding="utf-8")
+    assert "included with the Acxelin QIPVPN Setup" in row["action"], row
+    assert "It is included with the Acxelin QIPVPN Setup" in (ROOT / "src" / "acxelin_vpn" / "app.html").read_text(encoding="utf-8")
     for system in ("Darwin", "Linux"):
         assert "Setup" not in openvpn.install_hint(system)
 
@@ -100,9 +100,9 @@ def test_a_1x_wireguard_gateway_file_is_refused_with_what_to_do(tmp_path):
     gateway.write_text('[wireguard]\nname = "vpn.acme"\nendpoint = "vpn.acme:51820"\nkeyring_listen = "0.0.0.0:7444"\n', encoding="utf-8")
     (level, message), = checks.config(gateway)
     assert level == "fail" and "QVPN 1.x WireGuard gateway" in message
-    assert "acxelin-qvpn setup" in checks.config(gateway)[0].action and "new invitation" in checks.config(gateway)[0].action
+    assert "acxelin-qipvpn setup" in checks.config(gateway)[0].action and "new invitation" in checks.config(gateway)[0].action
     code, out = run("gateway", "--config", str(gateway))
-    assert code == 1 and "acxelin-qvpn setup" in out and "new invitation" in out and out.count("\n") == 1, out
+    assert code == 1 and "acxelin-qipvpn setup" in out and "new invitation" in out and out.count("\n") == 1, out
     with pytest.raises(ValueError, match="no \\[site\\] or \\[openvpn\\] section"):
         from acxelin_vpn import inventory
         inventory.cbom([gateway])
@@ -113,7 +113,7 @@ def test_join_without_openvpn_says_where_to_get_it(monkeypatch):
     monkeypatch.setattr(openvpn, "find_openvpn", lambda: None)
     monkeypatch.setattr(platforms, "system", lambda: "Windows")
     with pytest.raises(ValueError, match=re.escape("https://openvpn.net/community-downloads/")):
-        join.preflight("acxelin-qvpn join a.acxinvite")
+        join.preflight("acxelin-qipvpn join a.acxinvite")
 
 
 @pytest.fixture

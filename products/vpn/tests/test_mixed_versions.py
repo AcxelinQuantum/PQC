@@ -24,7 +24,7 @@ from acxelin_vpn import Peer, Site, agreement, controller
 from acxelin_vpn.policies import policy_for
 from support_vpn import REASON
 
-RELEASE, WHEELHOUSE = "qvpn-v1.3.0", "acxelin-qvpn-1.3.0-wheelhouse.tar.gz"
+RELEASE, WHEELHOUSE = "qvpn-v1.3.0", "acxelin-qipvpn-1.3.0-wheelhouse.tar.gz"
 CACHE = Path(tempfile.gettempdir()) / "acxelin-test-qvpn-1.3.0"
 OLD = r'''
 import json, sys
@@ -103,7 +103,7 @@ def old():
             t.extractall(CACHE, filter="data")
         subprocess.run([sys.executable, "-m", "venv", "--clear", str(venv)], check=True, timeout=300)
         subprocess.run([str(python), "-m", "pip", "install", "-q", "--no-index", "--find-links", str(CACHE / WHEELHOUSE.removesuffix(".tar.gz")),
-                        "acxelin-qvpn==1.3.0"], check=True, timeout=600, env=environment())
+                        "acxelin-qipvpn==1.3.0"], check=True, timeout=600, env=environment())
     return python
 
 

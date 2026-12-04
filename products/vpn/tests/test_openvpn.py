@@ -1,4 +1,4 @@
-"""OpenVPN remote access (QVPN 2.0's only remote access): CNSA 2.0 first, 1.x computers still admitted, everything decided by the gateway."""
+"""OpenVPN remote access (QIPVPN's only remote access): CNSA 2.0 first, 1.x computers still admitted, everything decided by the gateway."""
 import os
 import shutil
 import socket
@@ -514,13 +514,13 @@ def test_invite_then_join_enrolls_and_writes_the_openvpn_profile_in_one_step(tmp
     try:
         code, text = run("invite", "bob", "--dir", str(ca.root), "--enroll", f"https://localhost:{srv.port}", "--gateway", "vpn.acme:1194",
                          "--out", str(invite))
-        assert code == 0 and "acxelin-qvpn join laptop.acxinvite" in text, text
+        assert code == 0 and "acxelin-qipvpn join laptop.acxinvite" in text, text
         good = invite.read_text()
         assert (json.loads(good)["transport"], json.loads(good)["gateway_name"]) == ("openvpn", "vpn.acme")
         os.environ["ACXELIN_TEST_PW"] = "device pass"
         for name, change, words in (("tampered", lambda i: i | {"ca_fingerprint": "00" * 32}, "do not trust"),
                                     ("expired", lambda i: i | {"expires": "2020-01-01T00:00:00+00:00"}, "expired"),
-                                    ("malformed", lambda i: {"name": "x"}, "not an Acxelin QVPN invitation")):
+                                    ("malformed", lambda i: {"name": "x"}, "not an Acxelin QIPVPN invitation")):
             bad = tmp_path / f"{name}.acxinvite"
             bad.write_text(json.dumps(change(json.loads(good))))
             code, text = run("join", str(bad), "--no-apply", "--key-passphrase-env", "ACXELIN_TEST_PW")

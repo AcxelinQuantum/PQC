@@ -7,7 +7,7 @@ cuts it off. (People's computers connect over OpenVPN; the OpenVPN tests show th
     sudo python products/vpn/demo.py            # pauses before each step; press Enter to go on
     sudo python products/vpn/demo.py --auto     # runs straight through and checks every result
 
-Needs Linux, root, iproute2, acxelin-qvpn with OpenSSL 3.5+ and strongSwan 6.0.2+ (set ACXELIN_STRONGSWAN to its install
+Needs Linux, root, iproute2, acxelin-qipvpn with OpenSSL 3.5+ and strongSwan 6.0.2+ (set ACXELIN_STRONGSWAN to its install
 prefix if charon is not in /usr/lib/ipsec).
 """
 import argparse
@@ -21,8 +21,8 @@ import textwrap
 import time
 from pathlib import Path
 
-# The certificate authority's commands come with Acxelin QVPN.
-CA = "acxelin-qvpn"
+# The certificate authority's commands come with Acxelin QIPVPN.
+CA = "acxelin-qipvpn"
 
 HQ, BRANCH = "dbk-hq", "dbk-branch"
 PLACES = {HQ: "headquarters", BRANCH: "branch 0417", None: "CA"}
@@ -94,10 +94,10 @@ class Demo:
 
 
 class VPNDemo(Demo):
-    def at(self, ns, *args, expect=0, contains=(), tool="acxelin-qvpn"):
+    def at(self, ns, *args, expect=0, contains=(), tool="acxelin-qipvpn"):
         """Run a command at one place, printed as the person there would type it."""
         tool = CA if args[:1] == ("ca",) else tool
-        cmd = [sys.executable, "-m", "acxelin_vpn", *map(str, args)] if tool == "acxelin-qvpn" else [tool, *map(str, args)]
+        cmd = [sys.executable, "-m", "acxelin_vpn", *map(str, args)] if tool == "acxelin-qipvpn" else [tool, *map(str, args)]
         shown = " ".join(f'"{a}"' if " " in str(a) else str(a) for a in args)
         print(f"\n[{PLACES[ns]}] $ {tool} {shown}")
         return self.attempt(lambda: subprocess.run(["ip", "netns", "exec", ns, *cmd] if ns else cmd, cwd=self.work, capture_output=True,
@@ -191,7 +191,7 @@ def branch_part(d, charon):
     print("\n  Start the controller at each site; the branch dials headquarters.")
     d.spawn(HQ, "vpn-hq", sys.executable, "-m", "acxelin_vpn", "up", "--config", "hq.toml")
     d.spawn(BRANCH, "vpn-branch", sys.executable, "-m", "acxelin_vpn", "up", "--config", "branch.toml")
-    print("\n[headquarters] $ acxelin-qvpn up --config hq.toml\n[branch 0417] $ acxelin-qvpn up --config branch.toml")
+    print("\n[headquarters] $ acxelin-qipvpn up --config hq.toml\n[branch 0417] $ acxelin-qipvpn up --config branch.toml")
     status = lambda: sh("ip", "netns", "exec", HQ, sys.executable, "-m", "acxelin_vpn", "status", "--config", str(work / "hq.toml")).stdout
     d.wait(lambda: "ESTABLISHED" in status() and "PPK yes" in status(), "the tunnel did not come up with a PPK")
 
