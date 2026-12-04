@@ -14,9 +14,11 @@ from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = {"core": ROOT / "core", "qguard": ROOT / "products/tls", "qreadiness": ROOT / "products/readiness",
-           "qipvpn": ROOT / "products/vpn", "qverify": ROOT / "products/verify"}
+           "qipvpn": ROOT / "products/vpn", "qverify": ROOT / "products/verify",
+           "qcertificate": ROOT / "products/certificate"}
 TITLES = {"core": "Acxelin Core", "qguard": "Acxelin QGuard", "qreadiness": "Acxelin QReadiness",
-          "qipvpn": "Acxelin QIPVPN", "qverify": "Acxelin QVerify"}
+          "qipvpn": "Acxelin QIPVPN", "qverify": "Acxelin QVerify",
+          "qcertificate": "Acxelin QCertificate"}
 
 
 def parse_tag(tag):

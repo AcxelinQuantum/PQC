@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Acxelin Quantum's post-quantum products, each standalone: QReadiness, QGuard (with QCertificate, its CA), QIPVPN and QVerify. Folders
+Acxelin Quantum's post-quantum products, each standalone: QReadiness, QGuard, QCertificate (the CA), QIPVPN and QVerify. Folders
 and Python modules keep their first names (`products/tls`, `acxelin_tls`); the old commands work through 1.x. The owner
 develops on Windows with PowerShell, prefers minimal code with few comments, wants limits stated honestly and pushes back on
 overclaiming.
@@ -11,9 +11,12 @@ overclaiming.
   console access contract and shell, the OpenSSL 3.5 binding, TLS contexts, CA, CRLs, signers (KMS, signing command), EST.
   No product names, policies or commands.
 - `products/readiness/` (acxelin-qreadiness): QReadiness + CBOM: scan, grade, report, merge, doctor, console.
-- `products/tls/` (acxelin-qguard): QGuard, the TLS/mTLS edge; QCertificate, its CA commands, ACME, console, Docker, systemd.
+- `products/tls/` (acxelin-qguard): QGuard, the TLS/mTLS edge and upgrading servers in place (`upgrade`); console, Docker, systemd.
+  No certificate authority since 3.0: certificates come from QCertificate or any ML-DSA CA; `ca ...` prints the new command.
+- `products/certificate/` (acxelin-qcertificate): QCertificate, the post-quantum CA: issue, renew, revoke, CRL, OCSP, EST,
+  ACME, OIDC enrolment, its own console (port 8903), Docker, systemd. Uses an authority QGuard 2.x made, unchanged.
 - `website/`: a short showcase, served from GitHub Pages at `/PQC/` (`tools/build_site.py`): a home page, and one page per
-  product (`qreadiness/`, `qguard/`, `qvpn/`) with its film (720p, `video/web.py`); every route ends at the contact form.
+  product (`qreadiness/`, `qguard/`, `qipvpn/`) with its film (720p, `video/web.py`); every route ends at the contact form.
   No install or manual content; that ships in each release folder. Screenshots are real product output
   (`tools/capture_screens.py`), checked against the source.
 - `products/vpn/` (acxelin-qipvpn): QIPVPN: site-to-site IPsec (strongSwan), OpenVPN remote access only, the desktop app and its
@@ -46,7 +49,8 @@ overclaiming.
 7. Consoles: loopback only (`--container` in Docker), single-use launch tickets in the URL fragment, session tokens in
    sessionStorage, no cookies, Host and Origin checks, lockout after 10 wrong attempts a minute, no secrets in URLs or logs.
 8. Customer-facing pages use Acxelin's style. Proprietary licence: "© 2026 Acxelin Quantum, all rights reserved".
-9. Releases are per product by tag, core first (`core-vX.Y.Z`, then `qguard-vX.Y.Z`, `qvpn-vX.Y.Z`, `qreadiness-vX.Y.Z`, `qverify-vX.Y.Z`;
+9. Releases are per product by tag, core first (`core-vX.Y.Z`, then `qguard-vX.Y.Z`, `qcertificate-vX.Y.Z`, `qipvpn-vX.Y.Z`, `qreadiness-vX.Y.Z`, `qverify-vX.Y.Z`; QVPN 2.1 and earlier were `qvpn-`, and
+   a QIPVPN release is also published as `qvpn-v` so 2.1 can update;
    1.2/1.3 and earlier were `tls-`, `vpn-`, `readiness-`); the owner decides
    when. PyPI uploads are blocked on purpose.
 10. The mentor's AcxelinPQC repository is a feature reference only; never copy its code.
@@ -55,10 +59,11 @@ overclaiming.
 ## Commands
 
 ```
-pip install -e ./core -e "./products/readiness[crawler,test]" -e "./products/tls[test]" -e "./products/verify[mcp,test]" -e "./products/vpn[vpn,desktop,test]" ruff==0.14.0 playwright==1.56.0
+pip install -e ./core -e "./products/readiness[crawler,test]" -e "./products/tls[test]" -e "./products/verify[mcp,test]" -e "./products/vpn[vpn,desktop,test]" -e "./products/certificate[test]" ruff==0.14.0 playwright==1.56.0
 npm ci --prefix tools/browser
 ruff check .
 python -m pytest -q core/tests products/tls/tests tools/tests
+python -m pytest -q products/certificate/tests
 python -m pytest -q products/readiness/tests website/tests
 python -m pytest -q products/vpn/tests          # run each product's tests separately (same-named test files clash)
 python -m pytest -q products/verify/tests

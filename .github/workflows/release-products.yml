@@ -5,7 +5,7 @@ name: release-products
 # checks everything a release would, keeps it as workflow artifacts, and publishes nothing: no tag, release, image or attestation.
 on:
   push:
-    tags: ["core-v*", "qguard-v*", "qipvpn-v*", "qreadiness-v*", "qverify-v*"]
+    tags: ["core-v*", "qguard-v*", "qipvpn-v*", "qreadiness-v*", "qverify-v*", "qcertificate-v*"]
   workflow_dispatch:
     inputs:
       tag: {description: "the release to rehearse, such as qipvpn-v2.2.0", required: true}

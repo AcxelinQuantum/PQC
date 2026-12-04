@@ -26,6 +26,7 @@ EMAIL = "info@acxelinquantum.com"
 FILMS = {s: f"assets/films/{s}" for s in ("qguard", "qipvpn", "qreadiness")}  # .mp4 (720p), .jpg (poster), .vtt (captions)
 SCREENS = {  # each screenshot and the files that decide what it shows
     "qguard-console.png": [SHELL, "products/tls/src/acxelin_tls/console.html"],
+    "qcertificate-console.png": [SHELL, "products/certificate/src/acxelin_certificate/console.html"],
     "qvpn-console.png": [SHELL, "products/vpn/src/acxelin_vpn/console.html"],
     "qvpn-app.png": [SHELL, "products/vpn/src/acxelin_vpn/app.html"],
     "qreadiness-console.png": [SHELL, "products/readiness/src/acxelin_readiness/console.html"],

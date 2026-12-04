@@ -4,9 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORDS = re.compile(r"\b(she|her|hers|herself|he|him|his|himself)\b", re.I)
-PLACES = ["core/src", "products/tls/src", "products/vpn/src", "products/readiness/src", "products/tls/docs", "products/vpn/docs",
+PLACES = ["core/src", "products/tls/src", "products/certificate/src", "products/certificate/docs", "products/vpn/src", "products/readiness/src", "products/tls/docs", "products/vpn/docs",
           "products/readiness/docs", "website", "documents", "products/tls/config", "products/vpn/config", "products/readiness/config"]
-FILES = ["README.md", "core/CHANGELOG.md"] + [f"products/{p}/{f}" for p in ("tls", "vpn", "readiness") for f in ("README.md", "CHANGELOG.md")]
+FILES = ["README.md", "core/CHANGELOG.md"] + [f"products/{p}/{f}" for p in ("tls", "vpn", "readiness", "certificate") for f in ("README.md", "CHANGELOG.md")]
 SUFFIXES = {".py", ".md", ".html", ".toml", ".js"}
 
 

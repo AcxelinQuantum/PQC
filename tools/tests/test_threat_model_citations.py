@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TESTS = [p for d in ("core/tests", "tools/tests", *(f"products/{x}/tests" for x in ("readiness", "tls", "verify", "vpn"))) for p in (ROOT / d).rglob("test_*.py")]
+TESTS = [p for d in ("core/tests", "tools/tests", *(f"products/{x}/tests" for x in ("readiness", "tls", "verify", "vpn", "certificate"))) for p in (ROOT / d).rglob("test_*.py")]
 CITE = re.compile(r"`((?:[\w./-]*/)?test_\w+(?:\.py)?(?:::\w+)*)`")
 ANY = re.compile(r"`([^`]*(?:::|\btest_)[^`]*)`")
 

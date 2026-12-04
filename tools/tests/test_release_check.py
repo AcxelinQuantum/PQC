@@ -26,7 +26,7 @@ def test_the_tag_must_match_the_packaged_version_and_the_changelog():
         check("qguard", "9.9.9", tags=["core-v1.0.0"])
 
 
-@pytest.mark.parametrize("product", ["qguard", "qipvpn", "qreadiness", "qverify"])
+@pytest.mark.parametrize("product", ["qguard", "qipvpn", "qreadiness", "qverify", "qcertificate"])
 def test_a_product_needs_a_released_core_in_its_range(product):
     for tags in ([], ["core-v1.3.0", "core-v1.4.0", "core-v1.4.1"], ["core-v2.0.0", "core-v2.0.1"], ["core-v3.0.0"]):  # 2.1 brought firstrun
         with pytest.raises(ValueError, match="release core first"):

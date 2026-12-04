@@ -1,6 +1,7 @@
 """The one-command installers: a client runs ./install.sh (Linux, macOS) or install.ps1 (Windows, tested in CI) and gets a
 working command on PATH, from a checkout or offline from a release wheelhouse."""
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -176,14 +177,14 @@ SETTINGS = ("$title = ", "$menuItems = ", "$app = ", "$old = ", "$oldMenuItems =
 
 def test_the_installers_of_every_product_differ_only_in_the_product_name_and_its_shortcuts():
     for name in ("install.sh", "install.ps1", "install.cmd"):
-        a, *rest = ("".join(line for line in (ROOT / f"products/{p}/{name}").read_text().replace(n, "NAME").replace(p, "PRODUCT").splitlines(True)
+        a, *rest = ("".join(line for line in re.sub(rf"\b{p}\b", "PRODUCT", (ROOT / f"products/{p}/{name}").read_text().replace(n, "NAME")).splitlines(True)
                             if not line.startswith(SETTINGS))
-                    for p, n in (("tls", "qguard"), ("readiness", "qreadiness"), ("vpn", "qipvpn"), ("verify", "qverify")))
+                    for p, n in (("tls", "qguard"), ("readiness", "qreadiness"), ("vpn", "qipvpn"), ("verify", "qverify"), ("certificate", "qcertificate")))
         assert all(a == b for b in rest), name
 
 
 def test_windows_customers_double_click_and_the_wrappers_survive_any_user_name():
-    for p in ("tls", "readiness", "vpn", "verify"):
+    for p in ("tls", "readiness", "vpn", "verify", "certificate"):
         cmd = (ROOT / f"products/{p}/install.cmd").read_bytes()
         assert b'-ExecutionPolicy Bypass -File "%~dp0install.ps1" %*' in cmd and b"\r\n" in cmd
         assert "double-click `install.cmd`" in (ROOT / f"products/{p}/README.md").read_text(encoding="utf-8").lower(), p

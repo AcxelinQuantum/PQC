@@ -11,8 +11,9 @@ unfinished or needs a decision, *Part 9* says so.
 | Product | Command | Folder | Version on `main` (unreleased) | Latest release |
 |---|---|---|---|---|
 | QReadiness | `acxelin-qreadiness` | `products/readiness/` | 2.1.0 | `qreadiness-v1.4.0` |
-| QGuard and QCertificate | `acxelin-qguard` | `products/tls/` | 2.1.0 | `qguard-v1.3.0` |
-| QIPVPN | `acxelin-qipvpn` | `products/vpn/` | 2.1.0 | `qvpn-v1.3.0` |
+| QGuard | `acxelin-qguard` | `products/tls/` | 3.0.0 | `qguard-v2.1.1` |
+| QCertificate | `acxelin-qcertificate` | `products/certificate/` | 1.0.0 | none yet |
+| QIPVPN | `acxelin-qipvpn` | `products/vpn/` | 2.2.0 | `qvpn-v2.1.0` |
 | QVerify | `acxelin-qverify` | `products/verify/` | 0.3.0 | none yet |
 | Shared foundation | `acxelin-core` | `core/` | 2.1.0 | `core-v1.3.0` |
 
@@ -224,6 +225,10 @@ console; `readiness_mcp.py` the MCP server.
 | The console | `console.html` with data from `console.py` and `workspace.py`; terminal and console counts must match (a test compares them) |
 
 # Part 4: QGuard and QCertificate
+
+> Since QGuard 3.0, QCertificate is a product of its own (`acxelin-qcertificate`, `products/certificate/`, its own console on port
+> 8903), and QGuard has no certificate authority: it takes the certificates you give it. `acxelin-qguard ca X` is now
+> `acxelin-qcertificate X`. What follows describes both; the console tabs and commands are split as their manuals say.
 
 ## What it is
 

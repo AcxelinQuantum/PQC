@@ -52,7 +52,7 @@ Unchanged on purpose, as Stage 1 measured them:
 | G7 | Expired certificate: silent start | **Fixed.** The edge warns at start; `doctor` fails it | `test_warnings.py` |
 | G8 | Docker image cannot be pulled | **Not fixable in code** (decision 9: owner's GitHub setting). Docs now say to build it | manual section 3 |
 | G9 | Jargon first | **Fixed.** Plain names (protected service, Quantum-safe only, Watching, public certificate for browsers), technical terms under "Technical details" | screenshots `stage3/qguard` |
-| G10 | Export formats | **Partly.** One PEM file with full chain and key added; **PFX not possible** (`cryptography` refuses ML-DSA keys in PKCS#12; corrected in the Stage 2 spec) | `test_console_services::test_download_full_chain_and_key_as_one_pem_file` |
+| G10 | Export formats | **Partly.** One PEM file with full chain and key added; **PFX not possible** (`cryptography` refuses ML-DSA keys in PKCS#12; corrected in the Stage 2 spec) | `test_console::test_download_full_chain_and_key_as_one_pem_file` |
 | G11 | mTLS failures opaque to partners | **Partly.** The manual and console explain it; what a partner's client prints is up to that client | manual Limits |
 | G12 | Errors without a next step | **Fixed.** Port in use, missing files, encrypted key, missing OpenSSL (Windows advice), scheduling advice | `test_messages.py` |
 | G13 | HTTP/2 | **Documented** as a limit (decision 5) | manual |
