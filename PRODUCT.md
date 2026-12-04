@@ -17,8 +17,9 @@ web
 Acxelin Quantum sells post-quantum security products, each standalone, so a customer installs only the one that fits the problem:
 
 - Acxelin QReadiness + CBOM: finds the cryptography an organisation depends on, shows what a quantum computer breaks, ranks what to migrate first, writes a CycloneDX 1.6 CBOM.
-- Acxelin QGuard: post-quantum TLS 1.3 and mutual TLS in front of services that do not change, with QCertificate, its own ML-DSA certificate authority.
-- Acxelin QVPN: post-quantum site-to-site IPsec and OpenVPN remote access with a desktop app.
+- Acxelin QGuard: the servers customers run made post-quantum in place, or post-quantum TLS 1.3 and mutual TLS in front of services that do not change.
+- Acxelin QCertificate: the customer's own ML-DSA certificate authority, a product of its own since QGuard 3.0.
+- Acxelin QIPVPN: post-quantum site-to-site IPsec and OpenVPN remote access with a desktop app.
 
 The website's job: a short showcase that lets a visitor see, within a minute, which product answers their problem and that it really works. Installation and the manual ship in each release folder, not on the site.
 
@@ -41,7 +42,7 @@ Visitors evaluate it at work, often on a laptop between meetings, sometimes on a
 
 ## Brand Commitments
 
-- Name and logo: Acxelin Quantum (`website/assets/acxelin-quantum.svg`); product names Acxelin QReadiness, Acxelin QGuard (with QCertificate), Acxelin QVPN.
+- Name and logo: Acxelin Quantum (`website/assets/acxelin-quantum.svg`); product names Acxelin QReadiness, Acxelin QGuard, Acxelin QCertificate, Acxelin QIPVPN, Acxelin QVerify.
 - Amber is the brand colour; Host Grotesk is the display face (both kept by owner decision).
 - Voice: plain, precise, honest; short sentences; no hype; British spelling.
 - Copyright line: © 2026 Acxelin Quantum, all rights reserved.

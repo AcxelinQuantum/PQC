@@ -4,9 +4,9 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OTHERS = {"acxelin_readiness", "acxelin_tls", "acxelin_vpn", "acxelin_verify"}
+OTHERS = {"acxelin_readiness", "acxelin_tls", "acxelin_vpn", "acxelin_verify", "acxelin_certificate"}
 OWN = {"core": None, "products/readiness": "acxelin_readiness", "products/tls": "acxelin_tls",
-       "products/vpn": "acxelin_vpn", "products/verify": "acxelin_verify"}
+       "products/vpn": "acxelin_vpn", "products/verify": "acxelin_verify", "products/certificate": "acxelin_certificate"}
 
 
 def imports(path):

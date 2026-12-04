@@ -28,6 +28,14 @@ def text_spans(spec):
                 out.append((line["text"], end - l["start"] - line["at"], end - l["start"] - line["at"]))
         elif l["type"] == "close":
             out.append((l["url"], end - l["start"] - 2.1 - 1.4, end - l["start"] - 2.1 - 1.4))
+        elif l["type"] in ("story", "cinema"):
+            if l.get("headline"):
+                h_at = l.get("headlineAt", 0.65)
+                last = h_at + (len(l["headline"].split()) - 1) * l.get("stagger", 0.08)
+                out.append((l["headline"], end - l["start"] - h_at, end - l["start"] - last))
+            if l.get("sub"):
+                s_at = l.get("subAt", 1.4)
+                out.append((l["sub"], end - l["start"] - s_at, end - l["start"] - s_at))
         elif l["type"] == "diagram":
             for it in l["items"]:
                 if it.get("text"):

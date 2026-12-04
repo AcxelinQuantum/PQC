@@ -1,4 +1,4 @@
-"""The Acxelin QVPN administrator console in a real browser: what an administrator does, with axe on every tab in light, dark
+"""The Acxelin QIPVPN administrator console in a real browser: what an administrator does, with axe on every tab in light, dark
 and phone width."""
 import json
 import threading
@@ -216,7 +216,7 @@ def test_a_used_link_says_how_to_open_a_new_one(browser, console):
     assert "#" not in first.url and c.cookies() == []
     second.goto(f"{base}/#{ticket}")
     second.get_by_role("heading", name="This link has expired").wait_for()
-    assert "acxelin-qvpn console" in second.content()
+    assert "acxelin-qipvpn console" in second.content()
     c.close()
 
 
@@ -327,7 +327,7 @@ def test_getting_started_sets_up_the_gateway_then_asks_for_the_first_invitation_
         page.get_by_label("The gateway's name").fill("vpn.acme.example")
         page.get_by_label("Networks behind it").fill("192.168.10.0/24")
         page.get_by_role("button", name="Set up gateway").click()
-        page.get_by_text("acxelin-qvpn ca serve", exact=False).first.wait_for()
+        page.get_by_text("acxelin-qipvpn ca serve", exact=False).first.wait_for()
         assert (home / "gateway.toml").exists()
         page.get_by_role("button", name="Continue").click()
         page.get_by_text("Next: invite the first person").wait_for()

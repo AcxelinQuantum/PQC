@@ -1,6 +1,6 @@
-"""The QGuard console protects services: it writes the settings file the QGuard service reads, shows what each service sees,
-checks connections against public or QCertificate trust, and runs the enrollment a customer needs from day to day."""
-import json
+"""The QGuard console protects services: it writes the settings file the QGuard service reads, with the certificates the
+customer gives it (from QCertificate or any ML-DSA CA; here core's CA stands in), shows what each service sees, and checks
+connections against public trust or a CA file."""
 import socket
 import threading
 import time
@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from acxelin_core import openssl
+from acxelin_core.pki import CA
 
 from acxelin_tls import console as tc
 from acxelin_tls.edge import Edge, load_config, render_config, serve_metrics
@@ -23,8 +24,11 @@ def home(tmp_path):
 
 @pytest.fixture
 def app(home):
+    """The console, and an authority in HOME/ca standing in for QCertificate."""
     a = tc.build(home)
-    call(a, "POST", "/api/ca/create", {"name": "Example Root CA"})
+    ca = CA.init(home / "ca", "Example Root CA")
+    ca.crl(7)
+    a.ca = ca
     return a
 
 
@@ -32,8 +36,21 @@ def call(app, method, path, body=None):
     return app.routes[(method, path)](body or {})[1]
 
 
+def issue(app, host):
+    folder = Path(app.ca.root).parent.parent / "customer-certificates" / host  # outside QGuard's folder, as the customer keeps them
+    if not (folder / "chain.pem").exists():
+        app.ca.issue(host, "server", [host, "127.0.0.1"], out=folder)
+    return str(folder / "chain.pem"), str(folder / "key.pem")
+
+
 def save(app, **kw):
     body = {"kind": "app", "host": "shop.example", "port": 8443, "target": "127.0.0.1:8080"} | kw
+    host = body["host"] if isinstance(body["host"], str) and " " not in body["host"] else "shop.example"
+    if "original" not in kw or "cert" in kw:
+        cert, key = issue(app, host)
+        body = {"cert": cert, "key": key} | body
+    if body.get("mtls") or (body.get("kind") == "partner" and "mtls" not in kw and "original" not in kw):
+        body = {"client_ca": str(app.ca.anchor), "client_crl": str(Path(app.ca.root) / "crl.pem")} | body
     return call(app, "POST", "/api/services/save", body)
 
 
@@ -160,6 +177,7 @@ def test_simultaneous_service_saves_keep_both_routes(app, home, monkeypatch):
     before_write, second_read = threading.Event(), threading.Event()
     first = app.routes[("POST", "/api/services/save")].__self__
     second_app = tc.build(home)
+    second_app.ca = app.ca
     second = second_app.routes[("POST", "/api/services/save")].__self__
     save_settings, read_settings = first._save_settings, second._settings
 
@@ -251,14 +269,6 @@ def test_routes_the_console_does_not_make_are_kept_when_it_saves(app, home):
     assert tunnel["managed"] is False
 
 
-def test_saving_needs_the_ca_unlocked_and_says_so(tmp_path):
-    a = tc.build(tmp_path / "h")
-    call(a, "POST", "/api/ca/create", {"name": "R", "passphrase": "p-123456"})
-    locked = tc.build(tmp_path / "h")
-    with pytest.raises(ValueError, match="unlock"):
-        save(locked)
-
-
 @needs_openssl
 def test_a_running_guard_reports_each_service_including_who_watch_mode_would_refuse(app, home):
     save(app, watch=True)
@@ -302,15 +312,17 @@ def test_the_console_can_run_qguard_on_this_computer_and_stop_it(app, home):
 
 
 @needs_openssl
-def test_check_a_connection_with_qcertificate_or_public_trust(app, home):
+def test_check_a_connection_with_a_ca_file_or_public_trust(app, home):
     from acxelin_core import tls
     from acxelin_core.server import Server
     from acxelin_tls import policies
-    cert = call(app, "POST", "/api/certificates/issue", {"kind": "server", "common_name": "localhost", "names": ["127.0.0.1"], "days": 30})
-    srv = Server(("127.0.0.1", 0), lambda: tls.server_context(policies.policy("strict"), cert["chain"], cert["key"]), lambda c, a: c.recv(timeout=15))  # longer than any client here waits
+    chain, key = issue(app, "localhost")
+    srv = Server(("127.0.0.1", 0), lambda: tls.server_context(policies.policy("strict"), chain, key), lambda c, a: c.recv(timeout=15))  # longer than any client here waits
     srv.start()
     try:
-        ok = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "qcertificate"})
+        with pytest.raises(ValueError, match="authority file"):
+            call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "trust": "file"})
+        ok = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "file", "ca_file": str(app.ca.anchor)})
         assert ok["ok"] and ok["verdict"].startswith("quantum-safe key exchange, quantum-safe certificate")
         pub = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "public"})
         assert not pub["ok"] and "public certificate authorities this computer trusts" in pub["error"]
@@ -332,49 +344,49 @@ def test_check_does_not_label_a_legacy_ca_chain_cnsa2(tmp_path):
     srv.start()
     try:
         app = tc.build(tmp_path)
-        result = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "qcertificate"})
+        result = call(app, "POST", "/api/check", {"target": f"127.0.0.1:{srv.port}", "server_name": "localhost", "trust": "file", "ca_file": str(ca.anchor)})
         assert result["ok"] and result["quantum_safe"] and result["peer_key"] == "ML-DSA-87"
         assert not result["cnsa2"]
     finally:
         srv.stop(0)
 
 
-def test_download_full_chain_and_key_as_one_pem_file(app, home):
-    c = call(app, "POST", "/api/certificates/issue", {"kind": "server", "common_name": "web.example", "days": 30})
-    d = app.routes[("POST", "/api/certificates/download")]({"serial": c["serial"], "key": True, "format": "pem"})[1]
-    assert d.name.endswith(".pem") and d.data.count(b"BEGIN CERTIFICATE") >= 2 and b"PRIVATE KEY" in d.data
-    d = app.routes[("POST", "/api/certificates/download")]({"serial": c["serial"], "format": "pem"})[1]
-    assert b"PRIVATE KEY" not in d.data
-    with pytest.raises(ValueError, match="format"):
-        app.routes[("POST", "/api/certificates/download")]({"serial": c["serial"], "format": "pfx"})
-
-
-def test_enrollment_tokens_are_shown_once_and_listed_without_their_secret(app, home):
-    t = call(app, "POST", "/api/enrollment/token", {"kind": "server", "common_name": "device1.example", "hours": 24})
-    assert "." in t["token"] and "acxelin-qguard ca enroll" in t["command"]
-    listed = call(app, "GET", "/api/enrollment")
-    assert listed["tokens"][0]["common_name"] == "device1.example" and listed["tokens"][0]["state"] == "unused"
-    assert t["token"].split(".")[1] not in json.dumps(listed)
-    assert t["token"].split(".")[1] not in (home / "audit.jsonl").read_text()
-    e = call(app, "POST", "/api/enrollment/eab", {"note": "certbot on web1"})
-    assert e["kid"].startswith("kid-") and "--eab-hmac-key" in e["command"]
-    assert e["hmac"] not in json.dumps(call(app, "GET", "/api/enrollment"))
-
-
-def test_the_authority_page_says_what_it_is_and_the_ca_certificate_downloads(app):
-    a = call(app, "GET", "/api/authority")
-    assert a["name"] == "Example Root CA" and a["algorithm"] == "ML-DSA-87" and len(a["fingerprint"]) == 64
-    d = app.routes[("POST", "/api/ca/download")]({})[1]
-    assert d.name == "ca.crt" and b"BEGIN CERTIFICATE" in d.data
-
-
 def test_a_relative_home_writes_settings_whose_paths_resolve(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     a = tc.build("rel")
-    call(a, "POST", "/api/ca/create", {"name": "Example Root CA"})
+    a.ca = CA.init(tmp_path / "rel" / "ca", "Example Root CA")
     save(a)
     r = load_config(tmp_path / "rel" / "edge.toml")[0][0]
     assert all(Path(p).is_file() for p in (r.cert, r.key)), (r.cert, r.key)
+
+
+def test_a_service_needs_its_certificate_and_key_and_qguard_makes_none(app, home):
+    with pytest.raises(ValueError, match="QCertificate"):
+        call(app, "POST", "/api/services/save", {"kind": "app", "host": "shop.example", "port": 8443, "target": "127.0.0.1:8080"})
+    cert, key = issue(app, "shop.example")
+    with pytest.raises(ValueError, match="does not exist"):
+        save(app, cert=cert + ".missing", key=key)
+    assert not (home / "edge.toml").exists() and not (home / "issued").exists()
+    save(app)
+    r = settings(home)[0][0]
+    assert (r.cert, r.key) == (cert, key), "the files are read where they are"
+
+
+def test_client_certificates_need_the_authority_and_its_revocation_list(app, home):
+    cert, key = issue(app, "api.example")
+    base = {"kind": "partner", "host": "api.example", "port": 8443, "target": "127.0.0.1:9000", "cert": cert, "key": key, "mtls": True}
+    for missing in ({}, {"client_ca": str(app.ca.anchor)}):
+        with pytest.raises(ValueError, match="revocation list"):
+            call(app, "POST", "/api/services/save", base | missing)
+    call(app, "POST", "/api/services/save", base | {"client_ca": str(app.ca.anchor), "client_crl": str(Path(app.ca.root) / "crl.pem")})
+    r = settings(home)[0][0]
+    assert r.require_client_cert and (r.ca, r.crl) == (str(app.ca.anchor), str(Path(app.ca.root) / "crl.pem"))
+
+
+def test_the_console_has_no_certificate_authority_routes(app):
+    gone = {("POST", "/api/ca/create"), ("POST", "/api/ca/unlock"), ("GET", "/api/certificates"), ("POST", "/api/certificates/issue"),
+            ("POST", "/api/certificates/revoke"), ("GET", "/api/enrollment"), ("GET", "/api/authority"), ("POST", "/api/edges/test")}
+    assert not gone & set(app.routes)
 
 
 @needs_openssl

@@ -1,4 +1,4 @@
-"""The `acxelin-qvpn` command: site-to-site IPsec, the OpenVPN gateway, and people's computers (join, the app, the desktop tray)."""
+"""The `acxelin-qipvpn` command: site-to-site IPsec, the OpenVPN gateway, and people's computers (join, the app, the desktop tray)."""
 import argparse
 import json
 import logging
@@ -56,7 +56,7 @@ def cmd_vpn(a):
         if a.cmd != "status" or a.config or a.vici:
             raise
         print("Not connected. No VPN client is running on this machine and no strongSwan site is reachable here.\n"
-              "Laptop: acxelin-qvpn app, or acxelin-qvpn join YOUR.acxinvite. Gateway: start strongSwan, or give --config or --vici.")
+              "Laptop: acxelin-qipvpn app, or acxelin-qipvpn join YOUR.acxinvite. Gateway: start strongSwan, or give --config or --vici.")
         return 1
     if a.cmd == "check":
         kems = ch.ml_kem()
@@ -76,7 +76,12 @@ def cmd_vpn(a):
 
 def laptop_status(path, a):
     import time
-    s = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(s, dict) or "state" not in s:
+            raise ValueError("missing state")
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{path} is damaged ({e}); reconnect with `acxelin-qipvpn app` or `acxelin-qipvpn join`, or remove the file") from None
     if s["state"] not in ("disconnected",) and time.time() - s.get("updated", 0) > 30:
         s |= {"state": "stopped", "last_seen": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s.get("updated", 0)))}
     print(json.dumps(s, indent=1) if a.json else describe_vpn(s, a.details))
@@ -84,7 +89,7 @@ def laptop_status(path, a):
 
 
 def running_window(interface, method="GET", path="/api/state"):
-    """Ask the VPN window running for this account (`acxelin-qvpn app`, or the tray's service): its state, or None when none runs."""
+    """Ask the VPN window running for this account (`acxelin-qipvpn app`, or the tray's service): its state, or None when none runs."""
     from . import app
     for name in (f"{interface}.app.json", f"{interface}.desktop.json"):
         try:
@@ -126,7 +131,7 @@ def cmd_invite(a):
     from acxelin_core.files import write
     from . import join
     if not a.enroll.startswith("https://"):
-        raise ValueError("--enroll must be the https:// address of `acxelin-qvpn ca serve`")
+        raise ValueError("--enroll must be the https:// address of `acxelin-qipvpn ca serve`")
     out = Path(a.out or f"{a.name}.acxinvite")
     if out.exists():
         raise ValueError(f"{out} already exists; choose another --out")
@@ -139,7 +144,7 @@ def cmd_invite(a):
         os.chown(out, int(os.environ["SUDO_UID"]), int(os.environ.get("SUDO_GID", os.environ["SUDO_UID"])), follow_symlinks=False)
     print(f"wrote {out}: it lets {a.name} enroll once before {expires} and then connect to {a.gateway}.\n"
           f"Send it through a channel you trust (it holds a one-time token and the CA fingerprint the device will trust).\n"
-          f"On the device, in an administrator terminal: acxelin-qvpn join {out.name}")
+          f"On the device, in an administrator terminal: acxelin-qipvpn join {out.name}")
     return 0
 
 
@@ -149,7 +154,7 @@ def cmd_join(a):
     inv = join.read(a.invitation)
     device = join.device_for(a.invitation, a.device)
     if not a.no_apply and platform.system() == "Linux":  # elsewhere OpenVPN GUI or Tunnelblick holds the tunnel
-        join.preflight(f"acxelin-qvpn join {a.invitation}")
+        join.preflight(f"acxelin-qipvpn join {a.invitation}")
     enroll = join.must_enroll(inv, device)
     passphrase = env_passphrase(a.key_passphrase_env)
     if enroll:
@@ -201,7 +206,7 @@ def openvpn_gateway(a):
     from . import openvpn
     doc = read_toml(a.config)
     if "wireguard" in doc and "openvpn" not in doc:
-        raise ValueError(f"{a.config} is a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer runs: run `acxelin-qvpn setup` for an "
+        raise ValueError(f"{a.config} is a QVPN 1.x WireGuard gateway, which QIPVPN no longer runs: run `acxelin-qipvpn setup` for an "
                          "OpenVPN gateway and send everyone a new invitation (the CHANGELOG's upgrade steps)")
     gw = openvpn.Gateway(openvpn.load_gateway(a.config)).start()
     c = gw.cfg
@@ -251,7 +256,7 @@ def cmd_app(a):
         for h in logging.getLogger().handlers:
             h.setStream(log)
     elif not a.no_apply:
-        join.preflight("acxelin-qvpn app" + (f" {a.invitation}" if a.invitation else ""))
+        join.preflight("acxelin-qipvpn app" + (f" {a.invitation}" if a.invitation else ""))
     srv = app.serve(window, ("127.0.0.1", port))
     window.on_quit = lambda: threading.Thread(target=srv.shutdown).start()
     port = srv.server_address[1]
@@ -291,7 +296,7 @@ def claim_window(folder, interface, wait=20.0):
             except (OSError, ValueError, KeyError, TypeError):
                 pass
         if time.monotonic() > deadline:
-            raise ValueError(f"another `acxelin-qvpn app` holds {interface} and does not answer: it may still be stopping. Wait a "
+            raise ValueError(f"another `acxelin-qipvpn app` holds {interface} and does not answer: it may still be stopping. Wait a "
                              "few seconds and run it again, or stop that process, or use --interface")
         time.sleep(0.5)
 
@@ -335,11 +340,11 @@ def describe_vpn(s, details=False):
     elif state == "disconnected":
         lines = ["Disconnected. The tunnel is down and nothing is blocked."]
     elif state == "stopped":
-        lines = [f"Not running. The VPN client last reported at {s['last_seen']}; start it again with `acxelin-qvpn app` or `acxelin-qvpn join`."]
+        lines = [f"Not running. The VPN client last reported at {s['last_seen']}; start it again with `acxelin-qipvpn app` or `acxelin-qipvpn join`."]
     elif s.get("revoked"):
         lines = ["Not protected. This computer's certificate has been revoked, so the gateway refuses it and it stops asking; "
                  "ask your administrator for a new invitation."
-                 + (" Internet traffic stays blocked (full tunnel) until you run `acxelin-qvpn disconnect`." if s.get("full_tunnel") else "")]
+                 + (" Internet traffic stays blocked (full tunnel) until you run `acxelin-qipvpn disconnect`." if s.get("full_tunnel") else "")]
     else:
         lines = [f"Not protected. {s.get('error') or 'Not connected yet'}. Retrying automatically"
                  + ("; internet traffic stays blocked meanwhile (full tunnel)." if s.get("full_tunnel") else ".")]
@@ -440,27 +445,27 @@ HELP = {
     "key": "the private key",
 }
 
-START = """Acxelin QVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people, with a desktop app.
+START = """Acxelin QIPVPN: post-quantum site-to-site IPsec, and OpenVPN remote access for people, with a desktop app.
 
 Start here:
-  acxelin-qvpn doctor                       check that this machine can run a gateway or join one
-  acxelin-qvpn setup NAME --gateway --route CIDR
+  acxelin-qipvpn doctor                       check that this machine can run a gateway or join one
+  acxelin-qipvpn setup NAME --gateway --route CIDR
                                             on the Linux gateway, with sudo: CA, enrollment and gateway as services
-  acxelin-qvpn invite NAME ...              administrator: one file that lets a person join (setup prints it)
-  acxelin-qvpn join NAME.acxinvite          on the person's computer: enroll and connect in one step
-  acxelin-qvpn --help                       every command (setup, gateway, app, desktop, status, ca ...)
-With sudo, type the command's full path (`command -v acxelin-qvpn` prints it): sudo does not search ~/.local/bin."""
+  acxelin-qipvpn invite NAME ...              administrator: one file that lets a person join (setup prints it)
+  acxelin-qipvpn join NAME.acxinvite          on the person's computer: enroll and connect in one step
+  acxelin-qipvpn --help                       every command (setup, gateway, app, desktop, status, ca ...)
+With sudo, type the command's full path (`command -v acxelin-qipvpn` prints it): sudo does not search ~/.local/bin."""
 
 
 def parser():
-    ap = argparse.ArgumentParser(prog=NAME, description="Acxelin QVPN: post-quantum site-to-site IPsec (strongSwan) and OpenVPN remote access, with a desktop app.")
+    ap = argparse.ArgumentParser(prog=NAME, description="Acxelin QIPVPN: post-quantum site-to-site IPsec (strongSwan) and OpenVPN remote access, with a desktop app.")
     ap.add_argument("--version", action="version", version=f"{NAME} {__version__}")
     ap.add_argument("--log-json", action="store_true", help="structured JSON logs")
     ap.add_argument("-v", "--verbose", action="store_true", help="log debugging detail")
     v = ap.add_subparsers(dest="cmd")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dir", default="pki", help="CA folder (default: pki)")
-    p = v.add_parser("doctor", help="check that this machine can run Acxelin QVPN, and check a CA folder or a configuration")
+    p = v.add_parser("doctor", help="check that this machine can run Acxelin QIPVPN, and check a CA folder or a configuration")
     p.set_defaults(func=cmd_doctor)
     p.add_argument("--ca", action="append", default=[], metavar="DIR", help="a CA folder to check (repeatable)")
     p.add_argument("--config", action="append", default=[], metavar="FILE", help="a site or gateway configuration to check (repeatable)")
@@ -487,7 +492,7 @@ def parser():
     p.add_argument("--route", action="append", default=[], help="a network behind the gateway that laptops reach (repeatable)")
     p.add_argument("--dns", action="append", default=[], help="a DNS server for laptops (repeatable)")
     p.add_argument("--full-tunnel", action="store_true", help="send all of the laptops' traffic through the gateway, with a kill switch")
-    p.add_argument("--ca", metavar="DIR", help="use this existing CA folder instead of making one, such as QGuard's QCertificate CA")
+    p.add_argument("--ca", metavar="DIR", help="use this existing CA folder instead of making one, such as an Acxelin QCertificate CA")
     p.add_argument("--no-encrypt", action="store_true", help="leave a new CA key unencrypted (by default it is encrypted)")
     p.add_argument("--force", action="store_true", help="replace an existing gateway.toml and gateway certificate (the CA is kept)")
     p.add_argument("--gateway", action="store_true", help="Linux, as root: also install and start the CA's enrollment service, the "
@@ -515,7 +520,7 @@ def parser():
     p.add_argument("invitation", nargs="?", help="the .acxinvite file (the window can also open one)")
     p.add_argument("--interface", default="qvpn")
     p.add_argument("--no-apply", action="store_true", help="run OpenVPN without a tunnel device (a check, not a connection)")
-    p.add_argument("--launcher", action="store_true", help="add Acxelin QVPN to the Start menu, Applications or the application list")
+    p.add_argument("--launcher", action="store_true", help="add Acxelin QIPVPN to the Start menu, Applications or the application list")
     p.add_argument("--remove-launcher", action="store_true", help="remove what --launcher added")
     p.add_argument("--start-at-login", choices=("on", "off"), help="show the tray icon when you log in (it connects only when you ask)")
     p.add_argument("--background", action="store_true", help="start in the tray without opening the window")
@@ -532,7 +537,7 @@ def parser():
     p = v.add_parser("inventory", help="the VPN's cryptography as a CycloneDX 1.6 CBOM, for Acxelin QReadiness or any CBOM tool")
     p.add_argument("--config", action="append", required=True, metavar="FILE", help="a site or gateway configuration (repeatable)")
     p.add_argument("--cbom", default="cbom.json", metavar="FILE", help="where to write it (default: cbom.json)")
-    p.add_argument("--name", default="Acxelin QVPN", help="what the CBOM is about, e.g. \"Acme VPN\" (default: Acxelin QVPN)")
+    p.add_argument("--name", default="Acxelin QIPVPN", help="what the CBOM is about, e.g. \"Acme VPN\" (default: Acxelin QIPVPN)")
     evidence_commands.add(v)
     p = v.add_parser("access", help="what each person may reach through the gateway: show it, or print the packet-filter rules that enforce it")
     p.add_argument("action", nargs="?", default="show", choices=["show", "rules"],
@@ -563,12 +568,13 @@ def parser():
 
 def cmd_update(a):
     from acxelin_core import update
-    return update.run("qvpn", __version__, Path.home() / ".acxelin-vpn", NAME, "vpn", a.check, a.yes)
+    return update.run("qipvpn", __version__, Path.home() / ".acxelin-vpn", NAME, "vpn", a.check, a.yes)
 
 
 def main(argv=None):
-    if Path(sys.argv[0]).stem == "acxelin-vpn" and not getattr(sys, "frozen", False):  # the packaged app keeps its file name
-        print("acxelin-vpn is now acxelin-qvpn; the old name works through 1.x.", file=sys.stderr)
+    old = Path(sys.argv[0]).stem
+    if old in ("acxelin-vpn", "acxelin-qvpn") and not getattr(sys, "frozen", False):  # the packaged app keeps its file name
+        print(f"{old} is now acxelin-qipvpn; the old name keeps working through 2.x.", file=sys.stderr)
     ap = parser()
     a = ap.parse_args(argv)
     if not a.cmd:

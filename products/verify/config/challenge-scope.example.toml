@@ -1,0 +1,16 @@
+# Copy to ~/.acxelin-qverify/challenge-scope.toml (or pass with --scope PATH) and edit for hosts you own.
+# On Linux and macOS, restrict permissions so only your user can write it: chmod 600 ~/.acxelin-qverify/challenge-scope.toml
+
+[targets.example]
+host = "api.internal.example"
+port = 443
+addresses = ["10.20.0.15"]
+policy = "strict"                  # transition, strict or cnsa2
+# ca = "root.pem"                  # omit to use the platform trust roots
+# probe = "http"                   # use "http" for servers such as nginx that refuse client certificates in HTTP
+cases = ["classical_only", "forbidden_group", "forbidden_signature"]
+# client = { cert = "operator-chain.pem", key = "operator-key.pem" }
+
+# [targets.example.credentials]
+# expired_client_certificate = { cert = "expired.pem", key = "expired-key.pem" }
+# revoked_client_certificate = { cert = "revoked.pem", key = "revoked-key.pem" }

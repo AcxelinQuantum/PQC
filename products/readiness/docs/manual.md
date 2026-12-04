@@ -18,8 +18,9 @@ It never changes the files it scans and never sends them anywhere.
 
 ### Local MCP
 
-Install the optional extra in the same Python environment as QReadiness. From this checkout, run
-`python -m pip install ./core "./products/readiness[crawler,mcp]"`. Start the console and register the local
+The local stdio MCP server (`acxelin-qreadiness mcp`) runs on the Python standard library and needs no extra package; the
+release installer already includes `[crawler,aws,mcp]` (the `mcp` extra is only needed for customer-hosted `mcp-https`).
+From this checkout, run `python -m pip install ./core "./products/readiness[crawler,mcp]"`. Start the console and register the local
 projects you want available. Configure your MCP client to launch the installed `acxelin-qreadiness` executable
 with `mcp` as its first argument. Use the same `--home DIR` as the console if you chose a custom workspace.
 
@@ -76,9 +77,9 @@ in this checkout or `docs/customer-hosted-mcp.md` in the release folder.
 
 The release folder installs on Linux (x86-64 and ARM), Windows (x64) and Macs with Apple silicon, with Python 3.11 to 3.14. On an Intel Mac, build the Docker image (below).
 
-Get two files from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qreadiness-v2.0.0) and save them in one folder:
+Get two files from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qreadiness-v2.1.0) and save them in one folder:
 
-- `acxelin-qreadiness-2.0.0-wheelhouse.tar.gz`: the program, with everything it needs, so it installs without internet access, including the code crawler that follows values through JavaScript, TypeScript, Java and Go
+- `acxelin-qreadiness-2.1.0-wheelhouse.tar.gz`: the program, with everything it needs, so it installs without internet access, including the code crawler that follows values through JavaScript, TypeScript, Java and Go
 - `SHA256SUMS`: a fingerprint of every file in the release
 
 Then open a terminal in that folder. On Windows, use PowerShell.
@@ -96,24 +97,24 @@ You should see the file's name followed by `OK`.
 On macOS:
 
 ```
-shasum -a 256 acxelin-qreadiness-2.0.0-wheelhouse.tar.gz
+shasum -a 256 acxelin-qreadiness-2.1.0-wheelhouse.tar.gz
 ```
 
 On Windows:
 
 ```
-Get-FileHash .\acxelin-qreadiness-2.0.0-wheelhouse.tar.gz
+Get-FileHash .\acxelin-qreadiness-2.1.0-wheelhouse.tar.gz
 ```
 
 On macOS and Windows this prints the file's fingerprint, a long string of letters and numbers. It should match the one next to the file's name in `SHA256SUMS` (capital or small letters do not matter). If the check fails, delete the file and download it again. Do not install it.
 
-Optional: if you use the GitHub command line, `gh attestation verify acxelin-qreadiness-2.0.0-wheelhouse.tar.gz --owner AcxelinQuantum` shows that our release workflow built the file. You should see `Verification succeeded`.
+Optional: if you use the GitHub command line, `gh attestation verify acxelin-qreadiness-2.1.0-wheelhouse.tar.gz --owner AcxelinQuantum` shows that our release workflow built the file. You should see `Verification succeeded`.
 
 **Step 2: unpack it.** The same two lines work in PowerShell:
 
 ```
-tar xzf acxelin-qreadiness-2.0.0-wheelhouse.tar.gz
-cd acxelin-qreadiness-2.0.0-wheelhouse
+tar xzf acxelin-qreadiness-2.1.0-wheelhouse.tar.gz
+cd acxelin-qreadiness-2.1.0-wheelhouse
 ```
 
 **Step 3: install.** Still in that folder:
@@ -121,11 +122,11 @@ cd acxelin-qreadiness-2.0.0-wheelhouse
 | System | Run |
 |---|---|
 | Linux, macOS | `sh install.sh` |
-| Windows | `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1` |
+| Windows | Double-click `install.cmd` (or in a terminal, `.\install.cmd`) |
 
-On Windows, the first command tells Windows you trust this downloaded script, and the second runs it.
+On Windows, `install.cmd` needs no PowerShell execution-policy change.
 
-The installer checks your Python, puts `acxelin-qreadiness` on your PATH, runs `acxelin-qreadiness doctor` and says what to do next. To remove it, run `sh install.sh --uninstall` (or `install.ps1 -Uninstall`). Your scan results stay where they were written.
+The installer checks your Python, brings OpenSSL 3.5 on Windows, puts `acxelin-qreadiness` on your PATH, runs `acxelin-qreadiness doctor` and says what to do next. To remove it, run `sh install.sh --uninstall` (or `install.cmd -Uninstall`). Your scan results stay where they were written.
 
 **With Docker instead:** build the image from the source download (the repository's root folder), and give it a short name:
 
@@ -279,7 +280,7 @@ private CA) are left out, as the limits apply only to public ones.
 
 `--aws REGION` (repeatable, or `aws = [...]` in the settings) lists the region's KMS keys and ACM certificates with your
 usual AWS credentials and ranks each key type like any other finding, at `aws://kms/REGION/KEY` or `aws://acm/REGION/ID`.
-It needs the `aws` extra (`pip install "acxelin-qreadiness[aws]"`; the release folder and the Docker image include it) and
+It needs the `aws` extra (the release installer and the Docker image include it; run the installer again if `doctor` says `boto3` is missing) and
 only these read permissions: `kms:ListKeys`, `kms:DescribeKey`, `acm:ListCertificates` and `acm:DescribeCertificate`. It never
 asks for key material or certificate bodies. A region the credentials cannot read becomes a note, and certificates that have
 expired or expire within 30 days are named in the notes.
@@ -341,8 +342,9 @@ accounts your machine reaches: give the file with `--config` to use them, or pas
 ### Scheduled scans
 
 `watch` scans, keeps the latest results in its folder (`-o`, default `readiness-watch`), and writes `changes.json`: the
-findings that appeared and the ones no longer found since its previous scan. It uses the scanned folder's settings, so live
-endpoints and AWS regions there are checked each time.
+findings that appeared and the ones no longer found since its previous scan. To also check live endpoints (`tls`, `ssh`)
+or AWS regions (`aws`) from a settings file on each run, pass `--config FILE` (those keys are not read from a scanned
+folder's own `.acxelin-readiness.toml`).
 
 ```
 acxelin-qreadiness watch PATH --every 24 --on-change "notify-team"
@@ -382,7 +384,7 @@ After that, the console has these parts:
 | **Overview** | Every project side by side, scan them all with one button, add every repository of a GitHub organisation, the business services most at risk, and the scheduled scans. |
 | **Endpoints** | Check hosts; each host keeps its own dated results, and what changed compares it with its own last check. See what can happen if nothing changes and what to do first, and export the CBOM. |
 | **What it tracks** | Every kind of asset, every algorithm with its verdict, and every place the scan looks. |
-| **Settings** | **Show getting started again**. |
+| **Settings** | **Show getting started again** and **Appearance** (Automatic, Light or Dark). |
 
 A folder chosen in getting started becomes a project, and the folder that holds it becomes the repositories folder, so
 the folders beside it can be added from **Projects** in one click.

@@ -1,4 +1,4 @@
-"""QVPN on QGuard's QCertificate authority: a CA made the way `acxelin-qguard ca init` makes it (acxelin-core's CA.init, an
+"""QIPVPN on QGuard's QCertificate authority: a CA made the way `acxelin-qguard ca init` makes it (acxelin-core's CA.init, an
 ML-DSA-87 root with an encrypted key) serves `setup --ca`, `invite`, enrollment, `join` and the OpenVPN gateway, and the two
 products then share one revocation list. No QGuard code is imported (rule 1): only the CA format they both get from core."""
 import contextlib

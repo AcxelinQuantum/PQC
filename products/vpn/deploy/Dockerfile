@@ -1,7 +1,7 @@
-# The Acxelin QVPN gateway: strongSwan 6.1.0 (the release that fixes CVE-2026-78133 and CVE-2026-78135) built against Debian 13's
+# The Acxelin QIPVPN gateway: strongSwan 6.1.0 (the release that fixes CVE-2026-78133 and CVE-2026-78135) built against Debian 13's
 # OpenSSL 3.5, OpenVPN 2.7.9 built against the same OpenSSL, and acxelin-vpn. IPsec and the OpenVPN tunnel live in the host kernel, so run it with
 # --network host --cap-add NET_ADMIN --device /dev/net/tun and mount /etc/acxelin-vpn. Build from the repository root:
-#   docker build -f products/vpn/deploy/Dockerfile -t acxelin-qvpn .
+#   docker build -f products/vpn/deploy/Dockerfile -t acxelin-qipvpn .
 ARG BASE=python:3.13-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd2181797bceed46aa725dd7cb2cd3b
 FROM ${BASE} AS strongswan
 ARG STRONGSWAN=6.1.0
@@ -43,7 +43,7 @@ COPY core /src/core
 COPY products/vpn /src/vpn
 # pip is not needed at run time and carries its own vendored packages, so it leaves the image.
 RUN pip install --no-cache-dir /src/core "/src/vpn[vpn]" && cp /src/vpn/deploy/entrypoint.sh /usr/local/bin/acxelin-vpn-entrypoint \
- && rm -rf /src && pip uninstall -y pip && acxelin-qvpn doctor \
+ && rm -rf /src && pip uninstall -y pip && acxelin-qipvpn doctor \
  && { v="$(openvpn --version || true)"; echo "$v" | grep -q "^OpenVPN 2\.7" && echo "$v" | grep -q "library versions: OpenSSL 3\.[5-9]"; }
 VOLUME /etc/acxelin-vpn
 ENTRYPOINT ["acxelin-vpn-entrypoint"]

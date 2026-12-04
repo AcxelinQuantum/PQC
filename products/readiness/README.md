@@ -12,9 +12,9 @@ Acxelin QReadiness reads source code, configuration, keys and certificates, bina
 
 Python 3.11 to 3.14, on Linux, Windows or macOS. It installs for your user only, without internet access, on Linux (x86-64, ARM), Windows (x64) and Apple-silicon Macs:
 
-1. Download `acxelin-qreadiness-2.0.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qreadiness-v2.0.0).
+1. Download `acxelin-qreadiness-2.1.0-wheelhouse.tar.gz` and `SHA256SUMS` from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qreadiness-v2.1.0).
 2. Check the download: `sha256sum -c SHA256SUMS --ignore-missing` should print `OK` (on macOS and Windows, compare the fingerprint by hand; the manual shows how).
-3. Unpack it: `tar xzf acxelin-qreadiness-2.0.0-wheelhouse.tar.gz`, then `cd acxelin-qreadiness-2.0.0-wheelhouse`.
+3. Unpack it: `tar xzf acxelin-qreadiness-2.1.0-wheelhouse.tar.gz`, then `cd acxelin-qreadiness-2.1.0-wheelhouse`.
 4. Install: `sh install.sh`, which puts `acxelin-qreadiness` on your PATH. On Windows, double-click `install.cmd` (it needs no PowerShell settings; in a terminal, `.\install.cmd`).
 
 The installer picks your newest Python from 3.11 to 3.14 (and says how to get one if there is none), brings OpenSSL 3.5 on Windows, adds QReadiness Console to the Start menu (the application list on Linux), runs `acxelin-qreadiness doctor` and says what to do next. Run it again to repair or upgrade; it closes a running console first. `sh install.sh --uninstall` (or `install.cmd -Uninstall`) removes it.

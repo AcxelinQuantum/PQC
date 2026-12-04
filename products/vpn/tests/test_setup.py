@@ -1,4 +1,4 @@
-"""`acxelin-qvpn setup`: one command leaves an OpenVPN gateway that admits a laptop with the right routes; running it again does not
+"""`acxelin-qipvpn setup`: one command leaves an OpenVPN gateway that admits a laptop with the right routes; running it again does not
 overwrite anything unless asked, and never replaces the certificate authority."""
 import subprocess
 import sys
@@ -26,7 +26,7 @@ class SetupTest(unittest.TestCase):
     def test_one_command_gives_a_gateway_that_works(self):
         r = self.run_cli("--route", "192.168.10.0/24", "--dns", "192.168.10.53")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("acxelin-qvpn invite alice", r.stdout)
+        self.assertIn("acxelin-qipvpn invite alice", r.stdout)
         cfg = load_gateway(self.d / "gateway.toml")
         self.assertEqual((cfg.routes, cfg.dns, cfg.name, cfg.cnsa2_only), (["192.168.10.0/24"], ["192.168.10.53"], "localhost", False))
         self.assertTrue(Gateway(cfg).own_chain, "setup makes an ML-DSA-87 CA and gateway certificate")

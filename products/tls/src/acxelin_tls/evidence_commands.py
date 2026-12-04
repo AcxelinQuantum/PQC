@@ -24,6 +24,8 @@ def handshake(target, a):
             return out | info | ({"refused": refused} if (refused := _refused(conn)) else {})
     except (tls.TLSError, OSError, socket.gaierror) as e:
         return out | {"refused": explain(e) if isinstance(e, OSError) else str(e)}
+    finally:
+        ctx.close()
 
 
 def parts(a):

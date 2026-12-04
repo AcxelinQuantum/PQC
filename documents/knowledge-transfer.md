@@ -1,7 +1,7 @@
 # How to read this document
 
 This is the knowledge-transfer guide to Acxelin Quantum's four post-quantum products: **QReadiness**, **QGuard** (with
-**QCertificate**, its certificate authority), **QVPN** and **QVerify**. Read *Part 1* to understand them, *Part 2* to install
+**QCertificate**, its certificate authority), **QIPVPN** and **QVerify**. Read *Part 1* to understand them, *Part 2* to install
 and update them, the product chapters to use them, and *Parts 7 and 8* to change and release them. Each product's manual,
 shipped in its release folder, has every option; this guide doesn't repeat them.
 
@@ -11,8 +11,9 @@ unfinished or needs a decision, *Part 9* says so.
 | Product | Command | Folder | Version on `main` (unreleased) | Latest release |
 |---|---|---|---|---|
 | QReadiness | `acxelin-qreadiness` | `products/readiness/` | 2.1.0 | `qreadiness-v1.4.0` |
-| QGuard and QCertificate | `acxelin-qguard` | `products/tls/` | 2.1.0 | `qguard-v1.3.0` |
-| QVPN | `acxelin-qvpn` | `products/vpn/` | 2.1.0 | `qvpn-v1.3.0` |
+| QGuard | `acxelin-qguard` | `products/tls/` | 3.0.0 | `qguard-v2.1.1` |
+| QCertificate | `acxelin-qcertificate` | `products/certificate/` | 1.0.0 | none yet |
+| QIPVPN | `acxelin-qipvpn` | `products/vpn/` | 2.2.0 | `qvpn-v2.1.0` |
 | QVerify | `acxelin-qverify` | `products/verify/` | 0.3.0 | none yet |
 | Shared foundation | `acxelin-core` | `core/` | 2.1.0 | `core-v1.3.0` |
 
@@ -34,7 +35,7 @@ the UK, EU, Canada and India have similar timelines.
 
 ## The four products
 
-| | QReadiness | QGuard (with QCertificate) | QVPN | QVerify |
+| | QReadiness | QGuard (with QCertificate) | QIPVPN | QVerify |
 |---|---|---|---|---|
 | **The customer's question** | Where does our cryptography break? | How do we protect traffic that must stay secret, without rewriting our services? | How do we connect offices and people safely? | Do our endpoints really meet the policy we chose? |
 | **What it is** | Finds the cryptography in code, configuration, certificates, binaries and live servers, and ranks what to fix first | Sits in front of websites, APIs and databases and makes every connection quantum-safe, with the customer's own CA | Site-to-site IPsec (strongSwan) and remote access (OpenVPN), keys agreed over quantum-safe TLS, plus a desktop app | Checks TLS endpoints and certificates against post-quantum and CNSA 2.0 policies, and tests that systems refuse what they should |
@@ -54,7 +55,7 @@ no traffic. Each stands alone: a customer installs only the one they need.
 
 Releases are on https://github.com/AcxelinQuantum/PQC/releases, one per product. Each has the installer folder
 (`acxelin-<product>-<version>-wheelhouse.tar.gz`: wheels for Linux x86-64 and ARM, Windows x64 and Apple-silicon Macs, the
-installers, `VERIFY.md` and the manual), `SHA256SUMS`, and a CycloneDX SBOM. QVPN also ships desktop installers for Windows,
+installers, `VERIFY.md` and the manual), `SHA256SUMS`, and a CycloneDX SBOM. QIPVPN also ships desktop installers for Windows,
 macOS and Ubuntu/Debian. Nothing goes to PyPI, on purpose. The website (https://acxelinquantum.github.io/PQC/) is a
 showcase with no downloads.
 
@@ -88,7 +89,7 @@ certificates and settings stay.
 
 `acxelin-<product> update` finds the product's newest release on GitHub, downloads its installer folder over HTTPS,
 checks Acxelin's ML-DSA-87 signature on it (`.sig`) and every file against `SHA256SUMS`, and only then runs that release's
-installer. Anything unsigned, tampered or older is refused. `--check` only reports. The consoles and the QVPN tray show
+installer. Anything unsigned, tampered or older is refused. `--check` only reports. The consoles and the QIPVPN tray show
 **Update available** with an Update button (checked at most once a day, one request to api.github.com, cached in the
 product's home folder; `ACXELIN_NO_UPDATE_CHECK=1` turns it off). Customers without internet access keep using release folders.
 
@@ -102,12 +103,12 @@ Each console is a page on the customer's own computer, opened already signed in:
 | Console | Command | Port |
 |---|---|---|
 | QReadiness | `acxelin-qreadiness console` | 8900 |
-| QVPN | `acxelin-qvpn console` | 8901 |
+| QIPVPN | `acxelin-qipvpn console` | 8901 |
 | QGuard | `acxelin-qguard console` | 8902 |
 
 **Guided first run.** Every console opens on numbered first steps that each do real work and end with something working
 (QGuard: create the CA, protect a service, start it and check it; QReadiness: choose a folder, scan it, read the report;
-QVPN: set up the gateway, invite the first person, see them connect). A
+QIPVPN: set up the gateway, invite the first person, see them connect). A
 step is done when the product can see its result (core's `firstrun.py`), so a restarted console resumes, and the page
 cannot tick off a step whose result it can observe. **Settings > Show getting started again** reopens it. Progress is kept in
 `first-run.json` in the product's data folder; an existing installation with data starts with it closed.
@@ -225,6 +226,10 @@ console; `readiness_mcp.py` the MCP server.
 
 # Part 4: QGuard and QCertificate
 
+> Since QGuard 3.0, QCertificate is a product of its own (`acxelin-qcertificate`, `products/certificate/`, its own console on port
+> 8903), and QGuard has no certificate authority: it takes the certificates you give it. `acxelin-qguard ca X` is now
+> `acxelin-qcertificate X`. What follows describes both; the console tabs and commands are split as their manuals say.
+
 ## What it is
 
 > Software you install in front of your websites, APIs and databases so every connection to them is quantum-safe, with your
@@ -292,19 +297,19 @@ Ports: the guard on 443 or 8443, status and metrics on loopback 9100 (Prometheus
 | A route setting | `edge.Route` and `validate()`, `checks.py`, the CLI flag in `edge_commands.py`, `config/example.toml` |
 | CA commands | `ca_commands.py`, `acme.py`; the CA itself is core's `pki/` |
 
-# Part 5: QVPN
+# Part 5: QIPVPN
 
 ## What it is
 
 > Links your offices to each other and your people to your network, with keys agreed over quantum-safe connections using your
 > own certificates, and a revoked office or person cut off within seconds.
 
-QVPN keeps trusted tunnel software and adds what it lacks: strongSwan IPsec between sites and OpenVPN 2.7 for people, with
+QIPVPN keeps trusted tunnel software and adds what it lacks: strongSwan IPsec between sites and OpenVPN 2.7 for people, with
 every key agreed over TLS 1.3 with ML-KEM and ML-DSA certificates from the customer's own CA, rotated often and cut off on
 revocation.
 
-![The QVPN console](screens/qvpn-console.png)
-*The QVPN console: people, their invitations and who is connected.*
+![The QIPVPN console](screens/qvpn-console.png)
+*The QIPVPN console: people, their invitations and who is connected.*
 
 ## The key ideas
 
@@ -319,31 +324,31 @@ certificate within seconds, and reports each connection as CNSA 2.0 or not. Comp
 `cnsa2_only = true` admits CNSA 2.0 alone.
 
 **WireGuard**, QVPN 1.x's remote access, is gone in 2.0: it can't meet CNSA 2.0. A 1.x customer upgrades by running
-`acxelin-qvpn setup` for an OpenVPN gateway and sending everyone a new invitation (the CHANGELOG lists the steps).
+`acxelin-qipvpn setup` for an OpenVPN gateway and sending everyone a new invitation (the CHANGELOG lists the steps).
 
 **Failing closed:** revocation is checked every 15 seconds; an expired revocation list refuses everyone; a computer that
 stops re-agreeing keys is removed. `outage_grace_minutes` can keep people connected through a key-service outage while the
 revocation list is usable.
 
-**Also:** `acxelin-qvpn kme` is an ETSI GS QKD 014 key server, so firewalls that ask for keys that way (Juniper, Fortinet,
+**Also:** `acxelin-qipvpn kme` is an ETSI GS QKD 014 key server, so firewalls that ask for keys that way (Juniper, Fortinet,
 Palo Alto) get post-quantum keys; access rules limit a person to some networks; a classical fallback for one partner is
 labelled **NOT QUANTUM SAFE** everywhere.
 
 ## First run and daily use
 
-1. The administrator opens `acxelin-qvpn console`, which creates the CA.
-2. `acxelin-qvpn setup vpn.acme.example --route 192.168.10.0/24` makes the remote-access gateway, its certificate and a
+1. The administrator opens `acxelin-qipvpn console`, which creates the CA.
+2. `acxelin-qipvpn setup vpn.acme.example --route 192.168.10.0/24` makes the remote-access gateway, its certificate and a
    checked `gateway.toml`, and prints how to start it.
 3. In the console's **People** tab, **Invite** downloads `alice.acxinvite`. Alice installs the desktop app and OpenVPN,
    opens the invitation, chooses a passphrase and presses **Connect**. The tray shield turns green: **Protected**.
-4. Sites: a `site.toml` for each (examples in `config/`), `acxelin-qvpn up --config site.toml` or the systemd units, then
+4. Sites: a `site.toml` for each (examples in `config/`), `acxelin-qipvpn up --config site.toml` or the systemd units, then
    add each in the console's **Sites** tab.
 
 The console shows sites (tunnels, key exchange, quantum-safe or not, revoke), people (invitations, who is connected,
 revoke, activity) and health. The desktop app is a tray shield (green Protected, amber Connecting, red Not protected) with a
 window to connect and disconnect, optional full tunnel with a kill switch (Windows Firewall, Linux, macOS), and start at login.
 
-![The QVPN desktop app](screens/qvpn-app.png)
+![The QIPVPN desktop app](screens/qvpn-app.png)
 *The desktop app a person uses to connect.*
 
 ## Production
@@ -456,7 +461,7 @@ attempts a minute lock an address out; the page's script is pinned by its hash; 
 2. Python only; cryptography through `cryptography` and core's OpenSSL binding, never the `openssl` command.
 3. Must work on Windows.
 4. Tests first; every security behaviour has a test showing the attack refused. Never weaken a test to pass.
-5. CNSA 2.0 first in 2.0; formats change only in a major release, which keeps the previous line working (QVPN 2.0's
+5. CNSA 2.0 first in 2.0; formats change only in a major release, which keeps the previous line working (QIPVPN's
    removal of WireGuard is the owner's one exception).
 6. QReadiness's corpus is a quality gate; `truth.json` changes only in owner-approved `truth:` commits.
 7. The console contract (*Part 7*).
@@ -479,7 +484,7 @@ python -m pytest -q products/verify/tests
 
 Run each product's tests separately (same-named test files clash). On Linux set `ACXELIN_OPENSSL` and `LD_LIBRARY_PATH` to
 an OpenSSL 3.5 lib folder. CI runs every product on Linux, Windows and macOS, with real nginx, PostgreSQL and other peers for
-QGuard, real strongSwan and OpenVPN tunnels for QVPN, Docker images, CodeQL and a weekly dependency audit.
+QGuard, real strongSwan and OpenVPN tunnels for QIPVPN, Docker images, CodeQL and a weekly dependency audit.
 
 ## Releasing
 
@@ -487,7 +492,7 @@ QGuard, real strongSwan and OpenVPN tunnels for QVPN, Docker images, CodeQL and 
 2. Push tags one at a time, core first: `core-vX.Y.Z`, then `qguard-`, `qvpn-`, `qreadiness-`, `qverify-vX.Y.Z`, each after
    the previous release run is green.
 3. `release-products.yml` checks the tag against the version and CHANGELOG, runs the tests, builds the wheelhouse and SBOM,
-   writes `SHA256SUMS`, signs build provenance, publishes the GitHub release, builds the images and, for QVPN, the desktop
+   writes `SHA256SUMS`, signs build provenance, publishes the GitHub release, builds the images and, for QIPVPN, the desktop
    installers. A failed run is fixed and the tag moved; the release is rebuilt in place.
 
 ## Website, films and security reports
@@ -501,10 +506,10 @@ the starting point.
 
 | Where | What |
 |---|---|
-| Releases | Core 2.0.0, QReadiness 2.0.0, QGuard 2.0.0, QVPN 2.0.0 and QVerify 0.2.0 are on `main` but not released. Release by pushing the tags in order (*Part 8*) |
+| Releases | Core 2.0.0, QReadiness 2.0.0, QGuard 2.0.0, QIPVPN 2.0.0 and QVerify 0.2.0 are on `main` but not released. Release by pushing the tags in order (*Part 8*) |
 | Distribution | The repository and its releases are public, while the licence calls the software confidential and the website says access is by request. Decide which is intended |
 | Update signing key | `update` refuses every release until the key exists: run `python tools/sign_release.py keygen PRIVATE.pem`, commit the public key it writes, put PRIVATE.pem's text in the secret `RELEASE_SIGNING_KEY`, keep the file offline. Prove the release workflow's new steps with a test tag |
-| Code signing | The QVPN desktop installers aren't signed (Authenticode, Apple notarisation) |
+| Code signing | The QIPVPN desktop installers aren't signed (Authenticode, Apple notarisation) |
 | Container images | GHCR images can't be pulled anonymously yet, so customers build them |
 | AI directories | The Claude plugin needs the logo as its icon, an approved privacy policy and a submission in Claude's portal; remote listings (Claude, OpenAI) need a hosted service decision (`connectors/listing.md`) |
 | Films | Confirm the ElevenLabs plan allows commercial use before wider publication |

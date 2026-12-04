@@ -1,4 +1,4 @@
-"""OpenVPN remote access, the only remote access QVPN 2.0 has (site-to-site stays IPsec).
+"""OpenVPN remote access, the only remote access QIPVPN has (site-to-site stays IPsec).
 
 OpenVPN proves each computer and the gateway with their ML-DSA certificates from the VPN's CA inside TLS 1.3, and takes the
 data-channel keys from that session (tls-ekm), so there is no pre-shared key to rotate. CNSA 2.0 comes first: ML-KEM-1024,
@@ -144,7 +144,7 @@ def server_config(cfg, password_file):
     mhost, mport = hostport(cfg.management)
     net, gw = cfg.network, cfg.address
     hosts = list(net.hosts())
-    lines = ["# written by acxelin-qvpn; edit the [openvpn] configuration instead", "mode server", "tls-server",
+    lines = ["# written by acxelin-qipvpn; edit the [openvpn] configuration instead", "mode server", "tls-server",
              f"dev {cfg.interface}", "proto udp", f"port {port}", "topology subnet", 'push "topology subnet"', f'push "route-gateway {gw}"',
              f"ifconfig {gw} {net.netmask}",
              f"ifconfig-pool {hosts[len(hosts) // 2]} {hosts[-1]} {net.netmask}",
@@ -583,7 +583,7 @@ DOWNLOAD = "https://openvpn.net/community-downloads/"
 
 def install_hint(system):
     """The one step that gets OpenVPN 2.7 on this kind of computer."""
-    return {"Windows": "OpenVPN 2.7 is included with the Acxelin QVPN Setup for Windows: run the Setup again, which installs it "
+    return {"Windows": "OpenVPN 2.7 is included with the Acxelin QIPVPN Setup for Windows: run the Setup again, which installs it "
                        f"when it is missing, or install it from {DOWNLOAD}, then try again",
             "Darwin": "Install OpenVPN 2.7: `brew install openvpn`, or Tunnelblick, then try again"}.get(
         system, "Install OpenVPN 2.7: `sudo apt install openvpn` (or your distribution's package; Ubuntu 26.04 has 2.7, while "
@@ -772,7 +772,7 @@ class Client:
         import os
         import tempfile
         backoff = 2
-        if self.status_file:  # `acxelin-qvpn status` counts a file older than 30 s as a client that stopped
+        if self.status_file:  # `acxelin-qipvpn status` counts a file older than 30 s as a client that stopped
             threading.Thread(target=lambda: [self.report() for _ in iter(lambda: self.stop.wait(10), True)], daemon=True,
                              name="status").start()
         with tempfile.TemporaryDirectory(prefix="qvpn-") as temp:

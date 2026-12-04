@@ -6,7 +6,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "documents" / "video-script.md"
-FILMS = {"qreadiness": "Acxelin QReadiness", "qguard": "Acxelin QGuard", "qvpn": "Acxelin QVPN"}
+FILMS = {
+    "qreadiness": "Acxelin QReadiness",
+    "qguard": "Acxelin QGuard",
+    "qcertificate": "Acxelin QCertificate",
+    "qipvpn": "Acxelin QIPVPN",
+}
 
 
 @dataclass
@@ -26,7 +31,7 @@ def seconds(stamp):
 
 
 def shots(film):
-    """The shots of `film` ("qreadiness", "qguard" or "qvpn"), in order, checked to follow on from each other."""
+    """The shots of `film` ("qreadiness", "qguard", "qcertificate" or "qipvpn"), in order, checked to follow on from each other."""
     text = SCRIPT.read_text(encoding="utf-8")
     part = next(p for p in re.split(r"^## Film \d: ", text, flags=re.M)[1:] if p.startswith(FILMS[film]))
     out = []

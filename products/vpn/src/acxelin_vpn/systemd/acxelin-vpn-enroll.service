@@ -1,5 +1,5 @@
 [Unit]
-Description=Acxelin QVPN enrollment service (EST over post-quantum TLS), where invitations enroll
+Description=Acxelin QIPVPN enrollment service (EST over post-quantum TLS), where invitations enroll
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/var/lib/acxelin-vpn/ca/ca.crt
@@ -7,7 +7,7 @@ ConditionPathExists=/var/lib/acxelin-vpn/ca/ca.crt
 [Service]
 User=acxelin
 EnvironmentFile=-/etc/acxelin-vpn/ca.env
-ExecStart=/opt/acxelin-vpn/bin/acxelin-qvpn ca serve --dir /var/lib/acxelin-vpn/ca --cert /etc/acxelin-vpn/enroll/chain.pem --key /etc/acxelin-vpn/enroll/key.pem
+ExecStart=/opt/acxelin-vpn/bin/acxelin-qipvpn ca serve --dir /var/lib/acxelin-vpn/ca --cert /etc/acxelin-vpn/enroll/chain.pem --key /etc/acxelin-vpn/enroll/key.pem
 Restart=always
 NoNewPrivileges=yes
 ProtectSystem=strict

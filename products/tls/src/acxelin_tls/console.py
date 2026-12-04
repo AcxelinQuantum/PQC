@@ -1,17 +1,14 @@
-"""The Acxelin QGuard console: the certificate authority (create, issue, revoke, refresh the CRL), edges (status, connection test) and health.
+"""The Acxelin QGuard console: the services QGuard protects, the servers on this computer it can upgrade in place, connection
+checks, other edges and health. Certificates come from the customer: QCertificate (its own product and console) or any CA.
 
-Runs on acxelin-core's console mechanism; this module is only the product's pages, routes and state. A CA passphrase is held in
-memory for the life of the console and is never written anywhere, so a restart locks an encrypted CA again.
+Runs on acxelin-core's console mechanism; this module is only the product's pages, routes and state.
 """
 import dataclasses
-import datetime as dt
 import functools
 import hashlib
-import io
 import json
 import os
 import re
-import secrets
 import socket
 import subprocess
 import sys
@@ -20,7 +17,6 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-import zipfile
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,18 +27,14 @@ from acxelin_core import shell, tls
 from acxelin_core.files import append, locked, write
 from acxelin_core.firstrun import FirstRun, Step
 from acxelin_core.http import explain, hostport
-from acxelin_core.pki import CA, CAError, encrypted, est
-from cryptography import x509
-from cryptography.hazmat.primitives import serialization
-from cryptography.x509.oid import NameOID
+from acxelin_core.pki import CAError
 
-from . import __version__, acme, checks, policies, shadow
+from . import __version__, checks, policies, shadow
 from .checks import browser_setup, expiry
 from . import upgrade
 from .connection import KEYS, PQ_GROUPS, cnsa2, key_name, verdict, why_failed
 from .edge import Route, load_config, render_config
 
-NAME = re.compile(r"[A-Za-z0-9*._-]{1,253}")
 HOST = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
 MAX_EDGES = 50
 METRICS = "127.0.0.1:9100"  # where the QGuard service reports; the console reads it to show what each service sees
@@ -99,25 +91,15 @@ def _text(body, key, what, limit=253):
 
 
 class TLSConsole:
-    def __init__(self, home, ca_dir=None, settings=None):
+    def __init__(self, home, settings=None):
         self.home = Path(home).absolute()
-        self.ca_dir = Path(ca_dir).absolute() if ca_dir else self.home / "ca"
         self.settings = Path(settings).absolute() if settings else self.home / "edge.toml"
         self.guard = None  # QGuard started from this console (until it runs as a system service)
         self.guard_metrics = None  # the loopback status address it was given when the settings name none
-        self.passphrase = None
         self.lock = threading.Lock()
         self.first_run = FirstRun(self.home, "qguard", [
-            Step("ca", "Create your certificate authority", self._exists),
             Step("service", "Protect your first service", lambda: any(r.mode == "terminate" for r in self._settings()[0])),
             Step("check", "Start QGuard and check it")])
-        given = os.environ.pop("ACXELIN_TLS_CA_PASSPHRASE", None)  # read once and removed: the browser this opens inherits the environment
-        if given and self._exists() and encrypted(self.ca_dir / "ca.key"):
-            try:
-                CA(self.ca_dir, given.encode()).signer
-                self.passphrase = given.encode()
-            except CAError:
-                pass
 
     # --- audit
 
@@ -141,198 +123,21 @@ class TLSConsole:
                 pass
         return out
 
-    # --- the certificate authority
-
-    def _exists(self):
-        return (self.ca_dir / "ca.crt").exists()
-
-    def _ca(self):
-        if not self._exists():
-            raise ValueError("There is no certificate authority yet: create one first")
-        if encrypted(self.ca_dir / "ca.key") and not self.passphrase:
-            raise ValueError("The CA key is locked: unlock it with its passphrase")
-        return CA(self.ca_dir, self.passphrase)
-
-    def _crl(self):
-        f = self.ca_dir / "crl.pem"
-        if not f.exists():
-            return None
-        crl = x509.load_pem_x509_crl(f.read_bytes())
-        left = (crl.next_update_utc - dt.datetime.now(dt.timezone.utc)).total_seconds() / 86400
-        return {"next_update": crl.next_update_utc.isoformat(), "days_left": round(left, 1)}
-
     @task
     def status(self, body):
-        if not self._exists():
-            return 200, {"configured": False}
-        ca = CA(self.ca_dir)
-        rows = ca.records()
-        soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)).isoformat()
-        enc = encrypted(self.ca_dir / "ca.key")
-        return 200, {"configured": True, "home": str(self.home), "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""), "algorithm": ca.algorithm,
-                     "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl(),
-                     "counts": {"valid": sum(r.status == "valid" for r in rows), "revoked": sum(r.status == "revoked" for r in rows),
-                                "expiring": sum(r.status == "valid" and r.not_after < soon for r in rows)}, "activity": self.activity()}
-
-    @task
-    def create(self, body):
-        name = _text(body, "name", "a name for the certificate authority", 120)
-        if self._exists():
-            raise ValueError("A certificate authority already exists here")
-        pw = body.get("passphrase")
-        if pw is not None and not isinstance(pw, str):
-            raise ValueError("The passphrase must be text")
-        key = pw.encode() if pw else None
-        CA.init(self.ca_dir, name, passphrase=key)
-        ca = CA(self.ca_dir, key)
-        ca.crl(7)
-        with self.lock:
-            self.passphrase = key
-        return 200, {"name": name, "algorithm": ca.algorithm}
-
-    @task
-    def unlock(self, body):
-        pw = body.get("passphrase")
-        if not isinstance(pw, str) or not pw:
-            raise ValueError("Enter the CA passphrase")
-        if not self._exists():
-            raise ValueError("There is no certificate authority yet: create one first")
-        CA(self.ca_dir, pw.encode()).signer  # raises "wrong passphrase" without echoing it
-        with self.lock:
-            self.passphrase = pw.encode()
-        return 200, {"unlocked": True}
-
-    # --- certificates
-
-    @task
-    def certificates(self, body):
-        if not self._exists():
-            return 200, {"certificates": []}
-        records = CA(self.ca_dir).records()
-        current = {r.path: r.serial for r in records if r.path}
-        rows = []
-        for r in sorted(records, key=lambda r: r.not_after):
-            row = {k: v for k, v in vars(r).items() if k != "path"}
-            rows.append(row | {"has_files": bool(r.path) and current.get(r.path) == r.serial, "renewed": bool(r.path) and current[r.path] != r.serial})
-        return 200, {"certificates": rows}
-
-    @task
-    def issue(self, body):
-        ca = self._ca()
-        kind = body.get("kind")
-        if kind not in ("server", "client"):
-            raise ValueError("Choose server or client")
-        cn = _text(body, "common_name", "the name the certificate is for")
-        names = body.get("names") or []
-        names = [n.strip() for n in (re.split(r"[,\n]", names) if isinstance(names, str) else names) if isinstance(n, str) and n.strip()]
-        for n in [cn, *names]:
-            if not NAME.fullmatch(n) and not _is_ip(n):
-                raise ValueError(f"{n!r} is not a valid name: use letters, digits, dots, dashes and underscores")
-        days = body.get("days", 397)
-        if type(days) is not int or not 1 <= days <= 3650:
-            raise ValueError("Days must be a whole number from 1 to 3650")
-        folder = Path("issued") / f"{re.sub(r'[^A-Za-z0-9.-]', '_', cn)}-{secrets.token_hex(3)}"
-        _, rec = ca.issue(cn, kind, names, days, out=self.home / folder)
-        self.audit("issue", {"serial": rec.serial, "common_name": cn, "kind": kind})
-        where = self.home / folder
-        return 200, {"serial": rec.serial, "common_name": cn, "kind": kind, "folder": folder.as_posix(), "files": ["chain.pem", "key.pem"],
-                     "chain": str(where / "chain.pem"), "key": str(where / "key.pem")}
-
-    @task
-    def revoke(self, body):
-        ca = self._ca()
-        serial = _text(body, "serial", "the serial from the certificate list", 80)
-        reason = body.get("reason") or "unspecified"
-        if not isinstance(reason, str):
-            raise ValueError("The reason must be text")
-        try:
-            ca.revoke(serial, reason)
-            r = ca.find(serial)
-        except CAError as e:
-            raise ValueError(str(e) if "serial" in str(e).lower() else f"serial {serial}: {e}") from None
-        self.audit("revoke", {"serial": r.serial, "common_name": r.common_name, "reason": reason})
-        return 200, {"revoked": r.serial, "crl": self._crl()}
-
-    @staticmethod
-    def _files(r):
-        """The serial of the certificate now in the record's folder, and the folder."""
-        folder = Path(r.path)
-        try:
-            cert = x509.load_pem_x509_certificate((folder / "cert.pem").read_bytes())
-        except (OSError, ValueError):
-            raise ValueError(f"the files for {r.common_name} are no longer in {folder}") from None
-        return format(cert.serial_number, "x"), folder
-
-    def _record(self, ca, body):
-        try:
-            return ca.find(_text(body, "serial", "the serial from the certificate list", 80))
-        except CAError as e:
-            raise ValueError(str(e)) from None
-
-    @task
-    def renew(self, body):
-        ca = self._ca()
-        r = self._record(ca, body)
-        if not r.path:
-            raise ValueError("this certificate was signed from a request (CSR, EST or ACME); its key is with whoever asked for it, so renew it there")
-        current = self._files(r)[0]
-        if current != r.serial:
-            raise ValueError(f"{r.common_name}'s folder already holds a newer certificate ({current}); renew that one")
-        if encrypted(Path(r.path) / "key.pem"):
-            raise ValueError(f"{r.common_name}'s key is encrypted with a passphrase the console does not hold: renew it with "
-                             "`acxelin-qguard ca renew --key-passphrase-env`, so the new key is encrypted too")
-        _, new = ca.renew(r.serial, out=r.path)
-        self.audit("renew", {"serial": r.serial, "new_serial": new.serial, "common_name": r.common_name})
-        return 200, {"renewed": r.serial, "serial": new.serial, "not_after": new.not_after}
-
-    @task
-    def maintain(self, body):
-        renewed, skipped = self._ca().maintain()
-        self.audit("maintain", {"renewed": [r.serial for r in renewed]})
-        return 200, {"renewed": [r.common_name for r in renewed], "skipped": [r.common_name for r in skipped], "crl": self._crl()}
-
-    @task
-    def download(self, body):
-        """A zip with the certificate, its chain and the CA certificate; the private key only when asked for with a JSON true,
-        never for a revoked certificate or an encrypted key, and every download is audited."""
-        ca = CA(self.ca_dir) if self._exists() else self._ca()
-        r = self._record(ca, body)
-        with_key = body.get("key") is True
-        fmt = body.get("format") or "zip"
-        if fmt not in ("zip", "pem"):
-            raise ValueError("The format must be zip (certificate, chain and CA in separate files) or pem (one file: the full chain, "
-                             "then the key if asked for). PFX is not offered: no tool can write an ML-DSA key into one yet")
-        if not r.path:
-            raise ValueError("this certificate was signed from a request (CSR, EST or ACME); the console has no files for it")
-        current, folder = self._files(r)
-        if current != r.serial:
-            raise ValueError(f"this certificate was renewed; its folder now holds {current}, download that one")
-        if with_key and r.status == "revoked":
-            raise ValueError("this certificate is revoked; its key is not handed out")
-        if with_key and encrypted(folder / "key.pem"):
-            raise ValueError("this key is encrypted with a passphrase; copy it from the CA machine")
-        if fmt == "pem":
-            data = (folder / "chain.pem").read_bytes() + ((folder / "key.pem").read_bytes() if with_key else b"")
-            self.audit("download", {"serial": r.serial, "common_name": r.common_name, "key": with_key, "format": "pem"})
-            return 200, core.Download(f"{r.common_name}-{r.serial[:8]}-fullchain{'-and-key' if with_key else ''}.pem", data, "application/x-pem-file")
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            for name in ("cert.pem", "chain.pem") + (("key.pem",) if with_key else ()):
-                z.writestr(name, (folder / name).read_bytes())
-            z.writestr("ca.crt", ca.anchor.read_bytes())
-        self.audit("download", {"serial": r.serial, "common_name": r.common_name, "key": with_key})
-        return 200, core.Download(f"{r.common_name}-{r.serial[:8]}.zip", buf.getvalue(), "application/zip")
-
-    @task
-    def refresh(self, body):
-        self._ca().crl(7)
-        return 200, self._crl()
+        return 200, {"home": str(self.home), "activity": self.activity()}
 
     # --- edges
 
     def _edges(self):
         f = self.home / "edges.json"
-        return json.loads(f.read_text()) if f.exists() else []
+        if not f.exists():
+            return []
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [u for u in data if isinstance(u, str)] if isinstance(data, list) else []
 
     @task
     def add_edge(self, body):
@@ -377,53 +182,6 @@ class TLSConsole:
         urls = self._edges()
         with ThreadPoolExecutor(max_workers=8) as pool:
             return 200, {"edges": list(pool.map(self._fetch, urls))}
-
-    @task
-    def test_edge(self, body):
-        """Connect to host:port as a client of this CA: what was negotiated, or why it failed and what the server offers instead."""
-        target = _text(body, "target", "the edge to test, as host:port", 300)
-        host, port = hostport(target, "")
-        if not host:
-            raise ValueError("Enter host:port, such as localhost:8443")
-        chosen = body.get("policy") or "strict"
-        if chosen not in policies.POLICIES:
-            raise ValueError("Choose strict, transition or cnsa2")
-        name = body.get("server_name") or None
-        if name is not None and not isinstance(name, str):
-            raise ValueError("The certificate name must be text")
-        if not self._exists():
-            raise ValueError("There is no certificate authority yet: create one first; the test trusts its certificate")
-        ca = CA(self.ca_dir)
-        cert = key = None
-        serial = body.get("client")
-        r = None
-        if serial:
-            r = self._record(ca, {"serial": serial})
-            if r.kind == "server":
-                raise ValueError(f"{r.common_name} is a server certificate; choose a client certificate")
-            if not r.path:
-                raise ValueError("the console has no key for that certificate")
-            folder = self._files(r)[1]
-            if encrypted(folder / "key.pem"):
-                raise ValueError("that client's key is encrypted; test it from the command line")
-            cert, key = str(folder / "chain.pem"), str(folder / "key.pem")
-        started = time.monotonic()
-        out = {"target": target, "policy": chosen, "client": r.serial if r else None, "client_status": r.status if r else None}
-        ctx = tls.client_context(policies.policy(chosen), ca.anchor, cert, key)
-        try:
-            with tls.connect(host, port, ctx, name, 5.0) as conn:
-                out |= {"ok": True, **self._named(conn.info()), "ms": round((time.monotonic() - started) * 1000)}
-                refused = self._accepted(conn)
-                if refused:
-                    out |= {"ok": False, "refused_after_handshake": True, "error": refused}
-        except (tls.TLSError, OSError) as e:
-            out |= {"ok": False, "error": explain(e) if isinstance(e, OSError) else str(e), "offers": self._probe(host, port, name),
-                    "ms": round((time.monotonic() - started) * 1000)}
-        finally:
-            ctx.close()
-        out["quantum_safe"] = out.get("group") in PQ_GROUPS
-        self.audit("test", {"target": target, "ok": out["ok"], "client": out["client"]})
-        return 200, out
 
     @staticmethod
     def _accepted(conn):
@@ -515,7 +273,8 @@ class TLSConsole:
                 "revision": _revision(r),
                 "host": r.sni[0] if r.sni else "", "port": listen[1], "listen": r.listen, "target": r.target, "mode": r.mode,
                 "policy": r.policy, "shadow": r.shadow, "forwarded": r.forwarded_headers, "public_cert": r.fallback_cert,
-                "public_key": r.fallback_key, "cert": r.cert, "mtls": r.require_client_cert, "problems": problems, "status": status}
+                "public_key": r.fallback_key, "cert": r.cert, "key": r.key, "mtls": r.require_client_cert, "client_ca": r.ca, "client_crl": r.crl,
+                "problems": problems, "status": status}
 
     @task
     def services(self, body):
@@ -559,8 +318,8 @@ class TLSConsole:
                 raise ValueError("Edit this service in the settings file")
         watch = body.get("watch", old.shadow if old else False)
         keep_fallback = old and (kind == "website" or watch)
-        pub = body.get("public_cert", old.fallback_cert if keep_fallback else "")
-        pubkey = body.get("public_key", old.fallback_key if keep_fallback else "")
+        pub = _unquote(body.get("public_cert", old.fallback_cert if keep_fallback else ""))
+        pubkey = _unquote(body.get("public_key", old.fallback_key if keep_fallback else ""))
         if not (isinstance(pub, str) and isinstance(pubkey, str)) or bool(pub) != bool(pubkey):
             raise ValueError("Give both the server certificate (full chain) and its key, or neither")
         for p in (pub, pubkey):
@@ -581,20 +340,24 @@ class TLSConsole:
                 raise ValueError(f"{r.name} already protects {host} on port {port}: edit that one instead")
             if r is not old and r.name == host:
                 raise ValueError(f"A service named {host} already exists: edit that one instead")
-        if old and old.sni == [host] and old.cert and Path(old.cert).exists():
-            cert, key = old.cert, old.key
-        else:
-            ca = self._ca()
-            folder = self.home / "issued" / f"{re.sub(r'[^a-z0-9.-]', '_', host)}-{secrets.token_hex(3)}"
-            _, rec = ca.issue(host, "server", [host], 397, out=folder)
-            self.audit("issue", {"serial": rec.serial, "common_name": host, "kind": "server"})
-            cert, key = str(folder / "chain.pem"), str(folder / "key.pem")
-        listen = old.listen.rpartition(":")[0] if old else "0.0.0.0"
         existing_mtls = old and old.require_client_cert
+        cert = _path(body, "cert", old.cert if old else "")
+        key = _path(body, "key", old.key if old else "")
+        if not cert or not key:
+            raise ValueError("Give the service's post-quantum certificate (its full chain) and its key: issue them in QCertificate "
+                             "(acxelin-qcertificate console), or with any certificate authority that signs with ML-DSA")
+        _check_cert_key(cert, key, allow_encrypted=bool(old and old.key_passphrase_env))
+        client_ca = _path(body, "client_ca", old.ca if existing_mtls else "") if partner else ""
+        client_crl = _path(body, "client_crl", old.crl if existing_mtls else "") if partner else ""
+        if partner and not (client_ca and (client_crl or (existing_mtls and old.crl_url))):
+            raise ValueError("Requiring a client certificate needs the certificate of the authority that issues them (its ca.crt) "
+                             "and its revocation list (crl.pem), so revoked clients are refused")
+        if partner:
+            _check_mtls_files(client_ca, client_crl)
+        listen = old.listen.rpartition(":")[0] if old else "0.0.0.0"
         changes = dict(name=host, mode="terminate", listen=f"{listen}:{port}", target=target, policy=policy, cert=cert, key=key, sni=[host],
                        forwarded_headers=kind != "tcp", shadow=watch and policy != "transition", fallback_cert=pub, fallback_key=pubkey,
-                       require_client_cert=partner, ca=(old.ca if existing_mtls else str(self.ca_dir / "ca.crt")) if partner else "",
-                       crl=(old.crl if existing_mtls else str(self.ca_dir / "crl.pem")) if partner else "",
+                       require_client_cert=partner, ca=client_ca, crl=client_crl,
                        crl_url=old.crl_url if existing_mtls and partner else "")
         new = dataclasses.replace(old, **changes) if old else Route(**changes)
         new.validate()
@@ -701,8 +464,13 @@ class TLSConsole:
 
     @task
     def upgrade_scan(self, body):
-        rows = [r for r in upgrade.scan() if not (r["process"].startswith("acxelin") and r["verdict"] == "no-tls")]  # this console
-        return 200, {"rows": rows, "fixable": sorted({r["server"] for r in rows if r["server"]}), "admin": upgrade.is_admin(), "undo": upgrade.undoable()}
+        try:
+            rows = [r for r in upgrade.scan() if not ((r["process"] or "").startswith("acxelin") and r["verdict"] == "no-tls")]  # this console
+            problem = None
+        except (ValueError, OSError, tls.TLSError) as e:  # no `ss`, an OpenSSL older than 3.5: the page says why, and the rest works
+            rows, problem = [], explain(e) if isinstance(e, OSError) else str(e)
+        return 200, {"rows": rows, "fixable": sorted({r["server"] for r in rows if r["server"]}), "admin": upgrade.is_admin(),
+                     "undo": upgrade.undoable(), "problem": problem}
 
     def _server(self, body):
         name = body.get("server")
@@ -739,7 +507,7 @@ class TLSConsole:
             raise ValueError("Choose what it is: a website or API (tls), PostgreSQL (postgres) or MySQL/MariaDB (mysql)")
         return 200, upgrade.check_address(m[1], int(m[2]), kind)
 
-    # --- check any connection: trusting the public authorities this computer trusts, or QCertificate
+    # --- check any connection: trusting the public authorities this computer trusts, or a CA certificate file
 
     @task
     def check(self, body):
@@ -750,33 +518,21 @@ class TLSConsole:
         if not host:
             raise ValueError("Enter an address such as www.example.com or shop.example.com:8443")
         trust = body.get("trust") or "public"
-        if trust not in ("public", "qcertificate"):
-            raise ValueError("Choose whom to trust: public authorities (like a browser) or your QCertificate authority")
+        if trust not in ("public", "file"):
+            raise ValueError("Choose whom to trust: public authorities (like a browser) or a certificate authority file")
         name = body.get("server_name") or None
         if name is not None and not isinstance(name, str):
             raise ValueError("The certificate name must be text")
-        cert = key = r = None
-        if body.get("client"):
-            if not self._exists():
-                raise ValueError("There is no certificate authority yet: create one first")
-            r = self._record(CA(self.ca_dir), {"serial": body["client"]})
-            if r.kind == "server":
-                raise ValueError(f"{r.common_name} is a certificate for a service; choose one for a person, device or partner")
-            if not r.path:
-                raise ValueError("the console has no key for that certificate")
-            folder = self._files(r)[1]
-            if encrypted(folder / "key.pem"):
-                raise ValueError("that certificate's key is encrypted; check it from the command line with acxelin-qguard connect")
-            cert, key = str(folder / "chain.pem"), str(folder / "key.pem")
+        cert, key = _path(body, "client_cert", ""), _path(body, "client_key", "")
+        if bool(cert) != bool(key):
+            raise ValueError("Give both the client certificate and its key, or neither")
+        ca_file = _path(body, "ca_file", "")
+        if trust == "file" and not ca_file:
+            raise ValueError("Give the certificate authority file to trust, such as QCertificate's ca.crt, or the service's chain.pem")
         with tempfile.TemporaryDirectory() as tmp:
-            if trust == "public":
-                anchor = tls.public_roots(Path(tmp) / "public-roots.pem")
-            elif self._exists():
-                anchor = CA(self.ca_dir).anchor
-            else:
-                raise ValueError("There is no certificate authority yet: create one first, or check against public authorities")
-            ctx = tls.client_context(policies.policy("transition"), anchor, cert, key)
-        out = {"target": target, "trust": trust, "client": r.serial if r else None, "client_status": r.status if r else None}
+            anchor = tls.public_roots(Path(tmp) / "public-roots.pem") if trust == "public" else ca_file
+            ctx = tls.client_context(policies.policy("transition"), anchor, cert or None, key or None)
+        out = {"target": target, "trust": trust, "client": Path(cert).name if cert else None}
         started = time.monotonic()
         try:
             with tls.connect(host, port, ctx, name, 5.0) as conn:
@@ -799,114 +555,89 @@ class TLSConsole:
             self.first_run.mark("check")
         return 200, out
 
-    # --- enrollment: one-time EST tokens and ACME account keys, each shown once
-
-    @task
-    def enrollment(self, body):
-        if not self._exists():
-            return 200, {"tokens": [], "eab": []}
-        t = dt.datetime.now(dt.timezone.utc).isoformat()
-        tokens = [x | {"state": "used" if x.get("used") else "expired" if x["expires"] < t else "unused"} for x in est.list_tokens(self.ca_dir)]
-        eab = [{"kid": k, "note": v.get("note", ""), "created": v.get("created"), "used": bool(v.get("used"))} for k, v in acme.eab_keys(self.ca_dir).items()]
-        return 200, {"tokens": tokens[::-1], "eab": eab[::-1]}
-
-    @task
-    def create_token(self, body):
-        if not self._exists():
-            raise ValueError("There is no certificate authority yet: create one first")
-        kind = body.get("kind")
-        if kind not in ("server", "client"):
-            raise ValueError("Choose a service (server) or a person, device or partner (client)")
-        cn = _text(body, "common_name", "the name the certificate will be for", 64)
-        names = body.get("names") or []
-        names = [n.strip() for n in (re.split(r"[,\n]", names) if isinstance(names, str) else names) if isinstance(n, str) and n.strip()]
-        hours = body.get("hours", 24)
-        if type(hours) is not int or not 1 <= hours <= 720:
-            raise ValueError("A token lasts 1 to 720 hours")
-        token = est.create_token(CA(self.ca_dir), cn, kind, names, hours)
-        self.audit("token", {"common_name": cn, "kind": kind, "id": token.split(".")[0]})
-        return 200, {"token": token, "expires_hours": hours, "common_name": cn,
-                     "command": f"set ACXELIN_TLS_ENROLL_TOKEN to the token, then: acxelin-qguard ca enroll https://CA-ADDRESS:9443 --cn {cn} --out {cn} --ca ca.crt"}
-
-    @task
-    def create_eab(self, body):
-        if not self._exists():
-            raise ValueError("There is no certificate authority yet: create one first")
-        note = body.get("note") or ""
-        if not isinstance(note, str) or len(note) > 120:
-            raise ValueError("The note must be text of at most 120 characters")
-        kid, key = acme.create_eab(self.ca_dir, note)
-        self.audit("eab", {"kid": kid, "note": note})
-        return 200, {"kid": kid, "hmac": key, "command": f"certbot certonly --server https://ACME-ADDRESS/directory --eab-kid {kid} --eab-hmac-key {key} --csr request.der"}
-
-    # --- the authority itself
-
-    @task
-    def authority(self, body):
-        if not self._exists():
-            return 200, {"configured": False}
-        ca = CA(self.ca_dir)
-        enc = encrypted(self.ca_dir / "ca.key")
-        return 200, {"configured": True, "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""),
-                     "algorithm": ca.algorithm, "fingerprint": hashlib.sha256(ca.cert.public_bytes(serialization.Encoding.DER)).hexdigest(),
-                     "not_before": ca.cert.not_valid_before_utc.isoformat(), "not_after": ca.cert.not_valid_after_utc.isoformat(),
-                     "folder": str(self.ca_dir), "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl()}
-
-    @task
-    def download_ca(self, body):
-        if not self._exists():
-            raise ValueError("There is no certificate authority yet: create one first")
-        return 200, core.Download("ca.crt", CA(self.ca_dir).anchor.read_bytes(), "application/x-pem-file")
-
-    @task
-    def lock_ca(self, body):
-        with self.lock:
-            self.passphrase = None
-        return 200, {"locked": True}
-
     # --- health
 
     @task
     def health(self, body):
         rows = [{k: r[k] for k in ("level", "message", "action")} for r in checks.prerequisites()]
-        if self._exists():
-            rows += [{"level": level, "message": message, "action": ""} for level, message in checks.ca(self.ca_dir)]
         return 200, {"checks": rows, "version": __version__}
 
 
-def _is_ip(s):
-    import ipaddress
+def _unquote(v):
+    if not isinstance(v, str):
+        return v
+    s = v.strip()
+    return s[1:-1].strip() if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'") else s
+
+
+def _path(body, key, default):
+    """A file path from the form: empty for none, otherwise a file that exists on this computer."""
+    p = body.get(key, default)
+    if p is None:
+        return ""
+    if not isinstance(p, str) or len(p) > 4096:
+        raise ValueError(f"{key} must be the path of a file on this computer")
+    p = _unquote(p)
+    if p and not Path(p).is_file():
+        raise ValueError(f"{p} does not exist on this computer: give the path of the file")
+    return p
+
+
+def _check_cert_key(cert_path, key_path, allow_encrypted=False):
+    """Validate that cert_path is a PEM certificate, key_path is its private key, and it can be opened."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from acxelin_core.pki import encrypted
     try:
-        ipaddress.ip_address(s)
-        return True
-    except ValueError:
-        return False
+        leaf = x509.load_pem_x509_certificates(Path(cert_path).read_bytes())[0]
+    except (OSError, ValueError, IndexError):
+        raise ValueError(f"{cert_path} is not a PEM certificate file (give chain.pem, not key.pem)") from None
+    if encrypted(key_path):
+        if allow_encrypted:
+            return
+        raise ValueError(f"{key_path} is encrypted with a passphrase, which the console cannot hold: use an unencrypted key "
+                         "(QCertificate issues one unless asked otherwise), or set key_passphrase_env in the settings file")
+    try:
+        priv = serialization.load_pem_private_key(Path(key_path).read_bytes(), password=None)
+    except (OSError, ValueError, TypeError):
+        raise ValueError(f"{key_path} is not a PEM private key file (give key.pem, not chain.pem)") from None
+    pub = lambda k: k.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if pub(priv.public_key()) != pub(leaf.public_key()):
+        raise ValueError(f"{key_path} does not match the certificate in {cert_path}: give the key.pem issued alongside that chain.pem")
+
+
+def _check_mtls_files(ca_path, crl_path):
+    from cryptography import x509
+    try:
+        x509.load_pem_x509_certificates(Path(ca_path).read_bytes())
+    except (OSError, ValueError):
+        raise ValueError(f"{ca_path} is not a PEM certificate authority file (give QCertificate's ca.crt)") from None
+    if crl_path:
+        try:
+            x509.load_pem_x509_crl(Path(crl_path).read_bytes())
+        except (OSError, ValueError):
+            raise ValueError(f"{crl_path} is not a PEM revocation list file (give QCertificate's crl.pem)") from None
 
 
 def page():
     return shell.render((Path(__file__).parent / "console.html").read_text(encoding="utf-8"))
 
 
-def build(home, ca_dir=None, settings=None):
-    t = TLSConsole(home, ca_dir, settings)
-    routes = {("GET", "/api/status"): t.status, ("POST", "/api/ca/create"): t.create, ("POST", "/api/ca/unlock"): t.unlock,
-              ("GET", "/api/certificates"): t.certificates, ("POST", "/api/certificates/issue"): t.issue, ("POST", "/api/certificates/revoke"): t.revoke,
-              ("POST", "/api/crl/refresh"): t.refresh, ("POST", "/api/certificates/renew"): t.renew,
-              ("POST", "/api/certificates/maintain"): t.maintain, ("POST", "/api/certificates/download"): t.download, ("GET", "/api/edges"): t.edges, ("POST", "/api/edges/add"): t.add_edge,
-              ("POST", "/api/edges/remove"): t.remove_edge, ("POST", "/api/edges/test"): t.test_edge, ("GET", "/api/health"): t.health,
+def build(home, settings=None):
+    t = TLSConsole(home, settings)
+    routes = {("GET", "/api/status"): t.status, ("GET", "/api/edges"): t.edges, ("POST", "/api/edges/add"): t.add_edge,
+              ("POST", "/api/edges/remove"): t.remove_edge, ("GET", "/api/health"): t.health,
               ("GET", "/api/services"): t.services, ("POST", "/api/services/save"): t.save_service, ("POST", "/api/services/remove"): t.remove_service,
               ("POST", "/api/services/enforce"): t.enforce, ("POST", "/api/services/watch"): t.watch,
               ("POST", "/api/guard/start"): t.start_guard, ("POST", "/api/guard/stop"): t.stop_guard, ("POST", "/api/check"): t.check,
-              ("GET", "/api/enrollment"): t.enrollment, ("POST", "/api/enrollment/token"): t.create_token, ("POST", "/api/enrollment/eab"): t.create_eab,
-              ("GET", "/api/authority"): t.authority, ("GET", "/api/upgrade/scan"): t.upgrade_scan,
-              ("POST", "/api/upgrade/apply"): t.upgrade_apply, ("POST", "/api/upgrade/rollback"): t.upgrade_rollback,
-              ("POST", "/api/upgrade/check"): t.upgrade_check, ("POST", "/api/ca/download"): t.download_ca, ("POST", "/api/ca/lock"): t.lock_ca}
+              ("GET", "/api/upgrade/scan"): t.upgrade_scan, ("POST", "/api/upgrade/apply"): t.upgrade_apply,
+              ("POST", "/api/upgrade/rollback"): t.upgrade_rollback, ("POST", "/api/upgrade/check"): t.upgrade_check}
     return core.App(page(), routes | t.first_run.routes())
 
 
-def run(home, port=8902, open_browser=True, ca_dir=None, host="127.0.0.1", settings=None):
+def run(home, port=8902, open_browser=True, host="127.0.0.1", settings=None):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
-    app = build(home, ca_dir, settings)
+    app = build(home, settings)
     app.offer(update.Notice(home, "qguard", __version__, "acxelin-qguard", "acxelin_tls", "tls"))
     try:
         server = core.start(app, home, port, host)
@@ -940,7 +671,7 @@ def cmd_console(a):
             sys.exit("acxelin-qguard: console link prints only to a terminal (a sign-in address must never go into a log); "
                      "run it in an interactive session")
         return 0
-    return run(home, a.port, open_browser=not a.no_browser and not a.container, ca_dir=a.ca, host="0.0.0.0" if a.container else "127.0.0.1",
+    return run(home, a.port, open_browser=not a.no_browser and not a.container, host="0.0.0.0" if a.container else "127.0.0.1",
                settings=a.settings)
 
 
@@ -949,8 +680,7 @@ def add(sub):
     p.set_defaults(func=cmd_console)
     p.add_argument("action", nargs="?", choices=["link"])
     p.add_argument("--port", type=int, default=8902)
-    p.add_argument("--home", metavar="DIR", help="where the console keeps the CA, issued certificates and its token (default: ~/.acxelin-tls)")
-    p.add_argument("--ca", metavar="DIR", help="manage this CA folder (default: HOME/ca)")
+    p.add_argument("--home", metavar="DIR", help="where the console keeps its data (default: ~/.acxelin-tls)")
     p.add_argument("--settings", metavar="FILE", help="the settings file the QGuard service reads, which the console edits "
                                                       "(default: HOME/edge.toml; on a Linux server, /etc/acxelin-tls/edge.toml)")
     p.add_argument("--container", action="store_true", help="inside a container: listen on every interface so a published port reaches it (publish it to 127.0.0.1 only)")

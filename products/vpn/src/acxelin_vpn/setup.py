@@ -17,7 +17,7 @@ NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-
 def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), full_tunnel=False, passphrase=None, force=False, ca_dir=None,
             state=None):
     """Set up a gateway called `name` in `folder`; returns the configuration file's path. `ca_dir` is an existing certificate
-    authority to use instead of `folder`/pki, such as QGuard's QCertificate folder (the same acxelin-core CA format)."""
+    authority to use instead of `folder`/pki, such as an Acxelin QCertificate folder (the same acxelin-core CA format)."""
     from .openvpn import load_gateway
     if not NAME.match(name) or len(name) > 253:
         raise ValueError(f"{name!r} is not a host name: use the name laptops reach the gateway by, such as vpn.acme.example")
@@ -40,7 +40,7 @@ def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), 
     ca.issue(name, "server", [name] + ([address] if address else []), out=folder / "gateway", replace=force)
     ca.crl()
     q = lambda p: '"' + str(p).replace("\\", "\\\\") + '"'
-    lines = ["# written by `acxelin-qvpn setup`; every setting is explained in config/gateway.toml", "[openvpn]",
+    lines = ["# written by `acxelin-qipvpn setup`; every setting is explained in config/gateway.toml", "[openvpn]",
              f"name = {q(name)}", f"endpoint = {q(f'{address or name}:1194')}", f"pool = {q(pool)}",
              f"routes = [{', '.join(q(r) for r in routes)}]", f"dns = [{', '.join(q(d) for d in dns)}]", f"full_tunnel = {'true' if full_tunnel else 'false'}",
              f"cert = {q(folder / 'gateway' / 'chain.pem')}", f"key = {q(folder / 'gateway' / 'key.pem')}", f"ca = {q(pki / 'ca.crt')}",
@@ -64,7 +64,7 @@ def _arg(path):
 def next_steps(conf, name, pki=None, routes=()):
     d = conf.parent
     pki = Path(pki or d / "pki")
-    sudo = "" if os.name == "nt" else f"; with sudo, type its full path: {as_root('acxelin-qvpn').split(' ', 1)[1]}"
+    sudo = "" if os.name == "nt" else f"; with sudo, type its full path: {as_root('acxelin-qipvpn').split(' ', 1)[1]}"
     return (f"Gateway {name} is set up in {d}:\n"
             + ("  pki/          the certificate authority; keep pki/ca.key safe\n" if pki == d / "pki" else
                f"  the certificate authority in {pki}, shared: its revocation list and passphrase now serve this VPN too\n") +
@@ -72,15 +72,15 @@ def next_steps(conf, name, pki=None, routes=()):
             f"  gateway.toml  its settings, checked\n\n"
             f"Next, on this machine:\n"
             f"  1. Enrollment, where invitations are redeemed (port 9443):\n"
-            f"     acxelin-qvpn ca serve --dir {_arg(pki)} --cert {_arg(d / 'gateway' / 'chain.pem')} --key {_arg(d / 'gateway' / 'key.pem')}\n"
+            f"     acxelin-qipvpn ca serve --dir {_arg(pki)} --cert {_arg(d / 'gateway' / 'chain.pem')} --key {_arg(d / 'gateway' / 'key.pem')}\n"
             f"  2. The gateway (as root, with OpenVPN 2.7 and OpenSSL 3.5 installed{sudo}):\n"
-            f"     acxelin-qvpn gateway --config {_arg(conf)}\n"
+            f"     acxelin-qipvpn gateway --config {_arg(conf)}\n"
             f"  3. Invite someone, and send them the file:\n"
-            f"     acxelin-qvpn invite alice --dir {_arg(pki)} --enroll https://{name}:9443 --gateway {name}:1194\n"
-            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qvpn console --ca {_arg(pki)}` shows who is connected once\n"
+            f"     acxelin-qipvpn invite alice --dir {_arg(pki)} --enroll https://{name}:9443 --gateway {name}:1194\n"
+            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qipvpn console --ca {_arg(pki)}` shows who is connected once\n"
             f"you add the gateway's status address, http://127.0.0.1:9102."
             + ("" if os.name == "nt" else "\nFor a gateway that keeps running after you log out, as systemd services, run instead on the "
-               f"Linux gateway:\n  {as_root(f'acxelin-qvpn setup {name} --gateway' + ''.join(' --route ' + r for r in routes))}"))
+               f"Linux gateway:\n  {as_root(f'acxelin-qipvpn setup {name} --gateway' + ''.join(' --route ' + r for r in routes))}"))
 
 
 SYSTEM_UNITS = ("acxelin-vpn-enroll.service", "acxelin-vpn-openvpn.service", "acxelin-vpn-ca-maintain.service", "acxelin-vpn-ca-maintain.timer")
@@ -117,23 +117,23 @@ class System:
 
 
 def install_program(opt, prefix, base_prefix, force=False):
-    """The command the shipped units start, /opt/acxelin-vpn/bin/acxelin-qvpn: kept when it is there (the manual's install), else
+    """The command the shipped units start, /opt/acxelin-vpn/bin/acxelin-qipvpn: kept when it is there (the manual's install), else
     a copy of the environment this command runs from, which systemd can reach (ProtectHome hides home folders from services)."""
     import shutil
     import sys
-    launcher = opt / "bin" / "acxelin-qvpn"
+    launcher = opt / "bin" / "acxelin-qipvpn"
     if launcher.exists() and not force:
         return launcher, False
     if Path(prefix) == Path(base_prefix):
-        raise ValueError(f"this acxelin-qvpn is not installed in its own environment, so it cannot be copied to {opt}. Install it there "
+        raise ValueError(f"this acxelin-qipvpn is not installed in its own environment, so it cannot be copied to {opt}. Install it there "
                          f"first (sudo python3 -m venv {opt}, then sudo {opt}/bin/pip install --no-index --find-links RELEASE-FOLDER "
-                         "\"acxelin-qvpn[vpn]\"), then run this again")
+                         "\"acxelin-qipvpn[vpn]\"), then run this again")
     if Path(prefix).resolve() != opt.resolve():
         shutil.copytree(prefix, opt, symlinks=True, dirs_exist_ok=True)
     py = f"python{sys.version_info[0]}.{sys.version_info[1]}"
     python = next((f"/opt/acxelin-vpn/bin/{n}" for n in ("python3", py, "python") if (opt / "bin" / n).exists()), "/opt/acxelin-vpn/bin/python3")
     ssl = os.environ.get("ACXELIN_OPENSSL", "")
-    lines = ["#!/bin/sh", "# written by `acxelin-qvpn setup --gateway`: the program the systemd units start"]
+    lines = ["#!/bin/sh", "# written by `acxelin-qipvpn setup --gateway`: the program the systemd units start"]
     if ssl:
         lines += [f'export ACXELIN_OPENSSL="${{ACXELIN_OPENSSL:-{ssl}}}"', f'export LD_LIBRARY_PATH="{ssl}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"']
     lines.append(f'exec {python} -I -m acxelin_vpn "$@"')
@@ -156,10 +156,10 @@ def system_gateway(name, address=None, pool="10.99.0.0/24", routes=(), dns=(), f
     kind = kind or platform.system()
     if kind != "Linux":
         raise ValueError("setup --gateway installs systemd services, which only a Linux gateway has; on this computer, "
-                         f"`acxelin-qvpn setup {name}` prepares the files in a folder instead")
+                         f"`acxelin-qipvpn setup {name}` prepares the files in a folder instead")
     if (os.geteuid() if euid is None else euid) != 0:
         raise ValueError(f"setup --gateway installs system services and a service user, which needs root. Run:\n  "
-                         f"{as_root(f'acxelin-qvpn setup {name} --gateway' + ''.join(' --route ' + r for r in routes))}")
+                         f"{as_root(f'acxelin-qipvpn setup {name} --gateway' + ''.join(' --route ' + r for r in routes))}")
     root = Path(s.root)
     etc, lib, opt = root / "etc/acxelin-vpn", root / "var/lib/acxelin-vpn", root / "opt/acxelin-vpn"
     conf, ca_dir, env = etc / "gateway.toml", lib / "ca", etc / "ca.env"
@@ -198,7 +198,7 @@ def system_gateway(name, address=None, pool="10.99.0.0/24", routes=(), dns=(), f
         write(units / u, resources.files(__package__).joinpath("systemd", u).read_bytes())
     if routes or full_tunnel:  # laptops reach the networks behind the gateway only if it forwards their packets
         sysctl = root / "etc/sysctl.d/90-acxelin-vpn.conf"
-        write(sysctl, b"# written by acxelin-qvpn setup --gateway: people's laptops reach the networks behind this gateway\nnet.ipv4.ip_forward = 1\n")
+        write(sysctl, b"# written by acxelin-qipvpn setup --gateway: people's laptops reach the networks behind this gateway\nnet.ipv4.ip_forward = 1\n")
         s.runner(["sysctl", "-p", str(sysctl)])
     s.runner(["systemctl", "daemon-reload"])
     s.runner(["systemctl", "enable", "--now", "acxelin-vpn-enroll.service", "acxelin-vpn-openvpn.service", "acxelin-vpn-ca-maintain.timer"])

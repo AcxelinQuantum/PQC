@@ -79,7 +79,7 @@ def ca_command(a):
         there = consoles_ca(a)
         ca = CA.init(a.dir, a.name, a.algorithm, a.days, None if a.no_encrypt else ca_passphrase(a.dir, new=True))
         print(f"created {ca.algorithm} root '{a.name}' in {a.dir}; gateways and people trust {ca.anchor}, gateways check {Path(a.dir) / 'crl.pem'}\n"
-              f"next: acxelin-qvpn ca issue site GATEWAY-NAME --san ADDRESS --dir {a.dir}")
+              f"next: acxelin-qipvpn ca issue site GATEWAY-NAME --san ADDRESS --dir {a.dir}")
         if there:
             print(f"note: this is a second CA; the console's is in {there}. To issue from that one instead, use --dir \"{there}\".")
         return 0
@@ -101,7 +101,7 @@ def ca_command(a):
         from cryptography.x509 import load_pem_x509_certificate
         from acxelin_core.pki.est import fingerprint, serve
         srv = serve(a.dir, a.listen, a.cert, a.key, ca_passphrase(a.dir), env_passphrase(a.key_passphrase_env))
-        print(f"EST enrollment on https://{a.listen}/.well-known/est for `acxelin-qvpn invite --enroll`; CA fingerprint:\n"
+        print(f"EST enrollment on https://{a.listen}/.well-known/est for `acxelin-qipvpn invite --enroll`; CA fingerprint:\n"
               f"{fingerprint(load_pem_x509_certificate(ca.anchor.read_bytes()))}")
         run_until_signal(srv.serve_forever, srv.stop)
     elif a.ca_cmd == "maintain":
@@ -124,21 +124,21 @@ def ca_command(a):
 def add(sub, common):
     ca = sub.add_parser("ca", help="the certificate authority for gateways, sites and people (ML-DSA), and its enrollment service").add_subparsers(dest="ca_cmd", required=True)
     p = ca.add_parser("init", parents=[common], help="create the VPN's certificate authority",
-                      epilog='example: acxelin-qvpn ca init --name "Example VPN Root" --dir pki')
+                      epilog='example: acxelin-qipvpn ca init --name "Example VPN Root" --dir pki')
     p.add_argument("--name", required=True, help="the CA's name, shown in every certificate it issues")
     p.add_argument("--algorithm", choices=CA_ALGORITHMS, default="ML-DSA-87", help="SLH-DSA keys need OpenSSL 3.5+")
-    p.add_argument("--days", type=int, default=3650, help="the CA certificate's lifetime (default: 3650, ten years)")
+    p.add_argument("--days", type=positive(int), default=3650, help="the CA certificate's lifetime (default: 3650, ten years)")
     p.add_argument("--no-encrypt", action="store_true",
                    help=f"leave the CA key unencrypted (by default it is encrypted, passphrase from {CA_PASS_ENV} or a prompt)")
     p = ca.add_parser("issue", parents=[common], help="issue a key and certificate for a gateway, a site or a person",
-                      epilog="example: acxelin-qvpn ca issue site hq.example --san 198.51.100.1 --dir pki --out hq")
+                      epilog="example: acxelin-qipvpn ca issue site hq.example --san 198.51.100.1 --dir pki --out hq")
     p.add_argument("kind", choices=["site", "server", "client"],
                    help="site: an IPsec gateway (both ends); server: a service people's computers connect to, the OpenVPN gateway or "
                         "the enrollment service (ca serve); client: a person")
     p.add_argument("common_name", help="the gateway, site or person it certifies")
     p.add_argument("--san", action="append", default=[], help="DNS name or IP (repeatable)")
     p.add_argument("--algorithm", choices=list(ALGORITHMS), default="ML-DSA-87", help="ML-DSA-87 (CNSA 2.0) unless you need smaller keys")
-    p.add_argument("--days", type=int, default=397)
+    p.add_argument("--days", type=positive(int), default=397)
     p.add_argument("--out", help="folder for cert.pem, chain.pem and key.pem")
     p.add_argument("--key-passphrase-env", help="encrypt the new key with the passphrase in this environment variable")
     p = ca.add_parser("revoke", parents=[common], help="revoke a certificate: its tunnels are cut and it gets no new keys")
@@ -148,10 +148,10 @@ def add(sub, common):
     p = ca.add_parser("crl", parents=[common], help="re-sign the revocation list (do this before it expires)")
     p.add_argument("--days", type=positive(int), default=7, help="how long the CRL is valid (default: 7)")
     p = ca.add_parser("maintain", parents=[common], help="renew what expires soon and re-sign the revocation list (run daily)")
-    p.add_argument("--renew-within", type=int, default=30, metavar="DAYS", help="renew certificates expiring within DAYS (default: 30)")
+    p.add_argument("--renew-within", type=positive(int), default=30, metavar="DAYS", help="renew certificates expiring within DAYS (default: 30)")
     p.add_argument("--crl-days", type=positive(int), default=7, help="how long the re-signed CRL is valid (default: 7 days)")
     p = ca.add_parser("list", parents=[common], help="list issued certificates")
-    p.add_argument("--expiring", type=int, metavar="DAYS", help="only those expiring within DAYS")
+    p.add_argument("--expiring", type=positive(int), metavar="DAYS", help="only those expiring within DAYS")
     p.add_argument("--json", action="store_true")
     p = ca.add_parser("serve", parents=[common], help="the enrollment service invitations use (EST, RFC 7030, over post-quantum TLS)")
     p.add_argument("--listen", default="0.0.0.0:9443", help="host:port (default: every interface, port 9443)")

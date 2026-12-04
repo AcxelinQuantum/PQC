@@ -201,7 +201,7 @@ class Inventory:
                       data_keys="TLS 1.3 exporter (tls-ekm)", config=Path(path).as_posix())
 
 
-def cbom(configs, name="Acxelin QVPN"):
+def cbom(configs, name="Acxelin QIPVPN"):
     """The CBOM, as the text to write, for the site and gateway configurations in `configs`."""
     inv = Inventory()
     for path in sorted(map(Path, configs), key=lambda p: p.as_posix()):
@@ -211,7 +211,7 @@ def cbom(configs, name="Acxelin QVPN"):
         elif "openvpn" in doc:
             inv.openvpn(path)
         else:
-            raise ValueError(f"{path}: no [site] or [openvpn] section, so it is not an Acxelin QVPN 2.0 configuration")
+            raise ValueError(f"{path}: no [site] or [openvpn] section, so it is not an Acxelin QIPVPN configuration")
     components = [inv.components[k] for k in sorted(inv.components)]
     body = json.dumps(components, sort_keys=True)
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.6",

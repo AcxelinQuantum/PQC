@@ -1,0 +1,35 @@
+[Unit]
+Description=Renew a QCertificate ACME certificate %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=acxelin
+EnvironmentFile=/etc/acxelin-tls/acme-renew-%i.env
+ExecStart=/opt/acxelin-qcertificate/bin/acxelin-qcertificate acme-renew --dir ${ACME_CERT_DIR} --server ${ACME_SERVER} --account ${ACME_ACCOUNT} --webroot ${ACME_WEBROOT}
+NoNewPrivileges=yes
+# Sandboxing: systemd-analyze security scores this unit; it keeps only what the service needs.
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=

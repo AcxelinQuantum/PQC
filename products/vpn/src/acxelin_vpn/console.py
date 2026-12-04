@@ -1,4 +1,4 @@
-"""The Acxelin QVPN administrator console: Sites (each IPsec tunnel, its algorithms, its last key rotation and the peer's
+"""The Acxelin QIPVPN administrator console: Sites (each IPsec tunnel, its algorithms, its last key rotation and the peer's
 certificate), People (invite someone, who is connected and since when, revoke someone) and Health.
 
 Runs on acxelin-core's console mechanism; this module is only the product's page, routes and state. Sites and gateways are read
@@ -72,7 +72,7 @@ class VPNConsole:
         self.ca_dir = Path(ca_dir) if ca_dir else self.home / "ca"
         self.passphrase = None
         self.lock = threading.Lock()
-        given = os.environ.get(CA_PASS_ENV)  # a service's secret, so nobody types it into a browser
+        given = os.environ.pop(CA_PASS_ENV, None)  # read once and removed: the browser this opens inherits the environment
         if given and self._exists() and encrypted(self.ca_dir / "ca.key"):
             try:
                 CA(self.ca_dir, given.encode()).signer
@@ -118,7 +118,7 @@ class VPNConsole:
 
     @task
     def gateway_setup(self, body):
-        """The first step: `acxelin-qvpn setup` into the console's folder, with the console's CA (created here when there is none),
+        """The first step: `acxelin-qipvpn setup` into the console's folder, with the console's CA (created here when there is none),
         so the People tab knows the gateway. Starting it as a service needs root, which the page shows as a command."""
         from . import setup
         name, routes, address = body.get("name"), body.get("routes") or [], body.get("address") or None
@@ -174,7 +174,7 @@ class VPNConsole:
 
     def _ca(self, sign=True):
         if not self._exists():
-            raise ValueError(f"There is no certificate authority in {self.ca_dir} yet: create it with `acxelin-qvpn ca init --dir {self.ca_dir}`")
+            raise ValueError(f"There is no certificate authority in {self.ca_dir} yet: create it with `acxelin-qipvpn ca init --dir {self.ca_dir}`")
         if sign and encrypted(self.ca_dir / "ca.key") and not self.passphrase:
             raise ValueError("The CA key is locked: unlock it with its passphrase")
         return CA(self.ca_dir, self.passphrase if sign else None)
@@ -399,7 +399,7 @@ class VPNConsole:
         return 200, {"cancelled": t["common_name"]}
 
     def _detected(self):
-        """The gateway `acxelin-qvpn setup` made next to this CA (its gateway.toml), so nothing has to be typed."""
+        """The gateway `acxelin-qipvpn setup` made next to this CA (its gateway.toml), so nothing has to be typed."""
         import tomllib
         where = self.ca_dir.parent / "gateway.toml"
         if self.ca_dir.as_posix().endswith("/var/lib/acxelin-vpn/ca") and not where.exists():  # `setup --gateway`'s layout
@@ -439,7 +439,7 @@ class VPNConsole:
             raise ValueError("The gateway's port is a number from 1 to 65535 (OpenVPN uses 1194)")
         enroll = body.get("enroll") or f"https://{name}:9443"
         if not isinstance(enroll, str) or not enroll.startswith("https://"):
-            raise ValueError("The enrollment service is the https:// address of `acxelin-qvpn ca serve`")
+            raise ValueError("The enrollment service is the https:// address of `acxelin-qipvpn ca serve`")
         self._save("settings.json", {"transport": "openvpn", "gateway_name": name, "gateway": f"{name}:{port}", "enroll": enroll})
         return 200, {"saved": True}
 
@@ -451,7 +451,7 @@ class VPNConsole:
             raise ValueError("An invitation lasts between a few minutes and 30 days (hours)")
         ca, s = self._ca(), self._settings()
         if not s.get("enroll") or not s.get("gateway"):
-            raise ValueError("Invitations still point to a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer connects to: set the OpenVPN "
+            raise ValueError("Invitations still point to a QVPN 1.x WireGuard gateway, which QIPVPN no longer connects to: set the OpenVPN "
                              "gateway's name first" if self._load("settings.json", {}) else
                              "Say where invitations point first: the name people's computers reach your VPN gateway by "
                              "(its enrollment service and port follow from it)")
@@ -485,7 +485,7 @@ class VPNConsole:
 def _site_toml(me, other, profile, waits):
     """A gateway's configuration, as in config/site-hq.toml and site-branch.toml, for the folder /etc/acxelin-vpn."""
     nets = lambda n: "[" + ", ".join(f'"{x}"' for x in n) + "]"  # noqa: E731
-    lines = [f"# {me['name']}: made by the Acxelin QVPN console. Start with: acxelin-qvpn up --config /etc/acxelin-vpn/site.toml",
+    lines = [f"# {me['name']}: made by the Acxelin QIPVPN console. Start with: acxelin-qipvpn up --config /etc/acxelin-vpn/site.toml",
              "[site]", f'name = "{me["name"]}"', f'address = "{me["address"]}"',
              'cert = "/etc/acxelin-vpn/chain.pem"', 'key = "/etc/acxelin-vpn/key.pem"', 'ca = "/etc/acxelin-vpn/ca.crt"',
              'crl = "/etc/acxelin-vpn/crl.pem"                # replace it after a revocation, or set crl_url to fetch it',
@@ -520,7 +520,7 @@ def build(home, ca_dir=None):
 def run(home, port=8901, open_browser=True, ca_dir=None, host="127.0.0.1"):
     """Start the console and sign this browser in: the launch address carries a single-use ticket in its fragment."""
     app = build(home, ca_dir)
-    app.offer(update.Notice(home, "qvpn", __version__, "acxelin-qvpn", "acxelin_vpn", "vpn"))
+    app.offer(update.Notice(home, "qipvpn", __version__, "acxelin-qipvpn", "acxelin_vpn", "vpn"))
     try:
         server = core.start(app, home, port, host)
     except core.AlreadyRunning as running:
@@ -528,9 +528,10 @@ def run(home, port=8901, open_browser=True, ca_dir=None, host="127.0.0.1"):
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/#{app.sessions.ticket()}"
     if open_browser and core.open_in_browser(url, home):
-        print(f"Acxelin QVPN console is open in your browser (http://127.0.0.1:{port}). Press Ctrl+C to stop.")
-    else:
-        core.link_running(port, home)
+        print(f"Acxelin QIPVPN console is open in your browser (http://127.0.0.1:{port}). Press Ctrl+C to stop.")
+    elif core.link_running(port, home) is None:  # not a terminal: the address without its ticket, which never goes into a log
+        print(f"Acxelin QIPVPN console is running on http://127.0.0.1:{port}. For a sign-in address, run "
+              f"`acxelin-qipvpn console link --port {port} --home {home}` in an interactive terminal. Press Ctrl+C to stop.", flush=True)
     try:
         while True:
             time.sleep(3600)
@@ -544,10 +545,12 @@ def cmd_console(a):
     home = Path(a.home) if a.home else console_home()
     if a.action == "link":
         try:
-            if core.link_running(a.port, home) is None:
-                print("acxelin-qvpn: console link prints only to a terminal; run it in an interactive session", file=sys.stderr)
+            url = core.link_running(a.port, home)
         except (OSError, ValueError) as e:
-            sys.exit(f"acxelin-qvpn: no console is running on port {a.port} ({e}); start one with `acxelin-qvpn console`")
+            sys.exit(f"acxelin-qipvpn: no console is running on port {a.port} ({e}); start one with `acxelin-qipvpn console`")
+        if url is None:
+            sys.exit("acxelin-qipvpn: console link prints only to a terminal (a sign-in address must never go into a log); "
+                     "run it in an interactive session")
         return 0
     ca = a.ca or ("pki" if Path("pki/ca.crt").exists() else None)  # the folder the manual creates with `ca init --dir pki`
     return run(home, a.port, open_browser=not a.no_browser and not a.container, ca_dir=ca, host="0.0.0.0" if a.container else "127.0.0.1")

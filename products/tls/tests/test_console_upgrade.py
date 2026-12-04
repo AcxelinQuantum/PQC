@@ -87,3 +87,22 @@ def test_any_address_can_be_checked_databases_included(app):
 def test_a_bad_address_or_kind_is_refused(app, body):
     with pytest.raises(ValueError):
         call(app, "POST", "/api/upgrade/check", body)
+
+
+@pytest.mark.parametrize("why", [ValueError("cannot list listening services here: `ss` (Linux) is missing"),
+                                 OSError("ss failed")])
+def test_a_machine_that_cannot_be_scanned_says_why_instead_of_failing_the_page(app, monkeypatch, why):
+    def cannot():
+        raise why
+    monkeypatch.setattr(upgrade, "listening", cannot)
+    status, out = call(app, "GET", "/api/upgrade/scan")
+    assert status == 200 and out["rows"] == [] and out["fixable"] == [] and str(why) in out["problem"]
+
+
+def test_without_openssl_35_the_page_says_so_instead_of_failing(app, monkeypatch):
+    from acxelin_core import openssl
+    def old(*a, **k):
+        raise openssl.OpenSSLUnavailable("this machine's OpenSSL 3.0.13 is too old: post-quantum TLS needs OpenSSL 3.5 or newer")
+    monkeypatch.setattr(upgrade, "live_group", old)
+    status, out = call(app, "GET", "/api/upgrade/scan")
+    assert status == 200 and out["rows"] == [] and "OpenSSL 3.5" in out["problem"]

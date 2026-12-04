@@ -19,10 +19,16 @@ import urllib.request
 from pathlib import Path
 
 LAB = Path("/srv/acme/lab")
+REPO = Path(__file__).resolve().parents[1]
+PY_SRC = f"{REPO / 'core' / 'src'}:{REPO / 'products' / 'vpn' / 'src'}"
+for _p in (REPO / "core" / "src", REPO / "products" / "vpn" / "src"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 NS = {"hq": "acme-hq", "branch": "acme-branch", "alice": "acme-alice"}
 NETNS_ETC = Path("/etc/netns/acme-alice")
 VPN = [sys.executable, "-m", "acxelin_vpn"]
-ENV = os.environ | {"ACXELIN_OPENSSL": "/usr/lib/x86_64-linux-gnu", "PYTHONUNBUFFERED": "1"}
+ENV = os.environ | {"ACXELIN_OPENSSL": "/usr/lib/x86_64-linux-gnu", "PYTHONUNBUFFERED": "1",
+                    "PYTHONPATH": PY_SRC + (":" + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")}
 CHARON = "/usr/lib/ipsec/charon"
 PROCS = []
 
@@ -218,6 +224,7 @@ def up(console_port, app_port):
     call("/api/people/settings", {"gateway_name": "vpn.acme.example", "enroll": "https://ca.acme.example:9443"})
     call("/api/services/add", {"kind": "site", "name": "Headquarters", "url": "http://10.50.0.1:9101"})
     call("/api/services/add", {"kind": "gateway", "name": "Remote access", "url": "http://10.50.0.1:9102"})
+    call("/api/first-run", {"action": "close"})
     server = core.start(app, home, console_port)
     forward(app_port, NS["alice"])
     print(json.dumps({"console": f"http://127.0.0.1:{console_port}/#{app.sessions.ticket()}",

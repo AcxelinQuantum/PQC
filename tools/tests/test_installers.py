@@ -1,6 +1,7 @@
 """The one-command installers: a client runs ./install.sh (Linux, macOS) or install.ps1 (Windows, tested in CI) and gets a
 working command on PATH, from a checkout or offline from a release wheelhouse."""
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -102,7 +103,7 @@ def test_an_interrupted_install_puts_the_installed_copy_back(tmp_path):
 def test_install_from_a_checkout_then_use_reinstall_and_uninstall(tmp_path, product, first):
     r = install(ROOT / f"products/{product}/install.sh", tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
-    name = {"readiness": "acxelin-qreadiness", "tls": "acxelin-qguard", "vpn": "acxelin-qvpn"}[product]
+    name = {"readiness": "acxelin-qreadiness", "tls": "acxelin-qguard", "vpn": "acxelin-qipvpn"}[product]
     cmd, old = tmp_path / "bin" / name, tmp_path / "bin" / f"acxelin-{product}"
     assert subprocess.run([str(cmd), "--version"], capture_output=True, text=True).stdout.strip() == f"{name} {version(product)}"
     was = subprocess.run([str(old), "--version"], capture_output=True, text=True)
@@ -145,8 +146,10 @@ def test_install_offline_from_a_release_wheelhouse(tmp_path):
     r = install(house / "install.sh", tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "from the wheels next to it" in r.stdout
-    out = subprocess.run([str(tmp_path / "bin/acxelin-tls"), "ca", "init", "--name", "R", "--dir", str(tmp_path / "pki"), "--no-encrypt"], capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr
+    out = subprocess.run([str(tmp_path / "bin/acxelin-tls"), "--version"], capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout.startswith("acxelin-qguard "), out.stderr  # the 1.x name still runs
+    out = subprocess.run([str(tmp_path / "bin/acxelin-tls"), "ca", "init", "--name", "R", "--dir", str(tmp_path / "pki")], capture_output=True, text=True)
+    assert out.returncode == 2 and "acxelin-qcertificate init" in out.stderr and not (tmp_path / "pki").exists(), out.stderr
 
 
 @posix
@@ -154,36 +157,36 @@ def test_install_offline_from_a_release_wheelhouse(tmp_path):
 def test_the_vpn_release_folder_installs_offline_and_carries_its_units(tmp_path):
     sys.path.insert(0, str(ROOT / "tools"))
     from wheelhouse import package
-    house = package("vpn", tmp_path / f"acxelin-qvpn-{version('vpn')}-wheelhouse")
+    house = package("vpn", tmp_path / f"acxelin-qipvpn-{version('vpn')}-wheelhouse")
     shipped = {p.relative_to(house).as_posix() for p in house.rglob("*") if p.is_file()}
     units = {f"deploy/systemd/{u}" for u in ("acxelin-vpn-ipsec.service", "acxelin-vpn-openvpn.service", "strongswan-pqc.service",
                                               "acxelin-vpn-enroll.service", "acxelin-vpn-ca-maintain.service", "acxelin-vpn-ca-maintain.timer")}
     assert {"install.sh", "install.ps1", "README.md", "LICENSE", "CHANGELOG.md", "docs/manual.md", "config/site-hq.toml",
             "config/gateway.toml"} | units <= shipped
-    assert any(n.startswith("vici-") for n in shipped), "a gateway installs acxelin-qvpn[vpn] from the folder, offline"
+    assert any(n.startswith("vici-") for n in shipped), "a gateway installs acxelin-qipvpn[vpn] from the folder, offline"
     assert not [n for n in shipped if n.startswith(("acxelin_readiness", "acxelin_tls"))], shipped
     r = install(house / "install.sh", tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "from the wheels next to it" in r.stdout and "acxelin-qvpn join" in r.stdout
+    assert "from the wheels next to it" in r.stdout and "acxelin-qipvpn join" in r.stdout
     cmd = str(tmp_path / "bin/acxelin-vpn")
-    assert "usage: acxelin-qvpn" in subprocess.run([cmd, "--help"], capture_output=True, text=True).stdout
+    assert "usage: acxelin-qipvpn" in subprocess.run([cmd, "--help"], capture_output=True, text=True).stdout
     doctor = subprocess.run([cmd, "doctor"], capture_output=True, text=True)
-    assert doctor.returncode in (0, 3) and f"acxelin-qvpn {version('vpn')}" in doctor.stdout, doctor.stdout + doctor.stderr
+    assert doctor.returncode in (0, 3) and f"acxelin-qipvpn {version('vpn')}" in doctor.stdout, doctor.stdout + doctor.stderr
 
 
-SETTINGS = ("$title = ", "$menuItems = ", "$app = ", "title=", "menu_items=", "app=")
+SETTINGS = ("$title = ", "$menuItems = ", "$app = ", "$old = ", "$oldMenuItems = ", "title=", "menu_items=", "app=", "old=")
 
 
 def test_the_installers_of_every_product_differ_only_in_the_product_name_and_its_shortcuts():
     for name in ("install.sh", "install.ps1", "install.cmd"):
-        a, *rest = ("".join(line for line in (ROOT / f"products/{p}/{name}").read_text().replace(n, "NAME").replace(p, "PRODUCT").splitlines(True)
+        a, *rest = ("".join(line for line in re.sub(rf"\b{p}\b", "PRODUCT", (ROOT / f"products/{p}/{name}").read_text().replace(n, "NAME")).splitlines(True)
                             if not line.startswith(SETTINGS))
-                    for p, n in (("tls", "qguard"), ("readiness", "qreadiness"), ("vpn", "qvpn"), ("verify", "qverify")))
+                    for p, n in (("tls", "qguard"), ("readiness", "qreadiness"), ("vpn", "qipvpn"), ("verify", "qverify"), ("certificate", "qcertificate")))
         assert all(a == b for b in rest), name
 
 
 def test_windows_customers_double_click_and_the_wrappers_survive_any_user_name():
-    for p in ("tls", "readiness", "vpn", "verify"):
+    for p in ("tls", "readiness", "vpn", "verify", "certificate"):
         cmd = (ROOT / f"products/{p}/install.cmd").read_bytes()
         assert b'-ExecutionPolicy Bypass -File "%~dp0install.ps1" %*' in cmd and b"\r\n" in cmd
         assert "double-click `install.cmd`" in (ROOT / f"products/{p}/README.md").read_text(encoding="utf-8").lower(), p
@@ -212,7 +215,7 @@ def test_an_old_system_openssl_gets_a_way_forward_not_just_a_failure(tmp_path):
 
 @posix
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="needs PowerShell (GitHub's Ubuntu runners have it)")
-@pytest.mark.parametrize("product", ["tls", "readiness", "vpn", "verify"])
+@pytest.mark.parametrize("product", ["tls", "readiness", "vpn", "verify", "certificate"])
 def test_install_ps1_passes_py_its_arguments_whole(tmp_path, product):
     """With the Windows py launcher present, the Python check must run `py -3.14 -c CODE` (the newest the release folder has wheels for). A splatted string reached it as
     `py - 3 -c CODE`, and `-` made Python read a program from the console: the installer stopped at Python's >>> prompt."""
@@ -244,7 +247,7 @@ def test_windows_puts_a_real_exe_on_path_for_programs_that_start_it_without_a_sh
     with ENOENT. The launcher .exe pip made is copied next to the .cmd wrapper, and uninstall removes it."""
     ps1 = (ROOT / "products/tls/install.ps1").read_text()
     assert r'Copy-Item -Force (Join-Path $home_ "Scripts\$c.exe") (Join-Path $bin "$c.exe")' in ps1
-    assert '(Join-Path $bin "$cmd.exe"), (Join-Path $bin "$old.exe")' in ps1
+    assert 'foreach ($c in @($cmd) + $old) { Remove-Item -Force (Join-Path $bin "$c.cmd"), (Join-Path $bin "$c.exe")' in ps1
 
 
 def test_the_installers_say_how_long_the_silent_step_takes():
@@ -263,11 +266,11 @@ def test_the_windows_wrapper_works_when_the_console_code_page_is_not_the_oem_one
     home, bin_ = tmp_path / "prefix ü" / "vpn", tmp_path / "bin"
     (home / "Scripts").mkdir(parents=True)
     bin_.mkdir()
-    shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", home / "Scripts" / "acxelin-qvpn.exe")
-    setup = f"$home_ = '{home}'; $bin = '{bin_}'; $cmd = 'acxelin-qvpn'; $old = 'acxelin-vpn'\n"
+    shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", home / "Scripts" / "acxelin-qipvpn.exe")
+    setup = f"$home_ = '{home}'; $bin = '{bin_}'; $cmd = 'acxelin-qipvpn'; $old = 'acxelin-vpn'\n"
     (tmp_path / "w.ps1").write_text(setup + block, encoding="utf-8-sig")
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "w.ps1")], check=True, timeout=60)
-    (tmp_path / "run.bat").write_text(f'@chcp 65001 >nul\n@call "{bin_ / "acxelin-qvpn.cmd"}" /c echo reached\n')
+    (tmp_path / "run.bat").write_text(f'@chcp 65001 >nul\n@call "{bin_ / "acxelin-qipvpn.cmd"}" /c echo reached\n')
     r = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "run.bat")], capture_output=True, text=True, timeout=60)
     assert "reached" in r.stdout, r.stdout + r.stderr
 
@@ -285,3 +288,31 @@ def test_install_ps1_keeps_the_installed_copy_when_the_install_cannot_finish(tmp
                        capture_output=True, text=True, env=env, timeout=300)
     assert r.returncode == 1 and kept.read_text() == "the working install", r.stdout + r.stderr
     assert not (tmp_path / "prefix/tls.old").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows command wrapper")
+def test_windows_reinstall_with_acxelin_openssl_removes_stale_exe_that_would_shadow_cmd(tmp_path):
+    """Reinstalling with ACXELIN_OPENSSL set after an earlier install without it must remove bin\\<cmd>.exe,
+    otherwise Windows PATHEXT runs the stale .exe instead of the .cmd wrapper that exports ACXELIN_OPENSSL."""
+    script = (ROOT / "products/tls/install.ps1").read_text(encoding="utf-8")
+    start = script.index("$exeDir = ")
+    block = script[start:script.index("# Start Menu entries", start)]
+    home, bin_ = tmp_path / "prefix" / "tls", tmp_path / "bin"
+    (home / "Scripts").mkdir(parents=True)
+    bin_.mkdir()
+    (home / "Scripts" / "acxelin-qguard.exe").write_bytes(b"new-exe")
+    (bin_ / "acxelin-qguard.exe").write_bytes(b"stale-exe")
+    setup = f"$home_ = '{home}'; $bin = '{bin_}'; $cmd = 'acxelin-qguard'; $old = @('acxelin-tls'); $env:ACXELIN_OPENSSL = 'C:\\openssl'\n"
+    (tmp_path / "w.ps1").write_text(setup + block, encoding="utf-8-sig")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "w.ps1")], check=True, timeout=60)
+    assert (bin_ / "acxelin-qguard.cmd").exists()
+    assert not (bin_ / "acxelin-qguard.exe").exists()
+
+
+def test_installers_warn_when_optional_extras_fallback_runs_and_posix_uninstall_stops_running_app():
+    for p in ("tls", "readiness", "vpn", "verify", "certificate"):
+        ps1 = (ROOT / f"products/{p}/install.ps1").read_text(encoding="utf-8")
+        sh = (ROOT / f"products/{p}/install.sh").read_text(encoding="utf-8")
+        assert "optional extras" in ps1 and "optional extras" in sh, p
+        uninstall = sh[sh.index('if [ "${1:-}" = "--uninstall" ]'):sh.index("exit 0", sh.index('if [ "${1:-}" = "--uninstall" ]'))]
+        assert "pkill -f" in uninstall, p

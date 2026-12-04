@@ -1,12 +1,27 @@
 # QVerify manual
 
-Install from the repository with `python -m pip install ./core ./products/verify`. Include the `mcp` extra for the local
-MCP interface. Endpoint checks and Challenge need OpenSSL 3.5 or newer; `acxelin-qverify doctor` checks it and says
-whether the inventory and the Challenge scope exist, and where.
+Endpoint checks and Challenge need Python 3.11 to 3.14 and OpenSSL 3.5 or newer (on Windows, the release folder brings it).
+`acxelin-qverify doctor` checks OpenSSL 3.5+ and says whether the inventory and the Challenge scope exist, and where.
 
-## Configure
+## Install
 
-Place `verify.toml` in `~/.acxelin-qverify`, or use `--config PATH` before the command. Keep the inventory and credential material in an operator controlled directory. Relative file paths are resolved against the inventory file.
+The release folder installs offline for your user on Linux (x86-64 and ARM), Windows (x64) and Apple-silicon Macs:
+
+1. Download `acxelin-qverify-0.3.0-wheelhouse.tar.gz` and `SHA256SUMS` from the release page.
+2. Verify the download:
+   - Linux: `sha256sum -c SHA256SUMS --ignore-missing` (must print `OK`)
+   - macOS: `shasum -a 256 acxelin-qverify-0.3.0-wheelhouse.tar.gz` and compare with `SHA256SUMS`
+   - Windows (PowerShell): `Get-FileHash .\acxelin-qverify-0.3.0-wheelhouse.tar.gz` and compare with `SHA256SUMS`
+   - Optional: `gh attestation verify acxelin-qverify-0.3.0-wheelhouse.tar.gz --owner AcxelinQuantum`
+3. Unpack and enter the folder: `tar xzf acxelin-qverify-0.3.0-wheelhouse.tar.gz`, then `cd acxelin-qverify-0.3.0-wheelhouse`.
+4. Install: `sh install.sh` on Linux/macOS, or double-click `install.cmd` (in a terminal, `.\install.cmd`) on Windows.
+   To remove it later, run `sh install.sh --uninstall` or `install.cmd -Uninstall` (your inventory, scope and reports stay).
+
+From a repository checkout instead, run `python -m pip install ./core ./products/verify` (add `[mcp]` for `mcp-https`; local `mcp` uses the Python standard library).
+
+## Inventory
+
+Place `verify.toml` in `~/.acxelin-qverify`, or use `--config PATH` before the command. You can copy `config/verify.example.toml` from the release folder and edit it. Keep the inventory and credential material in an operator controlled directory. Relative file paths are resolved against the inventory file. Run `acxelin-qverify inventory` to list configured IDs and recent runs.
 
 ```toml
 [endpoints.public]
@@ -64,7 +79,8 @@ and issuer text is marked untrusted.
 ## Challenge
 
 Challenge sends negative TLS 1.3 tests to hosts you own. Write the scope as the operator, outside any repository, at
-`~/.acxelin-qverify/challenge-scope.toml` or a path given with `--scope PATH` before the command. On Linux and macOS
+`~/.acxelin-qverify/challenge-scope.toml` (copy `config/challenge-scope.example.toml` from the release folder to start)
+or a path given with `--scope PATH` before the command. On Linux and macOS
 QVerify refuses a scope that is not yours or that others can write to.
 
 ```toml
@@ -161,11 +177,12 @@ checks, key algorithm, and other applicable credential checks.
 The inventory's `challenge_scope` is `ok`,
 `not configured` or `invalid`. `challenge_run` does nothing until a person runs `challenge-approve` for
 that target; the approval names the target, expires, counts runs and lapses if the scope changes. A refusal says which
-kind it is in `reason`: `unknown_id`, `out_of_scope`, `malformed`, `needs_approval` or `invalid`, in fixed words that never
+kind it is in `reason`: `unknown_id`, `out_of_scope`, `malformed`, `needs_approval`, `cooldown`, `scope_invalid` or `invalid`, in fixed words that never
 repeat the request. A failed `group` check names the groups the policy required and the one negotiated.
 Tool calls accept only configured IDs; any other field is refused before a connection. The audit log
-(`verify-audit.jsonl`) records operation names and verdicts, never arguments. All tools share a budget of 12 calls a
-minute per home.
+(`verify-audit.jsonl`) records operation names and verdicts, never arguments. Traffic-sending tools (`verify_endpoint`,
+`challenge_run`) share a budget of 12 calls a minute per home; read-only tools (`verify_inventory`, `verify_result`,
+`challenge_cases`, `challenge_result`) share a separate budget of 120 calls a minute.
 
 ## Packaging
 

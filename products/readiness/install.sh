@@ -7,7 +7,7 @@ cmd="acxelin-qreadiness"
 title="Acxelin QReadiness"
 menu_items="QReadiness Console|console"  # Linux application list entries, one per line: name|arguments
 app=""  # the arguments that make the product add its desktop app to the application list
-old="acxelin-$PRODUCT"  # the 1.x name, still installed
+old="acxelin-$PRODUCT"  # earlier command names, still installed
 here=$(cd "$(dirname "$0")" && pwd)
 home="${ACXELIN_PREFIX:-$HOME/.acxelin}/$PRODUCT"
 bin="${ACXELIN_BIN:-$HOME/.local/bin}"
@@ -18,7 +18,12 @@ if [ "${1:-}" = "--uninstall" ]; then
     "$home/bin/$cmd" desktop --remove-launcher >/dev/null 2>&1 || true
     "$home/bin/$cmd" desktop --start-at-login off >/dev/null 2>&1 || true
   fi
-  rm -rf "$home" "$home.old" "$bin/$cmd" "$bin/$old"
+  if [ -d "$home" ] && command -v pkill >/dev/null 2>&1 && pkill -f -- "$home/bin/" 2>/dev/null; then
+    echo "Closing $title (running) to remove it"
+    sleep 1
+  fi
+  rm -rf "$home" "$home.old" "$bin/$cmd"
+  for c in $old; do rm -f "$bin/$c"; done
   rm -f "$apps/$cmd"-*.desktop
   echo "Removed $cmd. Your certificates, consoles and settings stay where you put them."
   exit 0
@@ -68,11 +73,16 @@ extra=$(cat "$here/extras" 2>/dev/null || true)  # the optional parts the produc
 pipi() { "$home/bin/python" -m pip install -q --disable-pip-version-check "$@"; }
 if [ "$from" = wheels ]; then
   echo "  from the wheels next to it (offline); this takes one to three minutes"
-  pipi --no-index --find-links "$here" "$cmd$extra" 2>/dev/null \
-    || pipi --no-index --find-links "$here" "$cmd"  # without them where they have no wheel
+  if ! pipi --no-index --find-links "$here" "$cmd$extra" 2>/dev/null; then
+    [ -z "$extra" ] || echo "  optional extras ($extra) were not installed; continuing with $cmd" >&2
+    pipi --no-index --find-links "$here" "$cmd"  # without them where they have no wheel
+  fi
 else
   echo "  from this checkout; this takes one to three minutes"
-  pipi "$here/../../core" "$here$extra" 2>/dev/null || pipi "$here/../../core" "$here"
+  if ! pipi "$here/../../core" "$here$extra" 2>/dev/null; then
+    [ -z "$extra" ] || echo "  optional extras ($extra) were not installed; continuing with $cmd" >&2
+    pipi "$here/../../core" "$here"
+  fi
 fi
 trap - EXIT INT TERM HUP
 rm -rf "$home.old"
@@ -83,7 +93,7 @@ if [ -z "$ssl" ] && ! openssl version 2>/dev/null | grep -qE "OpenSSL (3\.([5-9]
   if command -v brew >/dev/null 2>&1 && [ -d "$(brew --prefix openssl@3 2>/dev/null)/lib" ]; then ssl="$(brew --prefix openssl@3)/lib"; fi
   [ -n "$ssl" ] || old_ssl=1
 fi
-for c in "$cmd" "$old"; do
+for c in "$cmd" $old; do
   [ -x "$home/bin/$c" ] || continue
   {
     echo "#!/bin/sh"
@@ -99,6 +109,7 @@ done
 # The application list (Linux desktops)
 if [ "$(uname)" = Linux ] && [ -n "$menu_items" ]; then
   mkdir -p "$apps"
+  for c in $old; do rm -f "$apps/$c"-*.desktop; done  # entries named after an earlier command
   printf '%s\n' "$menu_items" | while IFS='|' read -r name args; do
     printf '[Desktop Entry]\nType=Application\nName=%s\nExec="%s" %s\nTerminal=true\nCategories=Network;Security;\n' "$name" "$bin/$cmd" "$args" > "$apps/$cmd-$args.desktop"
   done

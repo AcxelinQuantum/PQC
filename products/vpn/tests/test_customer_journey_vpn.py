@@ -1,4 +1,4 @@
-"""The customer-journey audit's QVPN findings (review/customer-journey-audit.md, problems 3, 4, 5, 10 and 11), each as the
+"""The customer-journey audit's QIPVPN findings (review/customer-journey-audit.md, problems 3, 4, 5, 10 and 11), each as the
 customer met it: the CNSA 2.0 label race, `join` and `status` on Linux, `sudo` and per-user installs, one command to a lasting
 gateway, same-name devices, restarting the app, OpenVPN 2.7's warnings, and doctor's gateway check."""
 import json
@@ -226,16 +226,16 @@ def test_status_reads_the_tunnel_the_app_holds_as_root_from_the_shared_status_fi
 
 @pytest.mark.skipif(os.name == "nt", reason="sudo and secure_path are Linux and macOS")
 def test_commands_to_run_with_sudo_name_the_absolute_path(tmp_path, monkeypatch):
-    shim = tmp_path / "bin" / "acxelin-qvpn"
+    shim = tmp_path / "bin" / "acxelin-qipvpn"
     shim.parent.mkdir()
     shim.write_text("#!/bin/sh\n")
     shim.chmod(0o755)
     monkeypatch.setattr("sys.argv", [str(shim)])
     monkeypatch.setenv("PATH", str(shim.parent))
-    assert join.as_root("acxelin-qvpn join alice.acxinvite") == f"sudo {shim} join alice.acxinvite"
+    assert join.as_root("acxelin-qipvpn join alice.acxinvite") == f"sudo {shim} join alice.acxinvite"
     monkeypatch.setattr(join, "administrator", lambda: False)
     with pytest.raises(ValueError, match=f"sudo {shim} join alice.acxinvite"):
-        join.preflight("acxelin-qvpn join alice.acxinvite")
+        join.preflight("acxelin-qipvpn join alice.acxinvite")
 
 
 def test_the_start_here_lines_lead_with_doctor_and_setup_gateway_not_ca_init():
@@ -247,11 +247,11 @@ def test_an_openvpn_too_old_for_ml_kem_is_named_before_connecting(monkeypatch):
     monkeypatch.setattr(openvpn, "find_openvpn", lambda: "/usr/sbin/openvpn")
     monkeypatch.setattr(openvpn, "version", lambda path: (2, 6))
     with pytest.raises(ValueError, match="OpenVPN 2.6 at /usr/sbin/openvpn is too old.*OpenVPN 2.7"):
-        join.preflight("acxelin-qvpn app")
+        join.preflight("acxelin-qipvpn app")
     monkeypatch.setattr(openvpn, "find_openvpn", lambda: None)
     monkeypatch.setattr(platforms, "system", lambda: "Linux")
     with pytest.raises(ValueError, match="not installed.*apt install openvpn.*OpenVPN's own repository"):
-        join.preflight("acxelin-qvpn app")
+        join.preflight("acxelin-qipvpn app")
 
 
 def test_the_window_names_what_to_install_when_openvpn_is_missing(tmp_path, pki, monkeypatch):
@@ -327,17 +327,17 @@ def test_setup_gateway_lays_out_what_the_shipped_units_expect_starts_them_and_pr
     assert r / "etc/acxelin-vpn/gateway/key.pem" not in owned and r / "etc/acxelin-vpn/ca.env" not in owned, "root's stay root's"
     for u in setup.SYSTEM_UNITS:
         assert (r / "etc/systemd/system" / u).read_bytes() == (ROOT / "deploy/systemd" / u).read_bytes()
-    launcher = (r / "opt/acxelin-vpn/bin/acxelin-qvpn").read_text()
+    launcher = (r / "opt/acxelin-vpn/bin/acxelin-qipvpn").read_text()
     assert launcher.startswith("#!/bin/sh") and 'exec /opt/acxelin-vpn/bin/python3 -I -m acxelin_vpn "$@"' in launcher
     assert "net.ipv4.ip_forward = 1" in (r / "etc/sysctl.d/90-acxelin-vpn.conf").read_text()
-    assert (r / "opt/acxelin-vpn/bin/acxelin-qvpn", 0, 999) in m.owned, "root's, run by the acxelin services through their group"
+    assert (r / "opt/acxelin-vpn/bin/acxelin-qipvpn", 0, 999) in m.owned, "root's, run by the acxelin services through their group"
     if os.name != "nt":  # nobody else reads the launcher or lists the folders (CodeQL: overly permissive modes)
-        assert (r / "opt/acxelin-vpn/bin/acxelin-qvpn").stat().st_mode & 0o777 == 0o750
+        assert (r / "opt/acxelin-vpn/bin/acxelin-qipvpn").stat().st_mode & 0o777 == 0o750
         assert all((r / d).stat().st_mode & 0o777 == 0o711 for d in ("etc/acxelin-vpn", "var/lib/acxelin-vpn"))
     assert m.calls[0][0] == "useradd" and "--system" in m.calls[0] and m.calls[0][-1] == "acxelin"
     assert ["systemctl", "daemon-reload"] in m.calls
     assert ["systemctl", "enable", "--now", "acxelin-vpn-enroll.service", "acxelin-vpn-openvpn.service", "acxelin-vpn-ca-maintain.timer"] == m.calls[-1]
-    assert f"sudo {r / 'opt/acxelin-vpn/bin/acxelin-qvpn'} invite alice --dir {r / 'var/lib/acxelin-vpn/ca'} --enroll https://vpn.acme.example:9443 " \
+    assert f"sudo {r / 'opt/acxelin-vpn/bin/acxelin-qipvpn'} invite alice --dir {r / 'var/lib/acxelin-vpn/ca'} --enroll https://vpn.acme.example:9443 " \
            "--gateway vpn.acme.example:1194" in out
 
 

@@ -35,10 +35,10 @@ def hook(s):
 
 
 def meet(s, until):
-    """The product's name and its one line, from 0:45 until `until` (the product's own picture follows)."""
-    shot = s[5]
+    """The product's name and its one line, until `until` (the product's own picture follows)."""
+    shot = next(x for x in s if x.text.startswith("Acxelin ") and " · " in x.text and x is not s[-1])
     name, line = (shot.text.split(" · ") + [""])[:2]
-    return [{"type": "title", "start": shot.start, "end": until, "fadeIn": 0, "lines": [
+    return [{"type": "title", "start": shot.start, "end": until, "fadeIn": 0.4, "fadeOut": 0.4, "lines": [
         {"text": name, "at": 0.3, "size": 128, "rule": len(name.split()) - 1, "ruleAt": 1.6},
         {"text": line, "at": 1.4, "size": 50, "cls": "small", "stagger": 0.06},
     ]}]
@@ -76,6 +76,40 @@ def close(s):
     return [{"type": "close", "start": shot.start, "end": shot.end, "name": name, "sig": sig, "url": url}]
 
 
+def story(shot, plate, start=None, end=None, eyebrow=None, headline=None, sub=None, pill=None,
+          move="push", rule=None, letterbox=True, fade_in=0.6, fade_out=0.5):
+    """A full-bleed cinematic story plate with gentle Ken Burns camera motion and editorial typography."""
+    moves = {
+        "push": ({"s": 1.02, "x": 0, "y": 0}, {"s": 1.11, "x": -14, "y": -8}),
+        "pull": ({"s": 1.11, "x": 12, "y": -6}, {"s": 1.02, "x": 0, "y": 0}),
+        "pan-right": ({"s": 1.07, "x": -24, "y": -4}, {"s": 1.07, "x": 24, "y": 4}),
+        "pan-left": ({"s": 1.07, "x": 24, "y": 4}, {"s": 1.07, "x": -24, "y": -4}),
+    }
+    a, b = moves[move] if isinstance(move, str) else move
+    return {
+        "type": "story",
+        "start": shot.start if start is None else start,
+        "end": shot.end if end is None else end,
+        "src": plate.resolve().as_uri() if hasattr(plate, "resolve") else str(plate),
+        "from": a, "to": b,
+        "eyebrow": eyebrow, "headline": headline, "sub": sub, "pill": pill,
+        "rule": rule, "letterbox": letterbox, "fadeIn": fade_in, "fadeOut": fade_out,
+    }
+
+
+def cinema(shot, kind, start=None, end=None, eyebrow=None, headline=None, sub=None, pill=None,
+           rule=None, letterbox=True, fade_in=0.6, fade_out=0.5):
+    """A full-bleed animated widescreen cinema scene with architectural depth and editorial typography."""
+    return {
+        "type": "cinema",
+        "kind": kind,
+        "start": shot.start if start is None else start,
+        "end": shot.end if end is None else end,
+        "eyebrow": eyebrow, "headline": headline, "sub": sub, "pill": pill,
+        "rule": rule, "letterbox": letterbox, "fadeIn": fade_in, "fadeOut": fade_out,
+    }
+
+
 def window(shot, scene, start=None, end=None, camera=None, offset=0.0, title="", enter=None, box=None):
     """A console scene in its window for (part of) a shot. `offset` is the scene time shown at `start`."""
     start = body(shot) if start is None else start
@@ -92,7 +126,8 @@ def terminal(start, end, lines, title="Terminal", box=None, w=1100, h=560, camer
 def film(name, product, scenes, draft=None):
     """The whole film: shared parts, the product's diagram and scenes, then the chrome on top."""
     s = read_shots(name)
-    layers = hook(s) + product.problem(s) + product.scenes(s, scenes) + trust(s) + close(s) + chrome(s)
+    opening = product.opening(s) if hasattr(product, "opening") else hook(s)
+    layers = opening + product.problem(s) + product.scenes(s, scenes) + trust(s) + close(s) + chrome(s)
     if draft:
         layers.append({"type": "draft", "start": 0, "end": s[-1].end, "note": draft})
     return {"duration": s[-1].end, "fps": 30, "layers": layers}

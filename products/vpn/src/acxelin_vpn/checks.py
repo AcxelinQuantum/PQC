@@ -1,4 +1,4 @@
-"""Deployment checks for `acxelin-qvpn doctor --ca DIR --config FILE`: each check is (level, message) with level ok, warn or fail,
+"""Deployment checks for `acxelin-qipvpn doctor --ca DIR --config FILE`: each check is (level, message) with level ok, warn or fail,
 and what to do about it in its `action`."""
 import datetime as dt
 import importlib.util
@@ -38,7 +38,7 @@ def _private(path):
 
 def ca(root):
     root, out = Path(root), []
-    crl_cmd = f"Run `acxelin-qvpn ca crl --dir {root}`"
+    crl_cmd = f"Run `acxelin-qipvpn ca crl --dir {root}`"
     try:
         c = CA(root)
     except (CAError, OSError, ValueError) as e:
@@ -74,7 +74,7 @@ def ca(root):
             out.append(Check("fail", f"{len(missing)} revoked certificate(s) not in crl.pem ({', '.join(missing[:5])})", crl_cmd))
         days = (listed.next_update_utc - now()) / dt.timedelta(days=1)
         out.append(Check("fail" if days < 0 else "warn" if days < 2 else "ok", f"CRL {'expired' if days < 0 else 'valid for'} {abs(days):.1f} days",
-                         "" if days >= 2 else f"Run `acxelin-qvpn ca maintain --dir {root}`, and schedule it daily"))
+                         "" if days >= 2 else f"Run `acxelin-qipvpn ca maintain --dir {root}`, and schedule it daily"))
     newest = {}
     for r in records:
         if r.status == "valid" and r.kind != "ca" and r.path and dt.datetime.fromisoformat(r.not_after) > now():
@@ -85,7 +85,7 @@ def ca(root):
                                  "moved elsewhere, or a crash while issuing", "Revoke any whose files are gone for good"))
     soon = c.expiring(30, current=True)
     out.append(Check("warn", f"{len(soon)} certificate(s) expire within 30 days: {', '.join(r.common_name for r in soon[:5])}",
-                     f"`acxelin-qvpn ca maintain --dir {root}` renews gateways and sites; laptops renew their own when the app connects")
+                     f"`acxelin-qipvpn ca maintain --dir {root}` renews gateways and sites; laptops renew their own when the app connects")
                if soon else Check("ok", "no certificate expires within 30 days"))
     return out
 
@@ -116,8 +116,8 @@ def config(path):
         return [Check("fail", str(e), fix)]
     kind = next((k for k in ("site", "openvpn") if k in doc), None)
     if not kind and "wireguard" in doc:
-        return [Check("fail", f"{path} is a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer runs",
-                      "Run `acxelin-qvpn setup` for an OpenVPN gateway and send everyone a new invitation")]
+        return [Check("fail", f"{path} is a QVPN 1.x WireGuard gateway, which QIPVPN no longer runs",
+                      "Run `acxelin-qipvpn setup` for an OpenVPN gateway and send everyone a new invitation")]
     if not kind:
         return [Check("fail", f"{path}: no [site] or [openvpn] section", fix)]
     try:
@@ -137,7 +137,7 @@ def config(path):
 
 
 def prerequisites(role=None):
-    """What this machine needs to run Acxelin QVPN, as rows with product, level (ok, warn or fail), message and action. `role`
+    """What this machine needs to run Acxelin QIPVPN, as rows with product, level (ok, warn or fail), message and action. `role`
     fits the advice to the machine: "admin" (the CA and the console: only key agreement matters), "gateway", or None (any)."""
     from acxelin_core import openssl
     frozen = getattr(sys, "frozen", False)  # the desktop installer: everything it needs is inside, so never advise pip
@@ -147,7 +147,7 @@ def prerequisites(role=None):
         rows.append({"product": part, "level": level, "message": message, "action": action})
     reason = openssl.available()
     if reason:
-        add("key agreement", "fail", reason, "Once that is done, run `acxelin-qvpn doctor` again")
+        add("key agreement", "fail", reason, "Once that is done, run `acxelin-qipvpn doctor` again")
     else:
         add("key agreement", "ok", f"{openssl.lib().version} can agree keys over post-quantum mutual TLS")
     if role == "admin":
@@ -157,7 +157,7 @@ def prerequisites(role=None):
     else:
         add("ipsec", "warn", "This machine is not set up as an IPsec gateway (fine for a laptop)",
             "Gateways run on Linux: the gateway image, or the manual's section 3" if frozen else
-            'Gateways need Linux with strongSwan 6.0.2+ and iproute2 (the QVPN installer adds the rest); laptops use `acxelin-qvpn join` or the app')
+            'Gateways need Linux with strongSwan 6.0.2+ and iproute2 (the QIPVPN installer adds the rest); laptops use `acxelin-qipvpn join` or the app')
     if role != "gateway":
         from . import openvpn, platforms
         path = openvpn.find_openvpn()
@@ -166,12 +166,12 @@ def prerequisites(role=None):
         if not path:
             add("openvpn", "warn", "OpenVPN 2.7 is not installed; this computer needs it to connect", hint)
         elif found and found < (2, 7):
-            add("openvpn", "warn", f"OpenVPN {found[0]}.{found[1]} is too old; QVPN needs OpenVPN 2.7 or newer", hint)
+            add("openvpn", "warn", f"OpenVPN {found[0]}.{found[1]} is too old; QIPVPN needs OpenVPN 2.7 or newer", hint)
         else:
             add("openvpn", "ok", f"OpenVPN {found[0]}.{found[1]} can connect this computer" if found else f"OpenVPN found at {path}")
     if role != "gateway" and not frozen and not all(_have(m) for m in ("pystray", "PIL")):
-        add("desktop", "warn", "The desktop app (tray icon) is not installed; `acxelin-qvpn app` opens the VPN window in a browser instead",
-            "Run the QVPN installer again (it includes the desktop app), or use the desktop installer")
+        add("desktop", "warn", "The desktop app (tray icon) is not installed; `acxelin-qipvpn app` opens the VPN window in a browser instead",
+            "Run the QIPVPN installer again (it includes the desktop app), or use the desktop installer")
     return rows
 
 

@@ -61,7 +61,7 @@ def build(product, out, extras=""):
     return out
 
 
-EXTRAS = {p: extras(p) for p in ("readiness", "tls", "vpn", "verify") if extras(p)}
+EXTRAS = {p: extras(p) for p in ("readiness", "tls", "vpn", "verify", "certificate") if extras(p)}
 CUSTOMER = ["install.sh", "install.ps1", "install.cmd", "extras", "README.md", "LICENSE", "CHANGELOG.md", "docs", "config", "deploy/systemd"]
 
 

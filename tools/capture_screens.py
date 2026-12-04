@@ -65,19 +65,25 @@ def qguard(browser, tmp):
     app = tc.build(home)
     state = app.routes[("GET", "/api/status")].__self__
     call = lambda path, body=None: app.routes[("POST" if body is not None else "GET", path)](body or {})[1]
-    call("/api/ca/create", {"name": "Acme Corp Root CA"})
+    from acxelin_core.pki import CA
+    authority = CA.init(tmp / "qcertificate-ca", "Acme Corp Root CA")  # what QCertificate issues the services from
+    authority.crl(7)
     public = public_certificate(tmp / "public", "shop.example.com")  # a public website is set up with its ordinary public certificate
     for kind, host, target, watch in (("website", "shop.example.com", "127.0.0.1:8080", False), ("app", "intranet.example.com", "127.0.0.1:3000", True),
                                       ("partner", "api.example.com", "127.0.0.1:9000", False)):
+        issued, _ = authority.issue(host, "server", [host], out=tmp / "issued" / host)
         extra = {"public_cert": str(public / "fullchain.pem"), "public_key": str(public / "privkey.pem")} if kind == "website" else {}
-        call("/api/services/save", {"kind": kind, "host": host, "port": 443, "target": target, "watch": watch, **extra})  # one port, chosen by name
+        if kind == "partner":
+            extra |= {"mtls": True, "client_ca": str(authority.anchor), "client_crl": str(authority.root / "crl.pem")}
+        call("/api/services/save", {"kind": kind, "host": host, "port": 443, "target": target, "watch": watch,
+                                    "cert": str(issued / "chain.pem"), "key": str(issued / "key.pem"), **extra})  # one port, chosen by name
     metrics_port = free_port()
     settings = home / "edge.toml"
     settings.write_text(settings.read_text().replace("127.0.0.1:9100", f"127.0.0.1:{metrics_port}"))
     routes, _ = load_config(settings)
     edges = [Edge(r).start() for r in routes]
     metrics = serve_metrics(f"127.0.0.1:{metrics_port}", edges, None)
-    ca = str(home / "ca" / "ca.crt")
+    ca = str(authority.anchor)
     from acxelin_tls import policies
     for e in edges[:2]:
         for _ in range(3):
@@ -100,6 +106,31 @@ def qguard(browser, tmp):
             e.stop(0)
         metrics.shutdown()
         state._stop()
+        server.shutdown()
+
+
+def qcertificate(browser, tmp):
+    """The authority's certificates: services, people and partners it issued for, one of them revoked."""
+    from acxelin_certificate import console as cc
+    home = tmp / "qcertificate"
+    app = cc.build(home)
+    call = lambda path, body=None: app.routes[("POST" if body is not None else "GET", path)](body or {})[1]
+    call("/api/ca/create", {"name": "Acme Corp Root CA"})
+    for kind, name in (("server", "shop.example.com"), ("server", "api.example.com"), ("client", "northwind-partners"), ("client", "alice-laptop")):
+        issued = call("/api/certificates/issue", {"kind": kind, "common_name": name})
+    call("/api/certificates/revoke", {"serial": issued["serial"], "reason": "keyCompromise"})
+    app.routes[("POST", "/api/first-run")]({"action": "close"})
+    server, base = serve(app, home)
+    try:
+        page = browser.new_page(viewport=SIZE)
+        page.goto(f"{base}/#{app.sessions.ticket()}")
+        page.get_by_role("heading", name="Issued certificates").wait_for()
+        page.wait_for_timeout(500)
+        page.evaluate("window.scrollTo(0, document.querySelector('#cert-list').getBoundingClientRect().top + window.scrollY - 24)")
+        bottom = page.locator("#cert-list").bounding_box()
+        save(page, "qcertificate-console.png", clip={"x": 0, "y": 0, "width": 1280, "height": round(min(900, bottom["y"] + bottom["height"] + 24))})
+        page.close()
+    finally:
         server.shutdown()
 
 
@@ -164,7 +195,7 @@ def qreadiness(browser, tmp):
         server.shutdown()
 
 
-MAKERS = {"qguard": qguard, "qvpn": qvpn, "qreadiness": qreadiness}
+MAKERS = {"qguard": qguard, "qcertificate": qcertificate, "qvpn": qvpn, "qreadiness": qreadiness}
 
 
 def main(names):

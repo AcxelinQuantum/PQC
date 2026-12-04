@@ -1,4 +1,4 @@
-"""Deployment checks for `acxelin-qguard doctor --ca DIR --config FILE`: each check is (level, message) with level ok, warn or fail."""
+"""Deployment checks for `acxelin-qguard doctor --config FILE`: each check is (level, message) with level ok, warn or fail."""
 import datetime as dt
 import math
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from acxelin_core import tls
 from acxelin_core.config import read_toml
-from acxelin_core.pki import CA, CAError, encrypted, now, signed_by
+from acxelin_core.pki import CAError, now
 from cryptography import x509
 
 from . import policies
@@ -23,67 +23,6 @@ def _private(path):
     return [("warn", f"{path} can be read by its group (chmod 600 it unless the group is this service's)")] if mode & 0o040 else []
 
 
-def ca(root):
-    root, out = Path(root), []
-    try:
-        c = CA(root)
-    except (CAError, OSError, ValueError) as e:
-        return [("fail", f"CA at {root}: {e}")]
-    left = (c.cert.not_valid_after_utc - now()).days
-    valid_now = c.cert.not_valid_before_utc <= now() < c.cert.not_valid_after_utc
-    out.append(("fail" if not valid_now else "ok" if left > 365 else "warn",
-                f"CA {c.cert.subject.rfc4514_string()} ({c.algorithm}) " +
-                (f"valid for {left} more days" if valid_now else "is expired or not yet valid; restore a valid CA before serving certificates")))
-    if (root / "signer.json").exists():
-        out.append(("ok", "CA key is held by an external signer (KMS or HSM)"))
-    else:
-        out += _private(root / "ca.key")
-        out.append(("ok", "CA key is encrypted") if encrypted(root / "ca.key") else
-                   ("warn", "CA key is not encrypted (created with --no-encrypt): anyone who copies ca.key can issue certificates; use KMS, an HSM or an encrypted key"))
-    try:
-        records = c.records()
-    except (OSError, ValueError, TypeError) as e:
-        return out + [("fail", f"{root / 'index.json'} cannot be read ({e}): restore it from a backup")]
-    crl = root / "crl.pem"
-    try:
-        listed = x509.load_pem_x509_crl(crl.read_bytes()) if crl.exists() else None
-    except ValueError:
-        listed = False
-    if listed is None:
-        out.append(("fail", f"no {crl}: mutual-TLS services cannot start (acxelin-qguard ca crl)"))
-    elif listed is False or not signed_by(c.cert, listed.tbs_certlist_bytes, listed.signature):
-        out.append(("fail", f"{crl} is damaged or not signed by this CA; every client would be refused (acxelin-qguard ca crl)"))
-    else:
-        missing = [r.common_name for r in records if r.status == "revoked" and listed.get_revoked_certificate_by_serial_number(int(r.serial, 16)) is None]
-        if missing:
-            out.append(("fail", f"{len(missing)} revoked certificate(s) not in crl.pem ({', '.join(missing[:5])}): run acxelin-qguard ca crl"))
-        nxt = listed.next_update_utc
-        days = (nxt - now()) / dt.timedelta(days=1)
-        out.append(("fail" if days < 0 else "warn" if days < 2 else "ok",
-                    f"CRL {'expired' if days < 0 else 'valid for'} {abs(days):.1f} days{'' if days >= 2 else ': run acxelin-qguard ca maintain'}"))
-    newest = {}
-    for r in records:
-        if r.status == "valid" and r.kind != "ca" and r.path and dt.datetime.fromisoformat(r.not_after) > now():
-            newest[r.path] = max(newest.get(r.path, r), r, key=lambda x: x.not_after)
-    gone = [r for r in newest.values() if not all((Path(r.path) / f).exists() for f in ("cert.pem", "key.pem", "chain.pem"))]
-    if gone:
-        out.append(("warn", f"{len(gone)} valid certificate(s) recorded without their files ({', '.join(r.common_name for r in gone[:5])}): "
-                            "moved elsewhere, or a crash while issuing; revoke any whose files are gone for good"))
-    latest = {}
-    for r in records:
-        if r.status == "valid" and r.kind != "ca":
-            key = r.path or r.serial
-            latest[key] = max(latest.get(key, r), r, key=lambda x: x.not_after)
-    soon = [r for r in latest.values() if c.due(r)]
-    out.append(("warn", f"{len(soon)} certificate(s) are due for renewal: {', '.join(r.common_name for r in soon[:5])} "
-                        "(acxelin-qguard ca maintain renews them)") if soon else ("ok", "no certificate is due for renewal"))
-    shortest = min((c.lifetime(r) for r in latest.values()), default=None)
-    if shortest is not None and shortest < dt.timedelta(days=30):
-        hours = shortest.total_seconds() / 3600 / 3
-        out.append(("ok", f"the shortest-lived certificate lasts {shortest.total_seconds() / 3600:g} hours: run `acxelin-qguard ca maintain` at least every {hours:g} hours or it expires"))
-    return out
-
-
 def expiry(path, what="certificate"):
     """(level, message) when the first certificate in `path` is expired, not yet valid or ends within 14 days; None otherwise."""
     try:
@@ -96,11 +35,11 @@ def expiry(path, what="certificate"):
                         "until then; check this machine's clock")
     if end <= t:
         return ("fail", f"the {what} {path} expired on {end:%Y-%m-%d}: every client will refuse it; renew it "
-                        "(console: QCertificate, Renew; or `acxelin-qguard ca renew`)")
+                        "(QCertificate console: Renew; or `acxelin-qcertificate renew`)")
     days = math.ceil((end - t) / dt.timedelta(days=1))
     if days <= 14:
         return ("warn", f"the {what} {path} ends in {days} days, on {end:%Y-%m-%d}: renew it soon "
-                        "(`acxelin-qguard ca maintain` renews what the CA issued)")
+                        "(`acxelin-qcertificate maintain` renews what QCertificate issued)")
     return None
 
 
@@ -198,10 +137,10 @@ def _staple(where, r):
         return []
     follow = StapleFile(r.ocsp_staple, chain[1], chain[0])
     if follow() is None:
-        return [("warn", f"{where}: no OCSP answer is stapled: {follow.problem}. Run `acxelin-qguard ca ocsp` (daily)")]
+        return [("warn", f"{where}: no OCSP answer is stapled: {follow.problem}. Run `acxelin-qcertificate ocsp` (daily)")]
     left = follow.kept[1].next_update_utc - dt.datetime.now(dt.timezone.utc)
     if left < dt.timedelta(days=1):
-        return [("warn", f"{where}: the stapled OCSP answer ends in {max(0, int(left.total_seconds() // 3600))} hours; run `acxelin-qguard ca ocsp` again")]
+        return [("warn", f"{where}: the stapled OCSP answer ends in {max(0, int(left.total_seconds() // 3600))} hours; run `acxelin-qcertificate ocsp` again")]
     return [("ok", f"{where}: the stapled OCSP answer is valid for {left.days} more days" if left.days else f"{where}: the stapled OCSP answer is valid for {int(left.total_seconds() // 3600)} more hours")]
 
 
@@ -209,7 +148,7 @@ def prerequisites():
     """What this machine needs to run Acxelin QGuard, as rows with product, level (ok, warn or fail), message and action."""
     import cryptography
     from acxelin_core import openssl
-    rows = [{"product": "ca", "level": "ok", "message": f"cryptography {cryptography.__version__} issues ML-DSA certificates", "action": ""}]
+    rows = [{"product": "ca", "level": "ok", "message": f"cryptography {cryptography.__version__} reads ML-DSA certificates", "action": ""}]
     reason = openssl.available()
     if reason:
         rows.append({"product": "tls", "level": "fail", "message": reason,

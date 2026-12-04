@@ -16,16 +16,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC, OUT = ROOT / "website", ROOT / "build" / "site"
-SECTIONS = {"qreadiness": "Acxelin QReadiness", "qguard": "Acxelin QGuard", "qvpn": "Acxelin QVPN"}
-MOVED = {"edge": "qguard", "vpn": "qvpn", "readiness": "qreadiness"}  # earlier addresses, kept as redirects
+SECTIONS = {"qreadiness": "Acxelin QReadiness", "qguard": "Acxelin QGuard", "qcertificate": "Acxelin QCertificate", "qipvpn": "Acxelin QIPVPN"}
+MOVED = {"edge": "qguard", "vpn": "qipvpn", "qvpn": "qipvpn", "readiness": "qreadiness"}  # earlier addresses, kept as redirects
 REMOVED = ["how-it-works.html", "set-up.html", "manual.html", "demo.html", "security.html", "assets.html", "sample.html", "sample-report.html"]
 SHELL = "core/src/acxelin_core/assets/shell.css"
 CONTACT = ("https://forms.office.com/Pages/ResponsePage.aspx?id=G7il0FYBPk-mQiu5eNm4__Zpyi-xUOBMtEt0p-905AxUME9LMzZF"
            "V0JLWEFDMzdJMTM1MzYxSEVORy4u")  # the company's own contact form, the same one acxelinquantum.com uses
 EMAIL = "info@acxelinquantum.com"
-FILMS = {s: f"assets/films/{s}" for s in ("qguard", "qvpn", "qreadiness")}  # .mp4 (720p), .jpg (poster), .vtt (captions)
+FILMS = {s: f"assets/films/{s}" for s in ("qguard", "qcertificate", "qipvpn", "qreadiness")}  # .mp4 (720p), .jpg (poster), .vtt (captions)
 SCREENS = {  # each screenshot and the files that decide what it shows
     "qguard-console.png": [SHELL, "products/tls/src/acxelin_tls/console.html"],
+    "qcertificate-console.png": [SHELL, "products/certificate/src/acxelin_certificate/console.html"],
     "qvpn-console.png": [SHELL, "products/vpn/src/acxelin_vpn/console.html"],
     "qvpn-app.png": [SHELL, "products/vpn/src/acxelin_vpn/app.html"],
     "qreadiness-console.png": [SHELL, "products/readiness/src/acxelin_readiness/console.html"],

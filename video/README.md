@@ -39,7 +39,7 @@ or OpenVPN's own repository on 24.04). Renders, recordings and audio are not com
 |---|---|
 | `script.py` | Reads each film's shots from the script |
 | `films.py` | What every film shares: hook, meet card, section cards, lower thirds, trust, close |
-| `qreadiness.py`, `qguard.py`, `qvpn.py` | Each film's diagram and console scenes |
+| `qreadiness.py`, `qguard.py`, `qcertificate.py`, `qipvpn.py` (with `qguard_world.py`, `qcertificate_world.py`, `qvpn_lab.py`, `probe.py`) | Each film's scenes and the live product it records |
 | `qreadiness_world.py`, `qguard_world.py` | Acme's demo world on Windows: example repositories, owners spreadsheet and graded test servers; three small apps behind QGuard, with curl in WSL |
 | `qvpn_lab.py` | QVPN's network in WSL network namespaces: two sites over real IPsec, the OpenVPN gateway, enrolment and Alice's laptop |
 | `capture.py` | Records a console: a frame per visible change, the cursor's path, and a check for personal data before every frame |

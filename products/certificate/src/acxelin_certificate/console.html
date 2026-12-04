@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acxelin QCertificate</title>
+<style>
+/*SHELL*/
+[hidden]{display:none!important}
+.inline-acts{flex-wrap:wrap;gap:6px}
+.copyable{display:grid;gap:6px;justify-items:start;min-width:0}.copyable pre{margin:0;max-width:100%;overflow-x:auto;white-space:pre;font-size:12.5px}
+.path{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere;word-break:break-all}
+.svc{border-top:1px solid var(--rule);padding:18px 0}
+.svc:first-of-type{border-top:0}
+.svc h2{margin:0}
+.svc .sub{color:var(--muted);margin:2px 0 8px}
+.svc ul.problems{margin:8px 0 0;padding-left:18px;color:var(--ink)}
+.svc ul.problems li{margin:3px 0}
+.section{margin-top:34px}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+legend{font-weight:600;font-size:13.5px;color:var(--ink);margin:18px 0 6px;padding:0}
+.choices{display:grid;gap:8px}
+.choices label{display:flex;gap:10px;align-items:flex-start;margin:0;font-weight:400;padding:10px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--pane);cursor:pointer}
+.choices label:has(input:checked){border-color:var(--ink)}
+.choices input{margin-top:3px}
+.choices strong{display:block}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.check input{margin-top:3px}
+.form{max-width:620px}
+.form .msg{margin-top:14px}
+.verdict{font:500 17px/1.4 var(--display);color:var(--ink);margin:0 0 10px}
+.verdict.ok{color:var(--ok)}.verdict.bad{color:var(--bad)}
+.downloads{margin-top:8px}
+.attention{margin:6px 0 0;padding-left:18px}.attention li{margin:5px 0;color:var(--ink)}
+.token{font-family:var(--mono);font-size:13px;background:var(--sunken);padding:6px 8px;border-radius:4px;overflow-wrap:anywhere}
+input[type=number]{width:100%;font:inherit;color:var(--ink);background:var(--pane);border:1px solid var(--rule-strong);border-radius:6px;padding:9px 11px;min-height:40px}
+</style>
+</head>
+<body>
+<main>
+<header class="brandbar"><div class="logo"><!--LOGO--></div><span class="product">Acxelin QCertificate</span><small>Local console. Only this computer can open it.</small></header>
+<p class="msg" id="msg" role="alert"></p>
+<div id="app" aria-live="polite"><p class="lede">Opening the console…</p></div>
+</main>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") el.className = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, ""); else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) el.append(k instanceof Node ? k : document.createTextNode(k ?? ""));
+  return el;
+};
+const say = (text) => { const m = $("#msg"); m.textContent = text || ""; if (text) m.scrollIntoView({block: "center", behavior: "smooth"}); };
+const state = {tab: "certificates", status: null, first: false};
+// An error goes next to the form it came from (`where`, a role=alert element), or to the top of the page.
+async function call(path, body, where) {
+  if (where) where.textContent = ""; else say("");
+  try { return await acx.api(path, body); }
+  catch (e) {
+    const text = e.status === 401 ? "This session has ended. Run acxelin-qcertificate console again to open a new one." : e.message;
+    if (where) { where.textContent = text; where.scrollIntoView({block: "nearest"}); } else say(text);
+    throw e;
+  }
+}
+const alertBox = () => h("p", {class: "msg", role: "alert"});
+const when = (t) => { if (!t) return ""; const d = new Date(t.replace(/Z?$/, t.endsWith("Z") || /[+-]\d\d:\d\d$/.test(t) ? "" : "Z")); return isNaN(d) ? t : d.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}); };
+const day = (t) => { if (!t) return ""; const d = new Date(t); return isNaN(d) ? t.slice(0, 10) : d.toLocaleDateString(undefined, {dateStyle: "medium"}); };
+// A field: its label with what it needs (Required, Optional or its default), then what to enter and why, then the box.
+const field = (id, label, input, hint, mark) => {
+  if (mark === "Required") input.setAttribute("aria-required", "true");
+  const about = [mark ? id + "-mark" : "", hint ? id + "-hint" : ""].filter(Boolean).join(" ");
+  if (about) input.setAttribute("aria-describedby", about);
+  return [mark ? h("div", {class: "labelrow"}, h("label", {for: id}, label), h("span", {class: "mark" + (mark === "Required" ? " req" : ""), id: id + "-mark"}, mark)) : h("label", {for: id}, label),
+    hint ? h("p", {class: "hint", id: id + "-hint"}, hint) : "", input];
+};
+function copyable(text, label = "Copy") {
+  const b = h("button", {class: "btn quiet small", type: "button"}, label);
+  b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy"; } });
+  return h("div", {class: "copyable"}, h("pre", {tabindex: "0"}, h("code", {}, text)), b);
+}
+// A destructive button asks once more: the first click arms it for six seconds and says so.
+function twoStep(label, aria, confirmText, run) {
+  const b = h("button", {class: "btn quiet small", type: "button", "aria-label": aria}, label);
+  let armed = false, timer;
+  const set = (a) => { armed = a; b.textContent = a ? confirmText : label; b.setAttribute("aria-label", a ? confirmText : aria); b.className = "btn small " + (a ? "danger" : "quiet"); };
+  b.addEventListener("click", async () => {
+    if (!armed) { set(true); timer = setTimeout(() => set(false), 6000); return; }
+    clearTimeout(timer);
+    try { await run(); } catch (e) { set(false); }
+  });
+  return b;
+}
+
+// ---- first run, unlock and sign-in
+
+const firstSteps = () => state.run && state.run.open ? acxFirstRun.steps(state.run) : "";
+
+function signedOut() {
+  $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "This link has expired"),
+    h("p", {class: "lede"}, "Each launch link works once. In a terminal, run ", h("code", {class: "cmd"}, "acxelin-qcertificate console"), " to open a new one."),
+    h("p", {class: "lede"}, "On a remote server, forward the port with SSH, then run ", h("code", {class: "cmd"}, "acxelin-qcertificate console link"), " in that session.")));
+}
+
+function createCa() {
+  const name = h("input", {type: "text", id: "ca-name", autocomplete: "off", placeholder: "Acme Corp Root CA"});
+  const pass = h("input", {type: "password", id: "ca-pass", autocomplete: "new-password"});
+  const again = h("input", {type: "password", id: "ca-pass2", autocomplete: "new-password"});
+  const msg = alertBox();
+  const go = async () => {
+    if (pass.value !== again.value) { msg.textContent = "The two passphrases are different. Type the same passphrase in both boxes."; again.select(); return; }
+    try { await call("ca/create", {name: name.value, passphrase: pass.value || null}, msg); state.first = true; await load(); } catch (e) { name.focus(); }
+  };
+  $("#app").replaceChildren(h("div", {class: "narrow"}, firstSteps(), h("h1", {}, "Create your certificate authority"),
+    h("p", {class: "lede"}, "QCertificate is your own certificate authority. It issues the quantum-safe certificates your services, people, devices and partners use, and nobody outside your organisation holds its key."),
+    ...field("ca-name", "Name", name, "Shown in every certificate it issues, so choose one your team will recognise, such as your company's name and \"Root CA\". It cannot be changed later.", "Required"),
+    ...field("ca-pass", "Passphrase (recommended)", pass, "Protects the authority's key. Keep it in your password manager: without it, nobody can issue or revoke certificates. The console keeps it in memory only, so you type it again after a restart. Left empty, the key file is stored unencrypted."),
+    ...field("ca-pass2", "Repeat passphrase", again, "", "Needed with a passphrase"),
+    h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Create certificate authority")), msg,
+    h("details", {style: "margin-top:22px"}, h("summary", {}, "Technical details"), h("p", {class: "legend"}, "The authority signs with ML-DSA-87 (FIPS 204), a post-quantum signature. Its files live in the console's data folder (Settings shows where)."))));
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  name.focus();
+}
+
+function unlock() {
+  const pass = h("input", {type: "password", id: "unlock-pass", autocomplete: "current-password"});
+  const msg = alertBox();
+  const go = async () => { try { await call("ca/unlock", {passphrase: pass.value}, msg); await load(); } catch (e) { pass.select(); } };
+  $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "Unlock the certificate authority"),
+    h("p", {class: "lede"}, "The key of " + state.status.name + " is protected by a passphrase. Type it to issue, renew and revoke certificates."),
+    ...field("unlock-pass", "Passphrase", pass, "The one chosen when the authority was created. The console keeps it in memory until it stops; it is never written down."), h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "button", onclick: go}, "Unlock")), msg));
+  pass.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  pass.focus();
+}
+
+// ---- the shell
+
+const TABS = [["certificates", "Certificates"], ["enrolment", "Enrolment"], ["authority", "Authority"], ["settings", "Settings"]];
+function shell() {
+  const tab = (id, label) => h("button", {role: "tab", type: "button", id: "tab-" + id, "aria-selected": String(state.tab === id), "aria-controls": "panel", tabindex: state.tab === id ? "0" : "-1", onclick: () => go(id)}, label);
+  const list = h("div", {class: "tabs", role: "tablist", "aria-label": "Console sections"}, TABS.map(([id, l]) => tab(id, l)));
+  list.addEventListener("keydown", (e) => {
+    const i = TABS.findIndex(([id]) => id === state.tab), n = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (n) { go(TABS[(i + n + TABS.length) % TABS.length][0]); $("#tab-" + state.tab).focus(); }
+  });
+  $("#app").replaceChildren(list, h("div", {id: "panel", role: "tabpanel", "aria-labelledby": "tab-" + state.tab}));
+  ({certificates: caView, enrolment: enrolView, authority: authorityView, settings: settingsView})[state.tab]();
+}
+function go(id) { state.tab = id; say(""); shell(); }
+const loading = (title) => $("#panel").replaceChildren(h("h1", {}, title), h("p", {class: "state"}, "Loading…"));
+
+// ---- QCertificate
+
+async function caView() {
+  const panel = $("#panel");
+  loading(state.status.name);
+  let s;
+  try { state.status = s = await call("status"); } catch (e) { return; }
+  const issueMsg = alertBox();
+  const kind = h("select", {id: "kind"}, h("option", {value: "server"}, "A service"), h("option", {value: "client"}, "A person, device or partner"));
+  const cn = h("input", {type: "text", id: "cn", autocomplete: "off", spellcheck: "false", placeholder: "web.example.com"});
+  const names = h("textarea", {id: "names", spellcheck: "false", placeholder: "api.example.com\n10.0.0.5"});
+  const sayKind = () => { cn.placeholder = kind.value === "server" ? "web.example.com" : "Acme Partner Ltd or alice-laptop"; };
+  kind.addEventListener("change", sayKind);
+  const days = h("input", {type: "number", id: "days", value: "397", min: "1", max: "3650"});
+  const result = h("div", {id: "issued", "aria-live": "polite"});
+  const issue = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await call("certificates/issue", {kind: kind.value, common_name: cn.value, names: names.value, days: Number(days.value)}, issueMsg);
+      result.replaceChildren(h("div", {class: "result"}, h("p", {class: "ok-msg", style: "margin-top:0"}, "Issued " + r.common_name + "."),
+        h("dl", {class: "kv"}, h("dt", {}, "Certificate"), h("dd", {class: "path"}, r.chain), h("dt", {}, "Key"), h("dd", {class: "path"}, r.key)),
+        r.kind === "server" ? h("p", {style: "margin:10px 0 0"}, "Point the service at these two files: QGuard's service form, nginx, Apache, HAProxy or PostgreSQL. Or download them from the list below.")
+          : h("p", {style: "margin:10px 0 0"}, "Give the partner or device these two files, or download them from the list below.")));
+      const was = state.run && state.run.open;
+      state.run = await acxFirstRun.get();
+      if (was && !state.run.open) result.prepend(h("p", {class: "verdict ok"}, "Getting started is done: your authority has issued its first quantum-safe certificate."));
+      cn.value = ""; names.value = "";
+      await paintCerts();
+    } catch (e) {}
+  };
+  const crlLine = h("p", {class: "state", id: "crl-line", style: "margin:6px 0 10px"}, crlText(s.crl));
+  const revMsg = alertBox();
+  const refreshCrl = h("button", {class: "btn quiet small", type: "button", onclick: async () => { try { await call("crl/refresh", {}, revMsg); state.status = await call("status"); crlLine.textContent = crlText(state.status.crl); } catch (e) {} }}, "Refresh the revocation list");
+  const maintain = h("button", {class: "btn quiet small", type: "button", onclick: async () => { try { const r = await call("certificates/maintain", {}, revMsg); state.status = await call("status"); crlLine.textContent = crlText(state.status.crl) + (r.renewed.length ? " Renewed: " + r.renewed.join(", ") + "." : " Nothing needed renewing."); await paintCerts(); } catch (e) {} }}, "Renew what expires soon");
+  panel.replaceChildren(firstSteps(), h("h1", {}, s.name),
+    h("p", {class: "lede"}, "QCertificate, your certificate authority. " + s.counts.valid + " valid, " + s.counts.revoked + " revoked, " + s.counts.expiring + " expiring within 30 days."),
+    h("form", {class: "form", id: "issue-form", onsubmit: issue}, h("h2", {}, "Issue a certificate"),
+      h("p", {class: "legend", style: "margin-top:0"}, "For a service (QGuard, a web server, a database) or for a person, device or partner who must prove who they are."),
+      ...field("kind", "Certificate for", kind, "A service proves its address to clients; a person, device or partner proves who they are to a service that asks for a client certificate."),
+      ...field("cn", "Name", cn, "For a service, its address, such as web.example.com. For a person, device or partner, a name you will recognise in the list and in the service's logs.", "Required"),
+      ...field("names", "Other addresses (one per line, optional)", names, "Other names or IP addresses clients use to reach the same service. Leave empty for a person, device or partner."),
+      ...field("days", "Valid for (days)", days, "397 days (about 13 months) is the usual limit for a server certificate; Renew what expires soon replaces it before then. At most 3650.", "Default 397"),
+      h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Issue certificate")), issueMsg, result),
+    h("div", {id: "cert-list", class: "section"}),
+    h("section", {class: "section", "aria-labelledby": "rev-h"}, h("h2", {id: "rev-h"}, "Revocation list"),
+      h("p", {class: "legend", style: "margin-top:0"}, "Services that ask for client certificates refuse the revoked ones listed here. Give them crl.pem from the authority's folder, or let them fetch it (`acxelin-qcertificate publish`)."),
+      crlLine, h("div", {class: "row"}, refreshCrl, maintain), revMsg),
+    h("div", {id: "activity", class: "section"}));
+  await paintCerts();
+}
+const crlText = (c) => !c ? "No revocation list yet." : "Revocation list valid for " + Math.max(0, Math.floor(c.days_left)) + " more days (until " + day(c.next_update) + ").";
+
+async function paintCerts() {
+  const out = $("#cert-list");
+  if (!out) return;
+  let data; try { data = await call("certificates"); state.status = await call("status"); } catch (e) { return; }
+  const all = data.certificates.slice().reverse();
+  const table = (title, rows) => [h("h3", {style: "margin-top:16px"}, title), rows.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": title},
+    h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Expires", "Status", "Actions"].map((c) => h("th", {}, c)))), h("tbody", {}, rows.map(certRow)))) : h("p", {class: "empty"}, "None yet.")];
+  const current = all.filter((c) => !c.renewed), replaced = all.filter((c) => c.renewed);
+  out.replaceChildren(h("h2", {}, "Issued certificates"),
+    all.length ? "" : h("p", {class: "empty"}, "Nothing issued yet: issue one above."),
+    ...(all.length ? [...table("For services", current.filter((c) => c.kind === "server")), ...table("For people, devices and partners", current.filter((c) => c.kind !== "server"))] : []),
+    replaced.length ? h("details", {style: "margin-top:12px"}, h("summary", {class: "mute"}, "Replaced by a renewal (" + replaced.length + ")"), ...table("Replaced certificates", replaced)) : "",
+    h("p", {class: "legend"}, "A download gives the certificate, its chain and the CA certificate. The private key is included only when you choose it, never for a revoked certificate, and every download is recorded."));
+  const act = $("#activity");
+  if (act) act.replaceWith(activityList(state.status.activity || []));
+}
+function certRow(c) {
+  const acts = h("div", {class: "row inline-acts"});
+  const downloads = h("div", {class: "row inline-acts downloads", hidden: true});
+  const dl = (label, body) => h("button", {class: "btn quiet small", type: "button", onclick: async () => {
+    try { say(""); await acx.download("certificates/download", {serial: c.serial, ...body}); state.status = await call("status"); const act = $("#activity"); if (act) act.replaceWith(activityList(state.status.activity || [])); }
+    catch (e) { say(e.message); } }}, label);
+  if (c.has_files) {
+    downloads.append(dl("Certificate and chain (zip)", {}));
+    if (c.status === "valid") downloads.append(dl("With the private key (zip)", {key: true}), dl("One PEM file: full chain and key", {key: true, format: "pem"}));
+    acts.append(h("button", {class: "btn quiet small", type: "button", "aria-label": "Download " + c.common_name, "aria-expanded": "false", onclick: (e) => { downloads.hidden = !downloads.hidden; e.currentTarget.setAttribute("aria-expanded", String(!downloads.hidden)); }}, "Download"));
+    if (c.status === "valid" && !c.renewed) acts.append(h("button", {class: "btn quiet small", type: "button", "aria-label": "Renew " + c.common_name, onclick: async () => { try { await call("certificates/renew", {serial: c.serial}); await paintCerts(); } catch (e) {} }}, "Renew"));
+  }
+  if (c.status === "valid") acts.append(twoStep("Revoke", "Revoke " + c.common_name, "Confirm revoke " + c.common_name, async () => { await call("certificates/revoke", {serial: c.serial, reason: "unspecified"}); await paintCerts(); }));
+  const st = c.status !== "valid" ? "Revoked" : c.renewed ? "Replaced" : "Valid";
+  return h("tr", {}, h("td", {"data-label": "Name"}, c.common_name), h("td", {class: "num", "data-label": "Expires"}, day(c.not_after)),
+    h("td", {"data-label": "Status"}, h("span", {class: "pill " + (st === "Valid" ? "ok" : st === "Revoked" ? "bad" : "mute")}, st)), h("td", {"data-label": "Actions"}, acts, downloads));
+}
+const ACTIONS = {issue: "Issued", renew: "Renewed", revoke: "Revoked", download: "Downloaded", maintain: "Renewal check", token: "Enrolment token for", eab: "ACME account key"};
+function activityList(items) {
+  const text = (a) => (ACTIONS[a.action] || a.action) + (a.common_name ? " " + a.common_name : a.target ? " " + a.target : a.name ? " " + a.name : "") + (a.change ? " " + a.change : "") + (a.action === "download" && a.key ? " (with key)" : "");
+  return h("div", {id: "activity", class: "section"}, h("h2", {}, "Recent activity"), items.length ? h("ul", {class: "acts"}, items.map((a) => h("li", {}, h("span", {class: "mute", title: a.time}, when(a.time)), " ", text(a)))) : h("p", {class: "empty"}, "Nothing yet."));
+}
+
+async function enrolView() {
+  $("#panel").replaceChildren(h("h1", {}, "Enrolment"), h("p", {class: "lede"}, "Devices and servers that request their own certificate, so their key never leaves them."), enrolSection());
+  await paintEnrolment();
+}
+async function authorityView() {
+  loading("Authority");
+  let auth, s; try { auth = await call("authority"); state.status = s = await call("status"); } catch (e) { return; }
+  $("#panel").replaceChildren(h("h1", {}, s.name), authoritySection(auth), activityList(s.activity || []));
+}
+
+function enrolSection() {
+  const msg = alertBox(), eabMsg = alertBox();
+  const name = h("input", {type: "text", id: "t-cn", autocomplete: "off", placeholder: "device1.example.com"});
+  const kind = h("select", {id: "t-kind"}, h("option", {value: "server"}, "A service"), h("option", {value: "client"}, "A person, device or partner"));
+  const hours = h("input", {type: "number", id: "t-hours", value: "24", min: "1", max: "720"});
+  const out = h("div", {id: "token-result", "aria-live": "polite"});
+  const make = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await call("enrollment/token", {kind: kind.value, common_name: name.value, hours: Number(hours.value)}, msg);
+      out.replaceChildren(h("div", {class: "result"}, h("p", {style: "margin-top:0"}, h("strong", {}, "One-time token for " + r.common_name + ", shown only once:")), h("p", {}, h("code", {class: "token"}, r.token)),
+        h("p", {class: "legend"}, "On the device, put the token in the environment variable ACXELIN_TLS_ENROLL_TOKEN and run the command below, with this authority's EST address (acxelin-qcertificate serve). The key is made on the device and never leaves it."), copyable(r.command, "Copy command")));
+      name.value = ""; await paintEnrolment();
+    } catch (e) {}
+  };
+  const note = h("input", {type: "text", id: "eab-note", autocomplete: "off", placeholder: "certbot on web1"});
+  const eabOut = h("div", {"aria-live": "polite"});
+  const makeEab = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await call("enrollment/eab", {note: note.value}, eabMsg);
+      eabOut.replaceChildren(h("div", {class: "result"}, h("p", {style: "margin-top:0"}, h("strong", {}, "Account key " + r.kid + ", shown only once:")), copyable(r.command, "Copy command")));
+      note.value = ""; await paintEnrolment();
+    } catch (e) {}
+  };
+  return h("section", {"aria-labelledby": "enrol-h"}, h("h2", {id: "enrol-h"}, "Let a device enrol"),
+    h("p", {class: "legend", style: "margin-top:0"}, "A device or server can request its own certificate (EST), so its key never leaves it. Give it a one-time token."),
+    h("form", {class: "form", onsubmit: make}, ...field("t-cn", "Device or service name", name, "The name its certificate will carry: a service's address, or a device name you will recognise. The device can only enrol under this name.", "Required"),
+      ...field("t-kind", "Enrols as", kind), ...field("t-hours", "Token lasts (hours)", hours, "Shorter is safer: the token works once, and only until then. At most 720 (30 days).", "Default 24"),
+      h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Create a one-time token")), msg, out),
+    h("div", {id: "token-list"}),
+    h("h3", {style: "margin-top:26px"}, "ACME account keys"),
+    h("p", {class: "legend", style: "margin-top:0"}, "For ACME clients such as certbot, when the ACME service requires an account key (acxelin-qcertificate acme --require-eab)."),
+    h("form", {class: "form", onsubmit: makeEab}, ...field("eab-note", "What it is for", note, "A note so you recognise the key in the list later, such as the client and the server it runs on.", "Optional"), h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn quiet", type: "submit"}, "Create an account key")), eabMsg, eabOut),
+    h("div", {id: "eab-list"}));
+}
+async function paintEnrolment() {
+  let d; try { d = await call("enrollment"); } catch (e) { return; }
+  const tl = $("#token-list"), el = $("#eab-list");
+  const STATE = {unused: "Unused", used: "Used", expired: "Expired"};
+  if (tl) tl.replaceChildren(d.tokens.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "Enrolment tokens", style: "margin-top:16px"}, h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Enrols as", "State", "Usable until"].map((c) => h("th", {}, c)))),
+    h("tbody", {}, d.tokens.map((t) => h("tr", {}, h("td", {"data-label": "Name"}, t.common_name), h("td", {"data-label": "Enrols as"}, t.kind === "client" ? "Person, device or partner" : "Service"), h("td", {"data-label": "State"}, STATE[t.state]), h("td", {"data-label": "Usable until"}, when(t.expires)))))))
+    : h("p", {class: "empty"}, "No tokens yet."));
+  if (el) el.replaceChildren(d.eab.length ? h("ul", {class: "acts"}, d.eab.map((k) => h("li", {}, h("span", {class: "mute"}, k.kid), " ", k.note || "", k.used ? " (used)" : ""))) : "");
+}
+
+function authoritySection(a) {
+  const msg = alertBox();
+  const acts = h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn quiet small", type: "button", onclick: async () => { try { await acx.download("ca/download", {}); } catch (e) { msg.textContent = e.message; } }}, "Download the CA certificate"));
+  if (a.encrypted && a.unlocked) acts.append(h("button", {class: "btn quiet small", type: "button", onclick: async () => { try { await call("ca/lock", {}, msg); await load(); } catch (e) {} }}, "Lock now"));
+  return h("section", {class: "section", "aria-labelledby": "auth-h"}, h("h2", {id: "auth-h"}, "The authority"),
+    h("p", {class: "legend", style: "margin-top:0"}, "Clients that should trust your services need the CA certificate. Keep the authority's folder backed up and its passphrase in your password manager."),
+    h("dl", {class: "kv", style: "margin-top:10px"}, h("dt", {}, "Name"), h("dd", {}, a.name), h("dt", {}, "Signature"), h("dd", {}, a.algorithm + " (post-quantum)"),
+      h("dt", {}, "Valid until"), h("dd", {}, day(a.not_after)), h("dt", {}, "Key"), h("dd", {}, a.encrypted ? (a.unlocked ? "Protected by a passphrase, unlocked" : "Protected by a passphrase, locked") : "Not protected by a passphrase"),
+      h("dt", {}, "Folder"), h("dd", {class: "path"}, a.folder), h("dt", {}, "Fingerprint (SHA-256)"), h("dd", {class: "path"}, a.fingerprint)),
+    acts, msg);
+}
+
+// ---- settings
+
+async function settingsView() {
+  const panel = $("#panel");
+  loading("Settings");
+  let auth; try { auth = await call("authority"); } catch (e) { return; }
+  const health = h("div", {id: "health-list"});
+  const run = async () => {
+    let d; try { d = await call("health"); } catch (e) { return; }
+    const tone = {ok: "ok", warn: "warn", fail: "bad"}, label = {ok: "OK", warn: "Warning", fail: "Problem"};
+    health.replaceChildren(h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "Checks"}, h("table", {}, h("thead", {}, h("tr", {}, ["Result", "Check", "What to do"].map((c) => h("th", {}, c)))),
+      h("tbody", {}, d.checks.map((c) => h("tr", {}, h("td", {"data-label": "Result"}, h("span", {class: "pill " + tone[c.level]}, label[c.level])), h("td", {"data-label": "Check"}, c.message.charAt(0).toUpperCase() + c.message.slice(1)), h("td", {"data-label": "What to do"}, c.action || (c.level === "ok" ? "" : "See the manual"))))))));
+  };
+  panel.replaceChildren(h("h1", {}, "Settings"),
+    h("h2", {}, "Where things are"),
+    h("dl", {class: "kv", style: "margin-top:8px"}, h("dt", {}, "Certificate authority"), h("dd", {class: "path"}, auth.folder || ""),
+      h("dt", {}, "Console data and issued certificates"), h("dd", {class: "path"}, state.status.home || "")),
+    h("p", {class: "legend"}, "To manage another authority, start the console with --ca DIR."),
+    h("h2", {class: "section"}, "Getting started"),
+    h("p", {class: "legend", style: "margin-top:0"}, "The numbered first steps: create the authority and issue a certificate. Steps already done stay done."),
+    h("div", {class: "row", style: "margin:10px 0 0"}, h("button", {class: "btn quiet", type: "button", id: "first-run-again", onclick: async () => { state.run = await acxFirstRun.reopen(); go("certificates"); }}, "Show getting started again")),
+    h("h2", {class: "section"}, "Appearance"), acxTheme.control(),
+    h("h2", {class: "section"}, "This computer and the authority"),
+    h("div", {class: "row", style: "margin:10px 0 14px"}, h("button", {class: "btn quiet", type: "button", id: "recheck", onclick: run}, "Check again")), health);
+  await run();
+}
+
+async function load() {
+  try { state.status = await call("status"); state.run = await acxFirstRun.get(); } catch (e) { return signedOut(); }
+  if (!state.status.configured) return createCa();
+  if (state.status.encrypted && !state.status.unlocked) return unlock();
+  shell();
+}
+acx.start().then((ok) => (ok ? load() : signedOut()));
+</script>
+</html>

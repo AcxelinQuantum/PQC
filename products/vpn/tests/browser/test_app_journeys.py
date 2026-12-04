@@ -1,4 +1,4 @@
-"""The Acxelin QVPN window in a real browser, against a real CA and enrollment service on this machine (with a stand-in for
+"""The Acxelin QIPVPN window in a real browser, against a real CA and enrollment service on this machine (with a stand-in for
 the OpenVPN client): one-time addresses, opening an invitation, enrolling, connecting and disconnecting, axe in light and dark
 at desktop and phone width, and the guided tour. Moved from the suite's Playwright specs with their assertions."""
 import re
@@ -81,8 +81,8 @@ def axe(page):
 
 def closed(page, why=None):
     """V9: without a working launch link the window shows a short page that says where to open it, and no set-up screen."""
-    expect(page.get_by_role("heading", name="Open Acxelin QVPN from its tray icon")).to_be_visible()
-    expect(page.locator("#closed")).to_contain_text("acxelin-qvpn app")
+    expect(page.get_by_role("heading", name="Open Acxelin QIPVPN from its tray icon")).to_be_visible()
+    expect(page.locator("#closed")).to_contain_text("acxelin-qipvpn app")
     if why:
         expect(page.locator("#closed")).to_contain_text(why)
     for hidden in ("#word", "#setup", "#form", "#invite"):
@@ -102,7 +102,7 @@ def test_without_a_valid_one_time_address_the_window_shows_no_state(browser, win
     once = base + "#" + w.ticket()
     page.goto(once)
     expect(page.locator("#word")).to_have_text("Not set up")
-    expect(page.locator("header .tag")).to_have_text("Acxelin QVPN")
+    expect(page.locator("header .tag")).to_have_text("Acxelin QIPVPN")
     other = browser.new_page()
     other.goto(once)
     closed(other, "already used")
@@ -121,10 +121,10 @@ def test_a_wrong_file_says_what_happened_and_what_to_do_and_it_stays_said(browse
     expect(page.locator("#word")).to_have_text("Not set up")
     page.set_input_files("#invite", str(wrong))
     error = page.locator("#error")
-    expect(error).to_contain_text("holiday.png is not an Acxelin QVPN invitation")
+    expect(error).to_contain_text("holiday.png is not an Acxelin QIPVPN invitation")
     expect(error).to_contain_text("administrator")
     page.wait_for_timeout(4500)  # two polls later
-    expect(error).to_contain_text("holiday.png is not an Acxelin QVPN invitation")
+    expect(error).to_contain_text("holiday.png is not an Acxelin QIPVPN invitation")
     expect(page.locator("#setup")).to_be_visible()
     assert axe(page) == []
     page.close()

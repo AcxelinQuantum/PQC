@@ -7,9 +7,14 @@ check() { local want=$1 name=$2; shift 2; out=$("$@" 2>&1); got=$([ $? -eq 0 ] &
   if [ "$got" = "$want" ]; then echo "ok    $name ($got)"; else echo "FAIL  $name: expected $want, got $got: $out"; failed=1; fi; }
 same() { [ "$(echo "$out" | cut -d' ' -f2)" = "$sum" ] || { echo "FAIL  $1: body differs"; failed=1; }; }
 
-acxelin-qguard ca init --dir pki --name "Interop Root" --no-encrypt >/dev/null
-acxelin-qguard ca issue server localhost --dir pki --san 127.0.0.1 --out srv >/dev/null
-acxelin-qguard ca issue client partner --dir pki --out partner >/dev/null
+# the certificates a customer would bring from QCertificate; core's CA stands in for it here
+python - <<'PY'
+from acxelin_core.pki import CA
+ca = CA.init("pki", "Interop Root")
+ca.crl(7)
+ca.issue("localhost", "server", ["localhost", "127.0.0.1"], out="srv")
+ca.issue("partner", "client", out="partner")
+PY
 python3 - <<'PY'
 import datetime as dt
 from cryptography import x509
@@ -43,7 +48,7 @@ if [ $go_ok = 1 ]; then
   check refused "go on the strict edge (cannot verify ML-DSA)" ./goclient https://localhost:18443/data.bin pki/ca.crt
   check pass    "go through the transition edge, 20 MB" ./goclient https://localhost:18444/data.bin fb.pem; same go
 fi
-acxelin-qguard ca revoke "$(acxelin-qguard ca list --dir pki | awk '/ partner/ {print $1}')" --dir pki >/dev/null; sleep 1
+python -c "from acxelin_core.pki import CA; ca = CA('pki'); ca.revoke(next(r.serial for r in ca.records() if r.common_name == 'partner'))"; sleep 1
 check refused "node after its certificate was revoked" node "$here/client.js" https://localhost:18443/ pki/ca.crt partner/chain.pem partner/key.pem
 
 ports=19100; [ $go_ok = 1 ] && ports="19100 19101"

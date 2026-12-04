@@ -31,7 +31,7 @@ def test_wheels_install_alone_and_the_product_works(tmp_path):
     installed = {d["name"].lower(): d for d in json.loads(run(str(bin_ / "python"), "-m", "pip", "list", "--format", "json", "-v").stdout)}
     assert "acxelin-qguard" in installed and "acxelin-core" in installed
     assert not any("editable_project_location" in d for d in installed.values())
-    assert not set(installed) & {"acxelin-qreadiness", "acxelin-qvpn"}
+    assert not set(installed) & {"acxelin-qreadiness", "acxelin-qipvpn"}
     where = run(str(bin_ / "python"), "-c", "import acxelin_tls, acxelin_core; print(acxelin_tls.__file__); print(acxelin_core.__file__)").stdout.split()
     assert all(str(env_dir) in w for w in where), where
     lic = run(str(bin_ / "python"), "-c", "import importlib.metadata as m\nfor d in ('acxelin-qguard', 'acxelin-core'):\n"
@@ -39,11 +39,9 @@ def test_wheels_install_alone_and_the_product_works(tmp_path):
     assert lic.split() == ["True", "True", "True", "True"], lic
     cli = str(bin_ / "acxelin-qguard")
     assert run(cli, "--version").stdout.strip() == f"acxelin-qguard {__version__}"
-    # the CA commands work from the wheel, with no other product
-    pki = tmp_path / "pki"
-    run(cli, "ca", "init", "--name", "Wheel CA", "--dir", str(pki), "--no-encrypt")
-    run(cli, "ca", "issue", "server", "web.example.invalid", "--dir", str(pki), "--out", str(tmp_path / "web"))
-    assert "web.example.invalid" in run(cli, "ca", "list", "--dir", str(pki)).stdout
+    # the certificate authority is QCertificate's: the old command says where it went, and makes nothing
+    moved = subprocess.run([cli, "ca", "list", "--dir", str(tmp_path / "pki")], cwd=tmp_path, env=clean, capture_output=True, text=True)
+    assert moved.returncode == 2 and "acxelin-qcertificate list" in moved.stderr and not (tmp_path / "pki").exists()
     # the console starts from the installed wheel: its page, fonts and script ship, and nothing works without a session
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

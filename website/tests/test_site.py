@@ -38,7 +38,10 @@ def browser():
         try:
             b = p.chromium.launch()
         except Exception as e:  # noqa: BLE001
-            pytest.skip(f"no Playwright browser: {e}")
+            try:
+                b = p.chromium.launch(channel="chrome")
+            except Exception:
+                pytest.skip(f"no Playwright browser: {e}")
         yield b
         b.close()
 

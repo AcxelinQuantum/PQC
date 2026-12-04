@@ -1,9 +1,9 @@
-name: Acxelin QVPN installer
-description: Build this runner's Acxelin QVPN installer (Windows Setup, macOS disk image or Linux package), install it, and check the installed app. Leaves it in dist/installers.
+name: Acxelin QIPVPN installer
+description: Build this runner's Acxelin QIPVPN installer (Windows Setup, macOS disk image or Linux package), install it, and check the installed app. Leaves it in dist/installers.
 runs:
   using: composite
   steps:
-    - run: pip install ./core "./products/vpn[desktop]" pyinstaller==6.22.3 || { echo "::error title=Acxelin QVPN installer::pip install failed"; exit 1; }
+    - run: pip install ./core "./products/vpn[desktop]" pyinstaller==6.22.3 || { echo "::error title=Acxelin QIPVPN installer::pip install failed"; exit 1; }
       shell: bash
     - name: OpenSSL 3.5 to ship inside the Linux package (the VPN job's cached build, read only)
       if: runner.os == 'Linux'
@@ -38,17 +38,17 @@ runs:
       run: |
         $PSNativeCommandUseErrorActionPreference = $false
         $log = choco upgrade innosetup -y --no-progress 2>&1 | Out-String
-        if ($LASTEXITCODE -notin 0, 3010) { Write-Output "::error title=Acxelin QVPN installer::choco failed ($LASTEXITCODE): $((($log -split "`n") | Select-Object -Last 8) -join ' | ')"; exit 1 }
+        if ($LASTEXITCODE -notin 0, 3010) { Write-Output "::error title=Acxelin QIPVPN installer::choco failed ($LASTEXITCODE): $((($log -split "`n") | Select-Object -Last 8) -join ' | ')"; exit 1 }
         $ssl = Get-ChildItem "$env:ProgramFiles\Git\mingw64\bin\libssl-3-x64.dll", "$env:ProgramFiles\OpenSSL*\bin\libssl-3-x64.dll" -ErrorAction SilentlyContinue | Sort-Object { [version]($_.VersionInfo.ProductVersion -replace '[^0-9.].*', '') } -Descending | Select-Object -First 1
-        if (-not $ssl) { Write-Output "::error title=Acxelin QVPN installer::no libssl-3-x64.dll in Git for Windows or $env:ProgramFiles\OpenSSL*"; exit 1 }
-        Write-Output "::notice title=Acxelin QVPN installer::bundling OpenSSL $($ssl.VersionInfo.ProductVersion) from $($ssl.DirectoryName)"
+        if (-not $ssl) { Write-Output "::error title=Acxelin QIPVPN installer::no libssl-3-x64.dll in Git for Windows or $env:ProgramFiles\OpenSSL*"; exit 1 }
+        Write-Output "::notice title=Acxelin QIPVPN installer::bundling OpenSSL $($ssl.VersionInfo.ProductVersion) from $($ssl.DirectoryName)"
         python products/vpn/packaging/build.py --openssl $ssl.DirectoryName
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        $setup = Get-ChildItem dist\installers\Acxelin-QVPN-*-Setup.exe
+        $setup = Get-ChildItem dist\installers\Acxelin-QIPVPN-*-Setup.exe
         $install = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=""','/LOG=setup.log' -Wait -PassThru
-        if ($install.ExitCode) { Write-Output "::error title=Acxelin QVPN installer::Setup exited with $($install.ExitCode)"; Get-Content setup.log -Tail 30; exit 1 }
+        if ($install.ExitCode) { Write-Output "::error title=Acxelin QIPVPN installer::Setup exited with $($install.ExitCode)"; Get-Content setup.log -Tail 30; exit 1 }
         $ovpn = (& "$env:ProgramFiles\OpenVPN\bin\openvpn.exe" --version | Select-Object -First 1)
-        if ($ovpn -notmatch '^OpenVPN 2\.7') { Write-Output "::error title=Acxelin QVPN installer::the Setup did not install OpenVPN 2.7 ($ovpn)"; Get-Content setup.log -Tail 30; exit 1 }
+        if ($ovpn -notmatch '^OpenVPN 2\.7') { Write-Output "::error title=Acxelin QIPVPN installer::the Setup did not install OpenVPN 2.7 ($ovpn)"; Get-Content setup.log -Tail 30; exit 1 }
         python products/vpn/packaging/build.py smoke "$env:ProgramFiles\Acxelin VPN\acxelin-vpn.exe"
     - name: Build, install and check the macOS disk image
       if: runner.os == 'macOS'
@@ -56,7 +56,7 @@ runs:
       run: |
         brew install openssl@3
         python products/vpn/packaging/build.py --openssl "$(brew --prefix openssl@3)/lib"
-        hdiutil attach dist/installers/Acxelin-QVPN-*.dmg -mountpoint /Volumes/AcxelinVPN -nobrowse
+        hdiutil attach dist/installers/Acxelin-QIPVPN-*.dmg -mountpoint /Volumes/AcxelinVPN -nobrowse
         ditto "/Volumes/AcxelinVPN/Acxelin VPN.app" "/Applications/Acxelin VPN.app"
         hdiutil detach /Volumes/AcxelinVPN
         python products/vpn/packaging/build.py smoke "/Applications/Acxelin VPN.app/Contents/MacOS/acxelin-vpn"

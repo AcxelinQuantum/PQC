@@ -7,7 +7,8 @@ $cmd = "acxelin-qguard"
 $title = "Acxelin QGuard"
 $menuItems = @(, @("QGuard Console", "console"))  # Start Menu entries: name, arguments
 $app = $null  # the arguments that make the product add its desktop app to the Start Menu
-$old = "acxelin-$Product"  # the 1.x name, still installed
+$old = @("acxelin-$Product")  # earlier command names, still installed
+$oldMenuItems = @()  # Start Menu entries of earlier releases
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = if ($env:ACXELIN_PREFIX) { $env:ACXELIN_PREFIX } else { Join-Path $env:LOCALAPPDATA "Acxelin" }
 $home_ = Join-Path $root $Product
@@ -48,7 +49,7 @@ if ($Uninstall) {
   }
   Remove-Install
   Remove-Item -Recurse -Force "$home_.old" -ErrorAction SilentlyContinue
-  Remove-Item -Force (Join-Path $bin "$cmd.cmd"), (Join-Path $bin "$old.cmd"), (Join-Path $bin "$cmd.exe"), (Join-Path $bin "$old.exe") -ErrorAction SilentlyContinue
+  foreach ($c in @($cmd) + $old) { Remove-Item -Force (Join-Path $bin "$c.cmd"), (Join-Path $bin "$c.exe") -ErrorAction SilentlyContinue }
   foreach ($m in $menuItems) { Remove-Item -Force (Join-Path $menu "$($m[0]).lnk") -ErrorAction SilentlyContinue }
   if ((Test-Path $menu) -and -not (Get-ChildItem $menu)) { Remove-Item $menu }
   if ((Test-Path $bin) -and -not (Get-ChildItem $bin)) {
@@ -102,11 +103,17 @@ $ErrorActionPreference = "Continue"  # pip's message on stderr must not stop the
 if ($wheels) {
   Write-Output "  from the wheels next to it (offline); this takes one to three minutes"
   & $python -m pip install @quiet --no-index --find-links $here "$cmd$extra" 2>$null
-  if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet --no-index --find-links $here $cmd }  # without them where they have no wheel
+  if ($LASTEXITCODE -ne 0) {
+    if ($extra) { Write-Output "  optional extras ($extra) were not installed; continuing with $cmd" }
+    & $python -m pip install @quiet --no-index --find-links $here $cmd  # without them where they have no wheel
+  }
 } else {
   Write-Output "  from this checkout; this takes one to three minutes"
   & $python -m pip install @quiet (Join-Path $here "..\..\core") "$here$extra" 2>$null
-  if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet (Join-Path $here "..\..\core") $here }
+  if ($LASTEXITCODE -ne 0) {
+    if ($extra) { Write-Output "  optional extras ($extra) were not installed; continuing with $cmd" }
+    & $python -m pip install @quiet (Join-Path $here "..\..\core") $here
+  }
 }
 $installed = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
@@ -131,17 +138,19 @@ if ($env:LOCALAPPDATA -and $exeDir.StartsWith("$env:LOCALAPPDATA\", "OrdinalIgno
 if ($exeDir -match "[^\x00-\x7F]") { $exeDir = (New-Object -ComObject Scripting.FileSystemObject).GetFolder((Join-Path $home_ "Scripts")).ShortPath }
 $wrapper = @("@echo off")
 if ($env:ACXELIN_OPENSSL) { $wrapper += "if not defined ACXELIN_OPENSSL set `"ACXELIN_OPENSSL=$env:ACXELIN_OPENSSL`"" }
-foreach ($c in @($cmd, $old)) {
+foreach ($c in @($cmd) + $old) {
   if (Test-Path (Join-Path $home_ "Scripts\$c.exe")) {
     Set-Content -Path (Join-Path $bin "$c.cmd") -Value ($wrapper + "`"$exeDir\$c.exe`" %*") -Encoding Oem
     # The launcher itself too, for programs that start a command without a shell (MCP clients): it finds its Python by full path.
     if (-not $env:ACXELIN_OPENSSL) { Copy-Item -Force (Join-Path $home_ "Scripts\$c.exe") (Join-Path $bin "$c.exe") }
+    else { Remove-Item -Force (Join-Path $bin "$c.exe") -ErrorAction SilentlyContinue }
   }
 }
 
 # Start Menu entries
 if ($menuItems.Count) {
   New-Item -ItemType Directory -Force -Path $menu | Out-Null
+  foreach ($m in $oldMenuItems) { Remove-Item -Force (Join-Path $menu "$m.lnk") -ErrorAction SilentlyContinue }
   $shell = New-Object -ComObject WScript.Shell
   foreach ($m in $menuItems) {
     $link = $shell.CreateShortcut((Join-Path $menu "$($m[0]).lnk"))
@@ -165,7 +174,7 @@ if (-not (($userPath -split ";") -contains $bin)) {
 }
 $env:Path = "$env:Path;$bin"
 Write-Output ""
-& $python -c "import sys; from acxelin_core import openssl; sys.exit(openssl.available() is not None)"
+& $python -c "import sys; from acxelin_core import openssl; sys.exit(int(openssl.available() is not None))"
 if ($LASTEXITCODE -ne 0) {
   Write-Output "Post-quantum TLS needs OpenSSL 3.5 or newer. Install it with this command; $cmd finds it on its next start:  winget install ShiningLight.OpenSSL.Light"
   Write-Output ""

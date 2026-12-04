@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Console, desktop, CLI and manual: the console now removes `ACXELIN_VPN_CA_PASSPHRASE` from the process environment after reading it (so the browser it opens cannot inherit it); headless `console` prints the non-ticket address and `console link` command, and `console link` off a terminal exits non-zero; console and desktop update checks watch `qipvpn-v` releases; `ca init`/`issue`/`maintain`/`list` reject non-positive `--days`/`--renew-within`/`--expiring`; `status` handles a damaged laptop status file cleanly; CLI help and `docs/manual.md` reference standalone `acxelin-qcertificate` (instead of removed `acxelin-qguard ca`), Windows `install.cmd` and bundled OpenSSL 3.5. No upgrade action required.
+- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
+
+## 2.2.0
+
+- Renamed: Acxelin QVPN is now **Acxelin QIPVPN**. The command and package are `acxelin-qipvpn`; `acxelin-qvpn` (2.1) and
+  `acxelin-vpn` (1.x) still run and say so on stderr. Release tags are `qipvpn-vX.Y.Z`, downloads
+  `acxelin-qipvpn-2.2.0-wheelhouse.tar.gz` and `Acxelin-QIPVPN-2.2.0-Setup.exe`, the image `ghcr.io/acxelinquantum/acxelin-qipvpn`.
+  Nothing on the wire or on disk changes: invitations, profiles, `gateway.toml`, folders (`~/.acxelin-vpn`, `/etc/acxelin-vpn`),
+  systemd unit names, the Windows firewall rules and the `Acxelin VPN` app file names are as before, so 2.1 and 2.2 work
+  together on either side. Upgrade steps:
+  1. `acxelin-qvpn update` on 2.1 finds this release (it is also published as `qvpn-v2.2.0`) and installs it in place; or run
+     the 2.2 installer, which replaces the 2.1 copy. The Windows Setup upgrades the app in place and renames its Start menu entry.
+  2. Change scripts and scheduled jobs that call `acxelin-qvpn` to `acxelin-qipvpn` when convenient; the old name keeps working
+     through 2.x. Containers: pull `ghcr.io/acxelinquantum/acxelin-qipvpn` instead of `acxelin-qvpn`.
+  3. Watch for `qipvpn-v` releases from now on.
+- Needs acxelin-core 2.1.1 or later.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
 - An invitation for a gateway reached by IP address also carries the name on the gateway's certificate
   (`--server-name`), so the joining computer checks the right name; removing the command-line copy on Windows no longer

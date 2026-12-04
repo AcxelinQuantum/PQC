@@ -19,11 +19,24 @@ def ffmpeg():
     raise SystemExit("ffmpeg is needed: winget install Gyan.FFmpeg")
 
 
+def launch_browser(pw):
+    """Launch Playwright Chromium, falling back to system Chrome or Edge if the bundled shell is absent."""
+    try:
+        return pw.chromium.launch()
+    except Exception:
+        for ch in ("chrome", "msedge"):
+            try:
+                return pw.chromium.launch(channel=ch)
+            except Exception:
+                continue
+        raise
+
+
 class Stage:
     def __init__(self, spec, scale=2):
         from playwright.sync_api import sync_playwright
         self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.launch()
+        self.browser = launch_browser(self.pw)
         self.page = self.browser.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=scale)
         self.page.goto(STAGE)
         self.page.evaluate("s => load(s)", {**spec, "logo": LOGO})

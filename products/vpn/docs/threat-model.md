@@ -1,6 +1,6 @@
 # Threat model
 
-## What Acxelin QVPN protects
+## What Acxelin QIPVPN protects
 
 Traffic between your sites, and between people's computers and your network, against an attacker who records it now and
 decrypts it later with a quantum computer (harvest now, decrypt later), against one who sits in the middle of a key agreement,
@@ -33,7 +33,7 @@ and against one who holds a certificate you have revoked.
 - **Phones** are not supported.
 - **Validation on your network.** Tunnels were exercised in Linux network namespaces with strongSwan 6.1 and OpenSSL 3.5.9, and
   on GitHub's Windows and macOS runners, not on customer networks or hardware.
-- **Running the VPN as root from a per-user install.** `sudo acxelin-qvpn gateway` or `up`, started by an administrator, runs
+- **Running the VPN as root from a per-user install.** `sudo acxelin-qipvpn gateway` or `up`, started by an administrator, runs
   whatever that install contains with root's rights, and nothing stops it: install gateways as root under `/opt/acxelin-vpn`
   (the manual shows how), as the systemd units expect. The product's own elevation (the tray) is the part
   that refuses.

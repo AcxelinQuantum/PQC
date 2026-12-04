@@ -37,14 +37,6 @@ def test_the_policy_message_reads_an_ml_dsa(tmp_path):
         tls.server_context(policies.policy("cnsa2"), out / "chain.pem", out / "key.pem")
 
 
-def test_renew_says_where_the_new_certificate_is_and_that_the_old_folder_still_holds_the_old_one(tmp_path):
-    env = {"ACXELIN_TLS_CA_PASSPHRASE": "pass phrase 1"}
-    assert run("ca", "init", "--name", "Root", "--dir", tmp_path / "pki", env=env).returncode == 0
-    r = run("ca", "issue", "server", "pay.test", "--dir", tmp_path / "pki", "--out", tmp_path / "pay", env=env)
-    serial = r.stdout.split("certificate ")[1].split()[0]
-    r = run("ca", "renew", serial[:12], "--dir", tmp_path / "pki", env=env)
-    assert r.returncode == 0, r.stderr
-    assert str(tmp_path / "pay") in r.stdout and "--out" in r.stdout, r.stdout
 
 
 def test_a_name_no_route_serves_is_described_once_with_a_hint(tmp_path):

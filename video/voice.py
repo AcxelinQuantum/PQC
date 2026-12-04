@@ -97,7 +97,7 @@ def place(shots, folder, film=None, source=None):
 
 
 MUSIC_DB = -15  # the score under the voice before ducking; it ducks a further ~8 dB while someone speaks
-SFX_DB = {"click": -24, "swell": -27}
+SFX_DB = {"click": -24, "swell": -27, "whoosh": -26}
 
 
 def mix(placed, duration, out, score=None, effects=()):
@@ -153,12 +153,14 @@ def loudness(path):
 
 
 def effects_of(spec, folder):
-    """Where the interface sounds go: a click at every real click the cursor makes on screen, a swell under each section card."""
+    """Where the interface sounds go: a click at every real click, a swell on section cards, a soft whoosh on story cuts."""
     folder, out = Path(folder), []
-    click, swell = folder / "click.wav", folder / "swell.wav"
+    click, swell, whoosh = folder / "click.wav", folder / "swell.wav", folder / "whoosh.wav"
     for l in spec["layers"]:
         if l["type"] == "section" and swell.exists():
             out.append((l["start"], swell, SFX_DB["swell"]))
+        if l["type"] in ("story", "cinema") and l["start"] > 1.0 and whoosh.exists():
+            out.append((max(0.0, l["start"] - 0.15), whoosh, SFX_DB["whoosh"]))
         if l["type"] == "window" and l.get("scene") and click.exists():
             for k in l["scene"].get("cursor", []):
                 if k.get("click"):

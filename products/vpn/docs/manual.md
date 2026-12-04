@@ -1,8 +1,8 @@
-# Acxelin QVPN manual
+# Acxelin QIPVPN manual
 
-Acxelin QVPN connects your sites over IPsec and your people over OpenVPN. Sites agree their keys over post-quantum mutual TLS (hybrid ML-KEM key exchange, ML-DSA certificates from your own certificate authority) and rotate them; people's computers connect with OpenVPN 2.7 over TLS 1.3 with ML-KEM-1024 and ML-DSA-87 certificates from the same authority. Traffic recorded today cannot be decrypted later by a quantum computer that breaks the classical part alone.
+Acxelin QIPVPN connects your sites over IPsec and your people over OpenVPN. Sites agree their keys over post-quantum mutual TLS (hybrid ML-KEM key exchange, ML-DSA certificates from your own certificate authority) and rotate them; people's computers connect with OpenVPN 2.7 over TLS 1.3 with ML-KEM-1024 and ML-DSA-87 certificates from the same authority. Traffic recorded today cannot be decrypted later by a quantum computer that breaks the classical part alone.
 
-This manual covers installing it, two sites and a laptop in fifteen minutes, the everyday work, the console and the desktop app, running it in production, and what to do when something goes wrong. Acxelin QVPN installs and runs on its own; it needs no other Acxelin product.
+This manual covers installing it, two sites and a laptop in fifteen minutes, the everyday work, the console and the desktop app, running it in production, and what to do when something goes wrong. Acxelin QIPVPN installs and runs on its own; it needs no other Acxelin product.
 
 ## 1. What you get
 
@@ -20,7 +20,7 @@ A key agreement that cannot meet the VPN's policy (TLS 1.3, hybrid ML-KEM, ML-DS
 
 - **Gateways:** Linux, with strongSwan 6.0.2 or newer built against OpenSSL 3.5 and iproute2 for sites, and OpenVPN 2.7 or newer built against OpenSSL 3.5 for remote access.
 - **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer. The Windows Setup includes OpenVPN's own installer and runs it when OpenVPN 2.7 is missing; on macOS and Linux, install OpenVPN 2.7 yourself (below). The desktop installers carry everything else, OpenSSL 3.5 included.
-- **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, `choco install openssl`.
+- **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, the release folder brings it (or run `winget install ShiningLight.OpenSSL.Light`).
 - **A network plan:** the gateways' public addresses, the subnets behind each site, the address pool for remote access, and firewall openings for UDP 500 and 4500 (IPsec), UDP 1194 (OpenVPN), TCP 7443 (the sites' key agreement) and TCP 9443 (enrollment).
 
 ## 3. Install
@@ -29,9 +29,9 @@ A key agreement that cannot meet the VPN's policy (TLS 1.3, hybrid ML-KEM, ML-DS
 
 The release folder installs on Linux (x86-64 and ARM), Windows (x64) and Macs with Apple silicon, with Python 3.11 to 3.14. On an Intel Mac, use the Docker image.
 
-Get two files from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qvpn-v2.0.0) and save them in one folder:
+Get two files from the [release page](https://github.com/AcxelinQuantum/PQC/releases/tag/qipvpn-v2.2.0) and save them in one folder:
 
-- `acxelin-qvpn-2.0.0-wheelhouse.tar.gz`: the program, with everything it needs, so it installs without internet access
+- `acxelin-qipvpn-2.2.0-wheelhouse.tar.gz`: the program, with everything it needs, so it installs without internet access
 - `SHA256SUMS`: a fingerprint of every file in the release
 
 The desktop installers for people's computers are on the same page; section "The desktop app, for people" below covers them.
@@ -51,24 +51,24 @@ You should see the file's name followed by `OK`.
 On macOS:
 
 ```
-shasum -a 256 acxelin-qvpn-2.0.0-wheelhouse.tar.gz
+shasum -a 256 acxelin-qipvpn-2.2.0-wheelhouse.tar.gz
 ```
 
 On Windows:
 
 ```
-Get-FileHash .\acxelin-qvpn-2.0.0-wheelhouse.tar.gz
+Get-FileHash .\acxelin-qipvpn-2.2.0-wheelhouse.tar.gz
 ```
 
 On macOS and Windows this prints the file's fingerprint, a long string of letters and numbers. It should match the one next to the file's name in `SHA256SUMS` (capital or small letters do not matter). If the check fails, delete the file and download it again. Do not install it.
 
-Optional: if you use the GitHub command line, `gh attestation verify acxelin-qvpn-2.0.0-wheelhouse.tar.gz --owner AcxelinQuantum` shows that our release workflow built the file. You should see `Verification succeeded`.
+Optional: if you use the GitHub command line, `gh attestation verify acxelin-qipvpn-2.2.0-wheelhouse.tar.gz --owner AcxelinQuantum` shows that our release workflow built the file. You should see `Verification succeeded`.
 
 **Step 2: unpack it.** The same two lines work in PowerShell:
 
 ```
-tar xzf acxelin-qvpn-2.0.0-wheelhouse.tar.gz
-cd acxelin-qvpn-2.0.0-wheelhouse
+tar xzf acxelin-qipvpn-2.2.0-wheelhouse.tar.gz
+cd acxelin-qipvpn-2.2.0-wheelhouse
 ```
 
 **Step 3: install.** Still in that folder:
@@ -76,14 +76,14 @@ cd acxelin-qvpn-2.0.0-wheelhouse
 | System | Run |
 |---|---|
 | Linux, macOS | `sh install.sh` |
-| Windows | `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1` |
+| Windows | double-click `install.cmd`, or run `.\install.cmd` in PowerShell |
 
-On Windows, the first command tells Windows you trust this downloaded script, and the second runs it.
+On Windows, `install.cmd` starts `install.ps1` without changing your system execution policy, and installs the bundled OpenSSL 3.5 DLLs next to QIPVPN.
 
-The installer checks your Python, finds OpenSSL 3.5, puts `acxelin-qvpn` on your PATH and runs a health check. A laptop prints:
+The installer checks your Python, finds OpenSSL 3.5, puts `acxelin-qipvpn` on your PATH and runs a health check. A laptop prints:
 
 ```
-acxelin-qvpn 1.4.0, Python 3.11.15
+acxelin-qipvpn 2.2.0, Python 3.13.12
 ok    OpenSSL 3.5.9 29 Sep 2026 can agree keys over post-quantum mutual TLS
 WARN  This machine is not set up as an IPsec gateway (fine for a laptop)
 ```
@@ -95,19 +95,19 @@ If OpenSSL 3.5 is in a folder of its own, run `ACXELIN_OPENSSL=/path/to/openssl-
 **With Docker (recommended):** the gateway image has strongSwan 6.1, OpenSSL 3.5 and OpenVPN 2.7.9, both built in the image against that OpenSSL from their pinned release tarballs (Debian 13's own OpenVPN is 2.6, too old). IPsec and the OpenVPN tunnel live in the host's kernel, so the container shares the host's network (`--device /dev/net/tun` too, for OpenVPN). Build the image yourself from the repository at the release's tag, on Linux or macOS (or in WSL), from the repository's root folder:
 
 ```
-git clone --branch qvpn-v2.0.0 https://github.com/AcxelinQuantum/PQC.git
+git clone --branch qipvpn-v2.2.0 https://github.com/AcxelinQuantum/PQC.git
 cd PQC
-docker build -f products/vpn/deploy/Dockerfile --tag=acxelin-qvpn .
-docker run --rm acxelin-qvpn doctor
+docker build -f products/vpn/deploy/Dockerfile --tag=acxelin-qipvpn .
+docker run --rm acxelin-qipvpn doctor
 ```
 
 The published copy of the image cannot be pulled yet; build it as above until it can.
 
-**On the host, with systemd:** install strongSwan 6.0.2+ built against OpenSSL 3.5 into `/opt/strongswan` (the gateway image's Dockerfile, `deploy/Dockerfile`, shows the build), then install Acxelin QVPN with its gateway option from the release folder:
+**On the host, with systemd:** install strongSwan 6.0.2+ built against OpenSSL 3.5 into `/opt/strongswan` (the gateway image's Dockerfile, `deploy/Dockerfile`, shows the build), then install Acxelin QIPVPN with its gateway option from the release folder:
 
 ```
 sudo python3 -m venv /opt/acxelin-vpn
-sudo /opt/acxelin-vpn/bin/pip install --no-index --find-links . "acxelin-qvpn[vpn]"
+sudo /opt/acxelin-vpn/bin/pip install --no-index --find-links . "acxelin-qipvpn[vpn]"
 sudo cp deploy/systemd/* /etc/systemd/system/
 ```
 
@@ -117,9 +117,9 @@ Section 8 says which unit runs what.
 
 | System | File | How to install |
 |---|---|---|
-| Windows 10/11 (x64) | `Acxelin-QVPN-2.0.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QVPN in the tray when I log in** ticked to start it at login. OpenVPN 2.7 is included with the Setup: when this computer does not have OpenVPN 2.7 or newer, a page says so and the Setup runs OpenVPN's own installer, unchanged and signed by OpenVPN Inc. (OpenVPN 2.7.9 and its network drivers). OpenVPN's licence (GPL version 2) and where to get its source are in the `OpenVPN` folder of the install folder. Removing Acxelin QVPN leaves OpenVPN installed; remove it in **Settings > Apps**. |
-| macOS (Apple silicon) | `Acxelin-QVPN-2.0.0.dmg` | Open it and drag the app to Applications. Install OpenVPN 2.7 with `brew install openvpn`, or Tunnelblick. |
-| Ubuntu, Debian (x64) | `acxelin-vpn_2.0.0_amd64.deb`, a separate download on the release page (it is not inside the wheelhouse folder) | `sudo apt install ./acxelin-vpn_2.0.0_amd64.deb`. The package needs `openvpn (>= 2.7)`: Ubuntu 26.04 has it; Debian 13 and Ubuntu 24.04 have 2.6, so add [OpenVPN's own repository](https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos) (`stable`) first. When the release page has no `.deb`, install the wheelhouse with `sh install.sh` (section 3), install OpenVPN 2.7 as above, and connect with `sudo "$(command -v acxelin-qvpn)" join alice.acxinvite`, or open the window with `sudo "$(command -v acxelin-qvpn)" app`. |
+| Windows 10/11 (x64) | `Acxelin-QIPVPN-2.2.0-Setup.exe` | Run it and follow the steps. Leave **Show Acxelin QIPVPN in the tray when I log in** ticked to start it at login. OpenVPN 2.7 is included with the Setup: when this computer does not have OpenVPN 2.7 or newer, a page says so and the Setup runs OpenVPN's own installer, unchanged and signed by OpenVPN Inc. (OpenVPN 2.7.9 and its network drivers). OpenVPN's licence (GPL version 2) and where to get its source are in the `OpenVPN` folder of the install folder. Removing Acxelin QIPVPN leaves OpenVPN installed; remove it in **Settings > Apps**. |
+| macOS (Apple silicon) | `Acxelin-QIPVPN-2.2.0.dmg` | Open it and drag the app to Applications. Install OpenVPN 2.7 with `brew install openvpn`, or Tunnelblick. |
+| Ubuntu, Debian (x64) | `acxelin-vpn_2.2.0_amd64.deb`, a separate download on the release page (it is not inside the wheelhouse folder) | `sudo apt install ./acxelin-vpn_2.2.0_amd64.deb`. The package needs `openvpn (>= 2.7)`: Ubuntu 26.04 has it; Debian 13 and Ubuntu 24.04 have 2.6, so add [OpenVPN's own repository](https://community.openvpn.net/openvpn/wiki/OpenvpnSoftwareRepos) (`stable`) first. When the release page has no `.deb`, install the wheelhouse with `sh install.sh` (section 3), install OpenVPN 2.7 as above, and connect with `sudo "$(command -v acxelin-qipvpn)" join alice.acxinvite`, or open the window with `sudo "$(command -v acxelin-qipvpn)" app`. |
 
 The installers are not code-signed yet, so the first launch shows a warning. Check the installer first, the same way as in Step 1 above, with its own file name. On Windows, SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. On macOS, open **System Settings > Privacy & Security** and choose **Open Anyway**.
 
@@ -128,7 +128,7 @@ The installers are not code-signed yet, so the first launch shows a warning. Che
 For remote access only, one command sets up the gateway on the machine laptops will connect to:
 
 ```
-acxelin-qvpn setup vpn.acme.example --route 192.168.10.0/24 --dns 192.168.10.53
+acxelin-qipvpn setup vpn.acme.example --route 192.168.10.0/24 --dns 192.168.10.53
 ```
 
 It creates the certificate authority in `acxelin-vpn/pki` (asking for its passphrase, or reusing the one already there),
@@ -138,10 +138,10 @@ laptops' traffic through the gateway; `--address` gives its public IP when lapto
 changes nothing unless you add `--force`, and never replaces the certificate authority.
 
 **For a gateway that keeps running**, on the Linux machine itself, add `--gateway` and run it with sudo, by its full path
-(sudo does not look in `~/.local/bin`, where the installer puts the command; `command -v acxelin-qvpn` prints the path):
+(sudo does not look in `~/.local/bin`, where the installer puts the command; `command -v acxelin-qipvpn` prints the path):
 
 ```
-sudo "$(command -v acxelin-qvpn)" setup vpn.acme.example --gateway --route 192.168.10.0/24
+sudo "$(command -v acxelin-qipvpn)" setup vpn.acme.example --gateway --route 192.168.10.0/24
 ```
 
 It lays everything out where the shipped systemd units expect it (section 8): the certificate authority in
@@ -151,19 +151,19 @@ services); `gateway.toml`, the gateway's certificate and the enrollment service'
 Then it starts `acxelin-vpn-enroll`, `acxelin-vpn-openvpn` and the daily `acxelin-vpn-ca-maintain.timer`, and prints the
 `invite` command for the first person, so nothing needs its own terminal. Without root it prints the command to run; on Windows
 and macOS it says the gateway needs Linux. An existing `/etc/acxelin-vpn/gateway.toml` is never replaced without `--force`,
-which keeps the CA and its passphrase; run it with `--force` after upgrading QVPN to copy the new program to `/opt`. The
+which keeps the CA and its passphrase; run it with `--force` after upgrading QIPVPN to copy the new program to `/opt`. The
 networks behind the gateway still need a route back to the laptops' pool through it (or NAT on the gateway).
-`sudo acxelin-qvpn doctor --gateway` checks the machine first: OpenVPN 2.7 built with OpenSSL 3.5, the tun device, IP
+`sudo acxelin-qipvpn doctor --gateway` checks the machine first: OpenVPN 2.7 built with OpenSSL 3.5, the tun device, IP
 forwarding, and that UDP 1194 and TCP 9443 are free.
 
 The gateway is OpenVPN 2.7 or newer with OpenSSL 3.5 or newer, on Linux, as root (it creates `tun0`). Invite people as
 `setup` prints; an invitation names the gateway by the host of `--gateway`, or by `--server-name` when its certificate has
-another name. On Linux, `sudo "$(command -v acxelin-qvpn)" join alice.acxinvite` enrols and then runs OpenVPN, printing one
+another name. On Linux, `sudo "$(command -v acxelin-qipvpn)" join alice.acxinvite` enrols and then runs OpenVPN, printing one
 line when the computer is protected, with the key exchange, the gateway's certificate and whether it is CNSA 2.0 (OpenVPN's own
-log only with `-v`); `acxelin-qvpn status`, from any account, reports the tunnel it holds; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
+log only with `-v`); `acxelin-qipvpn status`, from any account, reports the tunnel it holds; on Windows and macOS it enrols and writes `qvpn.ovpn` next to the device folder, which you import into OpenVPN
 GUI or Tunnelblick. The desktop app does it all in its window instead: open the OpenVPN invitation, choose a passphrase, and it
 runs the computer's OpenVPN, showing the key exchange, the gateway's certificate and whether the connection is CNSA 2.0.
-`acxelin-qvpn openvpn-profile` writes the profile for a computer enrolled earlier.
+`acxelin-qipvpn openvpn-profile` writes the profile for a computer enrolled earlier.
 
 What the gateway admits:
 
@@ -187,25 +187,25 @@ certificate is refused at connection and cut off within `crl_every` seconds.
 
 ### Using your QCertificate authority
 
-If you already run Acxelin QGuard, QVPN can issue from its certificate authority, QCertificate, instead of making its own:
-both products keep their CA in the same acxelin-core format. Point QVPN at the folder `acxelin-qguard ca init --dir` made
-(here `C:\acxelin\qcert`, or `/etc/acxelin/qcert` on Linux), and give QVPN that CA's passphrase:
+If you already run Acxelin QCertificate, QIPVPN can issue from that certificate authority instead of making its own:
+both products keep their CA in the same acxelin-core format. Point QIPVPN at the folder `acxelin-qcertificate init --dir` made
+(here `C:\acxelin\qcert`, or `/etc/acxelin/qcert` on Linux), and give QIPVPN that CA's passphrase:
 
 ```
 $env:ACXELIN_VPN_CA_PASSPHRASE = "the QCertificate passphrase"     # Linux and macOS: export ACXELIN_VPN_CA_PASSPHRASE=...
-acxelin-qvpn setup vpn.acme.example --ca C:\acxelin\qcert --route 192.168.10.0/24
-acxelin-qvpn ca serve --dir C:\acxelin\qcert --cert acxelin-vpn\gateway\chain.pem --key acxelin-vpn\gateway\key.pem
-acxelin-qvpn invite alice --dir C:\acxelin\qcert --enroll https://vpn.acme.example:9443 --gateway vpn.acme.example:1194
-acxelin-qvpn console --ca C:\acxelin\qcert
+acxelin-qipvpn setup vpn.acme.example --ca C:\acxelin\qcert --route 192.168.10.0/24
+acxelin-qipvpn ca serve --dir C:\acxelin\qcert --cert acxelin-vpn\gateway\chain.pem --key acxelin-vpn\gateway\key.pem
+acxelin-qipvpn invite alice --dir C:\acxelin\qcert --enroll https://vpn.acme.example:9443 --gateway vpn.acme.example:1194
+acxelin-qipvpn console --ca C:\acxelin\qcert
 ```
 
 `setup --ca` makes no second CA: `gateway.toml` names the QCertificate's `ca.crt` and `crl.pem`, and every other `ca`
-command takes the same folder with `--dir`. Without `ACXELIN_VPN_CA_PASSPHRASE`, QVPN asks for the passphrase.
+command takes the same folder with `--dir`. Without `ACXELIN_VPN_CA_PASSPHRASE`, QIPVPN asks for the passphrase.
 
 What sharing means:
 
 - **One revocation list.** Revoking a certificate in either product revokes it for both, and both read the same `crl.pem`.
-  Keep `acxelin-qvpn ca maintain` or QGuard's `ca maintain` running (one is enough) so the list never goes stale; a gateway
+  Keep `acxelin-qipvpn ca maintain` or `acxelin-qcertificate maintain` running (one is enough) so the list never goes stale; a gateway
   whose CRL has expired lets nobody in.
 - **One passphrase and one key.** Whoever can issue for QGuard can issue for the VPN, and the reverse. Store the passphrase
   once, where both administrators get it, and back up the folder once.
@@ -213,21 +213,21 @@ What sharing means:
   certificates come from the same CA, so set `users = ["alice", "bob"]` in the gateway's `[openvpn]`: a certificate that is not
   listed is refused ("not allowed").
 
-To stop sharing later, make a CA for QVPN (`acxelin-qvpn ca init`), run `setup --force` with it and send everyone a new invitation.
+To stop sharing later, make a CA for QIPVPN (`acxelin-qipvpn ca init`), run `setup --force` with it and send everyone a new invitation.
 
 ### Upgrading from 1.x
 
-QVPN 2.0 has no WireGuard remote access: it refuses a 1.x WireGuard invitation and a `[wireguard]` gateway file, and says
+QIPVPN has no WireGuard remote access: it refuses a 1.x WireGuard invitation and a `[wireguard]` gateway file, and says
 what to do. Sites (IPsec) are not affected: a 1.x site and a 2.0 site agree a hybrid ML-KEM group, and the 2.0 site's status
 (`key_agreement` for that peer) and log say the session is not CNSA 2.0 until the other site is upgraded and has an ML-DSA-87
 certificate. A 2.0 site whose peers all use a CNSA 2.0 profile refuses a 1.x site.
 
-1. Run `acxelin-qvpn setup` for an OpenVPN gateway. Point it at your existing certificate authority (its `pki` folder), so
+1. Run `acxelin-qipvpn setup` for an OpenVPN gateway. Point it at your existing certificate authority (its `pki` folder), so
    people's certificates stay valid; open UDP 1194.
-2. Start it with `acxelin-qvpn gateway --config gateway.toml` (or `acxelin-vpn-openvpn.service`), and stop the 1.x WireGuard
+2. Start it with `acxelin-qipvpn gateway --config gateway.toml` (or `acxelin-vpn-openvpn.service`), and stop the 1.x WireGuard
    gateway.
-3. Send everyone a new invitation (`acxelin-qvpn invite`, or the console's People tab, where you give the OpenVPN gateway's
-   name once). On each computer, open it in the desktop app; `acxelin-qvpn uninstall` removes a boot service the 1.x client
+3. Send everyone a new invitation (`acxelin-qipvpn invite`, or the console's People tab, where you give the OpenVPN gateway's
+   name once). On each computer, open it in the desktop app; `acxelin-qipvpn uninstall` removes a boot service the 1.x client
    installed.
 4. Watch the console: computers enrolled by 1.x connect with ML-DSA-65 and show as not CNSA 2.0. When everyone shows CNSA
    2.0, set `cnsa2_only = true`.
@@ -243,7 +243,7 @@ These steps connect headquarters (`hq.acme.example`, 203.0.113.10, subnet 10.1.0
 Choose a passphrase for its key; you need it whenever you issue, invite or revoke. Keep it in `ACXELIN_VPN_CA_PASSPHRASE` for the session, or let each command ask.
 
 ```
-acxelin-qvpn ca init --name "Acme VPN Root" --dir pki
+acxelin-qipvpn ca init --name "Acme VPN Root" --dir pki
 ```
 
 It prints `created ML-DSA-87 root 'Acme VPN Root' in pki; gateways and people trust pki/ca.crt, gateways check pki/crl.pem`. Keep the `pki` folder safe: `pki/ca.key` is the key every certificate depends on.
@@ -253,10 +253,10 @@ It prints `created ML-DSA-87 root 'Acme VPN Root' in pki; gateways and people tr
 A `site` certificate for each IPsec gateway, named as in its configuration, with its public address:
 
 ```
-acxelin-qvpn ca issue site hq.acme.example --san 203.0.113.10 --dir pki --out pki/issued/hq
-acxelin-qvpn ca issue site branch1.acme.example --san 198.51.100.7 --dir pki --out pki/issued/branch1
-acxelin-qvpn ca issue server vpn.acme.example --san vpn.acme.example --dir pki --out pki/issued/vpn
-acxelin-qvpn ca issue server ca.acme.example --san ca.acme.example --dir pki --out pki/issued/enroll
+acxelin-qipvpn ca issue site hq.acme.example --san 203.0.113.10 --dir pki --out pki/issued/hq
+acxelin-qipvpn ca issue site branch1.acme.example --san 198.51.100.7 --dir pki --out pki/issued/branch1
+acxelin-qipvpn ca issue server vpn.acme.example --san vpn.acme.example --dir pki --out pki/issued/vpn
+acxelin-qipvpn ca issue server ca.acme.example --san ca.acme.example --dir pki --out pki/issued/enroll
 ```
 
 The last two are for the OpenVPN gateway and the enrollment service. Each folder gets `chain.pem` (the certificate with the CA, what a gateway presents) and `key.pem`. Copy each gateway's folder, `pki/ca.crt` and `pki/crl.pem` to that gateway; the CA key stays where it is.
@@ -266,13 +266,13 @@ The last two are for the OpenVPN gateway and the enrollment service. Each folder
 On each gateway, put its configuration (`config/site-hq.toml`, `config/site-branch.toml`) in `/etc/acxelin-vpn/site.toml` with your paths, and start it:
 
 ```
-docker run -d --name vpn --network host --cap-add NET_ADMIN -v /etc/acxelin-vpn:/etc/acxelin-vpn:ro acxelin-qvpn
+docker run -d --name vpn --network host --cap-add NET_ADMIN -v /etc/acxelin-vpn:/etc/acxelin-vpn:ro acxelin-qipvpn
 ```
 
-The container starts strongSwan, then `acxelin-qvpn up`. The branch connects to headquarters' key agreement service on port 7443, both sides load the agreed keys into strongSwan, and the tunnel comes up. On either gateway:
+The container starts strongSwan, then `acxelin-qipvpn up`. The branch connects to headquarters' key agreement service on port 7443, both sides load the agreed keys into strongSwan, and the tunnel comes up. On either gateway:
 
 ```
-docker exec vpn acxelin-qvpn status --config /etc/acxelin-vpn/site.toml
+docker exec vpn acxelin-qipvpn status --config /etc/acxelin-vpn/site.toml
 ```
 
 On headquarters it lists one line per peer, then each child tunnel, in this form:
@@ -289,20 +289,20 @@ An established IKE session is not proof on its own. Send real traffic between th
 The enrollment service is where invitations enroll, next to the CA:
 
 ```
-acxelin-qvpn ca serve --dir pki --cert pki/issued/enroll/chain.pem --key pki/issued/enroll/key.pem
+acxelin-qipvpn ca serve --dir pki --cert pki/issued/enroll/chain.pem --key pki/issued/enroll/key.pem
 ```
 
 On the headquarters gateway, put `config/gateway.toml` in `/etc/acxelin-vpn/gateway.toml` with your pool, routes and DNS, and start the OpenVPN gateway. It listens on UDP 1194, with its status on 9102, so it can run beside the site's key agreement on 7443 and 9101:
 
 ```
 docker run -d --name ovpn --network host --cap-add NET_ADMIN --device /dev/net/tun -v /etc/acxelin-vpn:/etc/acxelin-vpn \
-  acxelin-qvpn gateway --config /etc/acxelin-vpn/gateway.toml
+  acxelin-qipvpn gateway --config /etc/acxelin-vpn/gateway.toml
 ```
 
 ### Step 5: invite Alice
 
 ```
-acxelin-qvpn invite alice --dir pki --enroll https://ca.acme.example:9443 --gateway vpn.acme.example:1194
+acxelin-qipvpn invite alice --dir pki --enroll https://ca.acme.example:9443 --gateway vpn.acme.example:1194
 ```
 
 ```
@@ -316,24 +316,24 @@ The file holds the enrollment address, the CA fingerprint the laptop will trust,
 
 Alice installs the desktop app (section 3), opens it, chooses **Choose the invitation file**, picks `alice.acxinvite`, chooses a passphrase for this computer's key (at least 8 characters), and presses **Connect**. Alice's computer asks once for administrator approval, because the VPN changes the computer's network. The window then says **Protected**, and the tray shield turns green.
 
-Without the app: `acxelin-qvpn join alice.acxinvite`. It enrolls (the key is made on the laptop, never leaves it, and is stored encrypted), then runs OpenVPN on Linux (in an administrator terminal), or writes `qvpn.ovpn` for OpenVPN GUI or Tunnelblick on Windows and macOS.
+Without the app: `acxelin-qipvpn join alice.acxinvite`. It enrolls (the key is made on the laptop, never leaves it, and is stored encrypted), then runs OpenVPN on Linux (in an administrator terminal), or writes `qvpn.ovpn` for OpenVPN GUI or Tunnelblick on Windows and macOS.
 
 ## 5. Everyday tasks
 
 | Task | Command |
 |---|---|
-| Open the console | `acxelin-qvpn console` |
-| Invite a person | The console's People tab, or `acxelin-qvpn invite NAME --dir pki --enroll URL --gateway HOST:PORT` |
+| Open the console | `acxelin-qipvpn console` |
+| Invite a person | The console's People tab, or `acxelin-qipvpn invite NAME --dir pki --enroll URL --gateway HOST:PORT` |
 | See or cancel invitations not used yet | The console's People tab |
-| Revoke a person or a site | The console (People, Sites), or `acxelin-qvpn ca revoke SERIAL --dir pki` (serials from `ca list`) |
-| List what the CA issued | `acxelin-qvpn ca list --dir pki` |
-| Renew what expires soon and refresh the CRL | `acxelin-qvpn ca maintain --dir pki` (daily) |
-| See a site's tunnels | `acxelin-qvpn status --config site.toml` (add `--json`) |
-| Check strongSwan supports ML-KEM | `acxelin-qvpn check` |
-| See whether this computer is protected | `acxelin-qvpn status` (add `--details` for the algorithms) |
-| Disconnect this computer and lift the kill switch | `acxelin-qvpn disconnect` |
-| Check a CA folder or a configuration | `acxelin-qvpn doctor --ca pki --config site.toml` |
-| Export the VPN's cryptography for an audit | `acxelin-qvpn inventory --config site.toml --config gateway.toml --cbom vpn-cbom.json` |
+| Revoke a person or a site | The console (People, Sites), or `acxelin-qipvpn ca revoke SERIAL --dir pki` (serials from `ca list`) |
+| List what the CA issued | `acxelin-qipvpn ca list --dir pki` |
+| Renew what expires soon and refresh the CRL | `acxelin-qipvpn ca maintain --dir pki` (daily) |
+| See a site's tunnels | `acxelin-qipvpn status --config site.toml` (add `--json`) |
+| Check strongSwan supports ML-KEM | `acxelin-qipvpn check` |
+| See whether this computer is protected | `acxelin-qipvpn status` (add `--details` for the algorithms) |
+| Disconnect this computer and lift the kill switch | `acxelin-qipvpn disconnect` |
+| Check a CA folder or a configuration | `acxelin-qipvpn doctor --ca pki --config site.toml` |
+| Export the VPN's cryptography for an audit | `acxelin-qipvpn inventory --config site.toml --config gateway.toml --cbom vpn-cbom.json` |
 
 Passphrases come from `ACXELIN_VPN_CA_PASSPHRASE` or a prompt, never from the command line.
 
@@ -342,7 +342,7 @@ Passphrases come from `ACXELIN_VPN_CA_PASSPHRASE` or a prompt, never from the co
 ### Revoke someone
 
 ```
-acxelin-qvpn ca revoke 763320879c3df003 --dir pki
+acxelin-qipvpn ca revoke 763320879c3df003 --dir pki
 ```
 
 Or, in the console, **Revoke** next to a person (People) or **Revoke site** under a site's tunnel (Sites); both ask once more before they change anything. Either way the CA re-signs `pki/crl.pem`, and then:
@@ -351,7 +351,7 @@ Or, in the console, **Revoke** next to a person (People) or **Revoke site** unde
 |---|---|
 | A gateway that reads that `crl.pem` | It cuts the revoked site's tunnel, or the revoked person's OpenVPN connection, within 15 seconds (it checks every 15 seconds; measured within 20 s until a site's tunnel closed), and refuses the person at every new connection. |
 | A gateway on another machine | It needs the new CRL: set `crl_url` in its configuration, and it fetches the list every `crl_every` seconds (60 by default), so add up to that. |
-| The revoked person's app, tray and `acxelin-qvpn status` | As soon as OpenVPN reconnects after the gateway cut it off, moments later: the gateway answers `revoked`, and the app says **Not protected**, revoked, and stops trying. |
+| The revoked person's app, tray and `acxelin-qipvpn status` | As soon as OpenVPN reconnects after the gateway cut it off, moments later: the gateway answers `revoked`, and the app says **Not protected**, revoked, and stops trying. |
 
 ### Limit what a person can reach
 
@@ -363,19 +363,19 @@ By default everyone in `users` is told every route in `routes`. To give a person
 "bob@acme.example" = ["192.168.30.0/24", "192.168.40.0/24"]
 ```
 
-Each network must lie inside `routes`, the person must be in `users` (if you use it), and IPv4 only. People with no entry get all routes, as before. Check the result with `acxelin-qvpn access show --config gateway.toml`.
+Each network must lie inside `routes`, the person must be in `users` (if you use it), and IPv4 only. People with no entry get all routes, as before. Check the result with `acxelin-qipvpn access show --config gateway.toml`.
 
 Two things make it true. The person's computer is told only their networks when it connects. And on a Linux gateway that manages its interface, the gateway loads packet-filter rules (nftables) that drop everything from their tunnel address that is not going to one of their networks, including other people's addresses and the gateway itself. The rules are loaded before the person is told their address; if they cannot be loaded the person is refused, and the gateway will not start without `nft` when anyone is restricted. A change to the table takes effect at once, and a change whose rules cannot be loaded is not applied.
 
-Limits: the enforcement is Linux only. Where `manage_interface = false` (a gateway you run yourself, or on another platform) the gateway cannot load rules: run `acxelin-qvpn access rules --config gateway.toml` and load the output into your own firewall, and re-run it when someone gets their first address. Without the rules the routes are advice, which anyone can bypass. The rules apply to traffic that crosses the gateway; they do not look inside it. Full-tunnel gateways cannot use `access`.
+Limits: the enforcement is Linux only. Where `manage_interface = false` (a gateway you run yourself, or on another platform) the gateway cannot load rules: run `acxelin-qipvpn access rules --config gateway.toml` and load the output into your own firewall, and re-run it when someone gets their first address. Without the rules the routes are advice, which anyone can bypass. The rules apply to traffic that crosses the gateway; they do not look inside it. Full-tunnel gateways cannot use `access`.
 
 ### Split tunnel or full tunnel
 
-By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects, and a reconnect needs no DNS: the app resolves the gateway's name once, before the kill switch goes on, and restarts OpenVPN with those addresses (`remote ADDRESS PORT`) while `verify-x509-name` still checks the gateway's certificate name. If the gateway's address changes while a laptop is connected, disconnect and connect again. `acxelin-qvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
+By default only the gateway's `routes` go through the tunnel, and other internet traffic uses the normal network. With `full_tunnel = true` in the gateway's `[openvpn]`, all of the laptops' traffic goes through the gateway, and laptops get a kill switch: nothing leaves the computer except through the tunnel and OpenVPN's own packets to the gateway (an iptables chain on Linux, a pf anchor on macOS, Windows Firewall on Windows). It stays in place while OpenVPN reconnects, and a reconnect needs no DNS: the app resolves the gateway's name once, before the kill switch goes on, and restarts OpenVPN with those addresses (`remote ADDRESS PORT`) while `verify-x509-name` still checks the gateway's certificate name. If the gateway's address changes while a laptop is connected, disconnect and connect again. `acxelin-qipvpn disconnect` lifts it. NAT for the forwarded traffic is yours to set up on the gateway.
 
 ### A partner gateway that cannot do hybrid ML-KEM
 
-Every peer does hybrid ML-KEM by default and a peer that cannot is refused. For a partner's gateway that is not Acxelin QVPN and cannot do it yet, you can allow a classical fallback **for that one peer**. There is no site-wide switch.
+Every peer does hybrid ML-KEM by default and a peer that cannot is refused. For a partner's gateway that is not Acxelin QIPVPN and cannot do it yet, you can allow a classical fallback **for that one peer**. There is no site-wide switch.
 
 ```
 [[peer]]
@@ -408,20 +408,20 @@ Set `profile` per `[[peer]]`. Both sides of a tunnel must use the same one.
 large key does not fit IKEv2's first, unencrypted message well. The key agreement between gateways allows only ML-KEM-1024, ML-DSA-87
 certificates and AES-256. The older `cnsa2` uses ML-KEM-1024 alone, which is not NSA's IKEv2 form; it still works, the gateway
 warns at start, and both gateways of a tunnel move to `cnsa2-rfc9370` together. Every peer of the site must use a CNSA 2.0 profile (they share
-one key agreement service), and both gateways need ML-DSA-87 certificates: `acxelin-qvpn ca issue site NAME --algorithm ML-DSA-87`.
+one key agreement service), and both gateways need ML-DSA-87 certificates: `acxelin-qipvpn ca issue site NAME --algorithm ML-DSA-87`.
 A gateway with another certificate refuses to start and says why. For remote access, the OpenVPN gateway's `cnsa2_only = true`
 admits only ML-KEM-1024 and ML-DSA-87 (section 4).
 
 ### For an audit
 
-`acxelin-qvpn inventory` writes what the VPN uses as a CycloneDX 1.6 CBOM: tunnels, key exchanges, ciphers, certificates, and whether a PSK and a PPK are present (type and size only, never a value). Any CBOM tool reads it.
+`acxelin-qipvpn inventory` writes what the VPN uses as a CycloneDX 1.6 CBOM: tunnels, key exchanges, ciphers, certificates, and whether a PSK and a PPK are present (type and size only, never a value). Any CBOM tool reads it.
 
 `evidence create` puts a site or gateway's build, configuration, doctor findings, certificates (public parts), this CBOM and what
 it reports while running into one zip, signed with an ML-DSA key from your CA; `evidence verify` checks every file and the signature:
 
 ```
-acxelin-qvpn evidence create --config hq.toml --status http://127.0.0.1:9101 --sign-cert auditor/chain.pem --sign-key auditor/key.pem --out hq-evidence.zip
-acxelin-qvpn evidence verify hq-evidence.zip --ca pki/ca.crt
+acxelin-qipvpn evidence create --config hq.toml --status http://127.0.0.1:9101 --sign-cert auditor/chain.pem --sign-key auditor/key.pem --out hq-evidence.zip
+acxelin-qipvpn evidence verify hq-evidence.zip --ca pki/ca.crt
 ```
 
 Keys, passphrases and a partner's pre-shared keys never go in. `verify` fails on any changed, added or removed file, a signature
@@ -430,7 +430,7 @@ that does not match, or a signer whose certificate does not chain to your CA; it
 ## 6. The console
 
 ```
-acxelin-qvpn console
+acxelin-qipvpn console
 ```
 
 Your browser opens, already signed in. If there is no certificate authority yet, the console creates one for you. It asks for the CA key's passphrase and keeps it in memory only, so it asks again after a restart.
@@ -438,16 +438,16 @@ Your browser opens, already signed in. If there is no certificate authority yet,
 | Tab | What you do there |
 |---|---|
 | **Sites** | **Connect two offices** issues both gateways' site certificates and downloads one zip with a folder for each gateway: its `site.toml` (CNSA 2.0 profile `cnsa2-rfc9370`), certificate chain, key, CA and CRL. The zip holds both private keys: copy each folder only to its own gateway's `/etc/acxelin-vpn/`, then delete it. Then add each running gateway by its status address (`metrics` in its `[site]`) to see its tunnels: state, key exchange, encryption, whether the PPK is in use, the last key rotation, traffic and the peer's certificate. Steps at the top say what is done and next; a gateway that does not answer, or a tunnel that is not up, says what to check. **Revoke site** revokes a peer site's certificate with the console's CA, as `ca revoke` does; the site then shows **Revoked**. **Remove** only stops the console reading a site. Both ask once more; an unconfirmed click lapses after 6 seconds and says so. |
-| **People** | Getting started, the first time: set up your gateway, invite the first person, see them connect, each ticked off when it is done (Settings shows it again). The first time, give the OpenVPN gateway's name; the enrollment address and port follow from it (a gateway `acxelin-qvpn setup` made next to the console's CA is found by itself). Then invite a person and download their invitation file. Invitations not used yet are listed with when they were made; **Cancel** makes one unusable (the enrollment service refuses it). Add the gateway by its status address to see who is connected now and since when, and the gateway's uptime. Revoke a person in two clicks; the gateway cuts them off within 15 seconds (section 5). |
+| **People** | Getting started, the first time: set up your gateway, invite the first person, see them connect, each ticked off when it is done (Settings shows it again). The first time, give the OpenVPN gateway's name; the enrollment address and port follow from it (a gateway `acxelin-qipvpn setup` made next to the console's CA is found by itself). Then invite a person and download their invitation file. Invitations not used yet are listed with when they were made; **Cancel** makes one unusable (the enrollment service refuses it). Add the gateway by its status address to see who is connected now and since when, and the gateway's uptime. Revoke a person in two clicks; the gateway cuts them off within 15 seconds (section 5). |
 | **Health** | Whether this computer can run the console and its CA, whether the CA, its CRL and its certificates are in good shape, and whether every site and gateway answers. Every problem says what to do. It also shows the CA folder, for the command line's `--dir`. |
 
-Invitations and revocations, from the console or the command line, are written to `audit.jsonl` in the CA folder, which only you can read. The People tab shows the latest of them together with enrollments, refused enrollments and renewals from the enrollment service's log beside it. Each gateway keeps its own access history in `audit.jsonl` next to its address leases (connected, refused and why, cut off after a revocation, disconnected), and the People tab merges it in. No token, key or passphrase is written. Each laptop keeps its own `audit.jsonl` of kill-switch changes in its kill switch's folder; the app's connection details and `acxelin-qvpn status --details` show the last one.
+Invitations and revocations, from the console or the command line, are written to `audit.jsonl` in the CA folder, which only you can read. The People tab shows the latest of them together with enrollments, refused enrollments and renewals from the enrollment service's log beside it. Each gateway keeps its own access history in `audit.jsonl` next to its address leases (connected, refused and why, cut off after a revocation, disconnected), and the People tab merges it in. No token, key or passphrase is written. Each laptop keeps its own `audit.jsonl` of kill-switch changes in its kill switch's folder; the app's connection details and `acxelin-qipvpn status --details` show the last one.
 
 The console listens only on the machine it runs on. For a remote server, forward a port and ask the running console for a fresh link:
 
 ```
 ssh -L 8901:127.0.0.1:8901 server
-acxelin-qvpn console link --port 8901
+acxelin-qipvpn console link --port 8901
 ```
 
 Run the second command in that SSH session, then open the address it prints on your laptop.
@@ -455,8 +455,8 @@ Run the second command in that SSH session, then open the address it prints on y
 ## 7. The desktop app
 
 1. A shield appears in the system tray (the Windows taskbar corner, the macOS menu bar, the Linux panel). Green with a tick is **Protected**, amber is **Connecting**, red is **Not protected**, grey is disconnected or not set up. Hover over it for the words.
-2. The Acxelin QVPN window opens. The first time, open the invitation file, choose a passphrase for this computer (at least 8 characters), and press **Connect**. Next time, enter only the passphrase. A file that is not an invitation is refused with a message, and the invitation stays unused. The window opens only from the tray (or the address `acxelin-qvpn app` prints); opened any other way, it says so.
-3. The tray menu has **Open Acxelin QVPN**, **Disconnect**, **Start at login** and **Quit and disconnect**. Closing the window leaves the VPN connected.
+2. The Acxelin QIPVPN window opens. The first time, open the invitation file, choose a passphrase for this computer (at least 8 characters), and press **Connect**. Next time, enter only the passphrase. A file that is not an invitation is refused with a message, and the invitation stays unused. The window opens only from the tray (or the address `acxelin-qipvpn app` prints); opened any other way, it says so.
+3. The tray menu has **Open Acxelin QIPVPN**, **Disconnect**, **Start at login** and **Quit and disconnect**. Closing the window leaves the VPN connected.
 
 | The window says | Meaning |
 |---|---|
@@ -464,9 +464,9 @@ Run the second command in that SSH session, then open the address it prints on y
 | **Connecting** | OpenVPN is connecting, or reconnecting after the connection dropped. |
 | **Not protected** | The gateway could not be reached or refused this computer; the reason follows, with the gateway's address. It retries on its own; with a full tunnel, internet traffic stays blocked meanwhile. A revoked computer stops retrying and says so: disconnect, then open the new invitation your administrator sends. |
 
-Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo "$(command -v acxelin-qvpn)" app` in Terminal. While the window or `join` holds the tunnel with administrator rights, `acxelin-qvpn status` from your own account reads its state from the status file it keeps in `/run/acxelin-vpn` (`/var/run/acxelin-vpn` on macOS, `%ProgramData%\Acxelin\vpn` on Windows), which holds no secret. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
+Only the background VPN service runs with administrator rights; the tray and the window run as you. The tray starts that service only from a copy of Acxelin QIPVPN that ordinary users cannot change (the Windows Setup and the Linux package are). From a copy installed for one user it refuses and says so, because otherwise anything running as that user could become the administrator. On a Mac the tray cannot start the service from Applications, which any administrator account can change: run `sudo "$(command -v acxelin-qipvpn)" app` in Terminal. While the window or `join` holds the tunnel with administrator rights, `acxelin-qipvpn status` from your own account reads its state from the status file it keeps in `/run/acxelin-vpn` (`/var/run/acxelin-vpn` on macOS, `%ProgramData%\Acxelin\vpn` on Windows), which holds no secret. The window is served only on 127.0.0.1 and opens only from a one-time address. It never offers to save your passphrase. On Linux, the tray menu needs a desktop with AppIndicator support (GNOME with its AppIndicator extension, KDE and most others); without it, clicking the shield opens the window, and Disconnect is in the window.
 
-**Without the installer:** `acxelin-qvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7 (the Windows Setup includes it); the window links to it when it is missing.
+**Without the installer:** `acxelin-qipvpn app`, in an administrator terminal, serves the same window in your browser. Either way the computer needs OpenVPN 2.7 (the Windows Setup includes it); the window links to it when it is missing.
 
 ## 8. Running it in production
 
@@ -477,14 +477,14 @@ Only the background VPN service runs with administrator rights; the tray and the
 | Unit | Runs | Reads |
 |---|---|---|
 | `strongswan-pqc.service` | strongSwan's charon from `/opt/strongswan` | |
-| `acxelin-vpn-ipsec.service` | `acxelin-qvpn up`, after strongSwan | `/etc/acxelin-vpn/site.toml` |
-| `acxelin-vpn-openvpn.service` | `acxelin-qvpn gateway` (OpenVPN) | `/etc/acxelin-vpn/gateway.toml` |
-| `acxelin-vpn-enroll.service` | `acxelin-qvpn ca serve`, as user `acxelin` | `/var/lib/acxelin-vpn/ca`, `/etc/acxelin-vpn/enroll` |
-| `acxelin-vpn-ca-maintain.timer` | `acxelin-qvpn ca maintain` daily, as user `acxelin` | `/var/lib/acxelin-vpn/ca` |
+| `acxelin-vpn-ipsec.service` | `acxelin-qipvpn up`, after strongSwan | `/etc/acxelin-vpn/site.toml` |
+| `acxelin-vpn-openvpn.service` | `acxelin-qipvpn gateway` (OpenVPN) | `/etc/acxelin-vpn/gateway.toml` |
+| `acxelin-vpn-enroll.service` | `acxelin-qipvpn ca serve`, as user `acxelin` | `/var/lib/acxelin-vpn/ca`, `/etc/acxelin-vpn/enroll` |
+| `acxelin-vpn-ca-maintain.timer` | `acxelin-qipvpn ca maintain` daily, as user `acxelin` | `/var/lib/acxelin-vpn/ca` |
 
 The CA's passphrase for the last two goes in `/etc/acxelin-vpn/ca.env` as `ACXELIN_VPN_CA_PASSPHRASE=...`, readable by root only. Each unit starts only when the file it reads exists, so enable all of them and only the right ones run.
 
-**Before going live**, run `acxelin-qvpn doctor --strict --ca pki --config /etc/acxelin-vpn/site.toml`. It exits 0 only when nothing needs attention. Then test on the real network: sleep and wake, a Wi-Fi change, a gateway restart, DNS and IPv6, a revocation and the kill switch, on the laptops and systems you actually use.
+**Before going live**, run `acxelin-qipvpn doctor --strict --ca pki --config /etc/acxelin-vpn/site.toml`. It exits 0 only when nothing needs attention. Then test on the real network: sleep and wake, a Wi-Fi change, a gateway restart, DNS and IPv6, a revocation and the kill switch, on the laptops and systems you actually use.
 
 ### Keeping the CA safe
 
@@ -569,12 +569,12 @@ server, not against real QKD hardware; key servers that offer only TLS 1.2 are n
 ### Keys for the gateways you already have (ETSI GS QKD 014)
 
 Many firewalls already ask a key server for keys over ETSI GS QKD 014: Juniper SRX and MX, Fortinet FortiGate and Palo Alto,
-among others (check your model and release in the vendor's documentation). `acxelin-qvpn kme` is such a key server. Run one at
+among others (check your model and release in the vendor's documentation). `acxelin-qipvpn kme` is such a key server. Run one at
 each site, beside its gateways, and point each gateway at its own site's server; the tunnels stay the gateways' own.
 
 ```
-acxelin-qvpn ca issue site kme-hq.acme.example --dir pki --out kme
-acxelin-qvpn kme --config /etc/acxelin-vpn/kme.toml
+acxelin-qipvpn ca issue site kme-hq.acme.example --dir pki --out kme
+acxelin-qipvpn kme --config /etc/acxelin-vpn/kme.toml
 ```
 
 `config/kme.toml` explains every setting. `saes` lists this site's gateways by SAE ID, which is the common name of the client
@@ -622,16 +622,16 @@ Send us what you find, and the vendor's request and response logs if anything is
 | `charon did not start; run the container with --network host --cap-add NET_ADMIN` | The container cannot reach the host's IPsec. | Add both options. |
 | A tunnel stays `CONNECTING` | The key agreement port or IPsec's UDP 500 and 4500 are blocked, or the names in the configuration differ from the certificates. | Open the ports; `name` must equal the certificate's name. `doctor --config` checks the files. |
 | **Not protected** with `revoked` in the app | This computer's certificate was revoked. | Ask the administrator for a new invitation. |
-| Every peer is refused after a week | The CRL has expired, and the VPN fails closed. | Run `acxelin-qvpn ca maintain --dir pki` now, and schedule it daily. |
+| Every peer is refused after a week | The CRL has expired, and the VPN fails closed. | Run `acxelin-qipvpn ca maintain --dir pki` now, and schedule it daily. |
 | A peer shows `in_grace` in `/status`, or the log says `running on its last keys under the outage grace` | Key agreement with it has stopped, and `outage_grace_minutes` is keeping it up on its last keys. It will be cut when the grace ends. | Find out why key agreement stopped: the key agreement service on port 7443, the network between the two sides, or the CA's CRL. Everything returns to normal at the next key agreement. |
-| `stopped renewing its key; the outage grace does not apply because the CRL cannot be used` | The CRL is missing, damaged or expired, so nothing shows the silent peer is not revoked. | Run `acxelin-qvpn ca maintain --dir pki` and make sure the gateway has the new CRL. |
+| `stopped renewing its key; the outage grace does not apply because the CRL cannot be used` | The CRL is missing, damaged or expired, so nothing shows the silent peer is not revoked. | Run `acxelin-qipvpn ca maintain --dir pki` and make sure the gateway has the new CRL. |
 | `The CA key is locked` in the console | The console restarted and forgot the passphrase. | Enter the passphrase again. |
 | `doctor` exits 2 | A check failed. | The line marked `FAIL` names the problem and the fix. |
 | `would run code with administrator rights that an ordinary user can change` | The tray was started from a copy installed for one user. | Use the Windows Setup, the Linux package, or a copy an administrator installed under `/opt` (section 3). |
 
 ### Exit codes
 
-`doctor` exits 0 when everything passes, 1 on warnings with `--strict`, 2 when a check fails, and 3 when this machine cannot run Acxelin QVPN. `status` exits 0 only when protected. Other commands exit 1 with one line on stderr when they fail.
+`doctor` exits 0 when everything passes, 1 on warnings with `--strict`, 2 when a check fails, and 3 when this machine cannot run Acxelin QIPVPN. `status` exits 0 only when protected. Other commands exit 1 with one line on stderr when they fail.
 
 ## 11. Questions
 
@@ -639,7 +639,7 @@ Send us what you find, and the vendor's request and response logs if anything is
 
 **Do phones work?** Not yet. Phones and the IKEv2 clients built into operating systems cannot do the post-quantum key agreement.
 
-**Can I keep my existing strongSwan?** Yes, if it is 6.0.2 or newer and built against OpenSSL 3.5. `acxelin-qvpn check` says whether it offers ML-KEM.
+**Can I keep my existing strongSwan?** Yes, if it is 6.0.2 or newer and built against OpenSSL 3.5. `acxelin-qipvpn check` says whether it offers ML-KEM.
 
 **How fast does a revocation take effect?** At the gateway, within 15 seconds when it reads the CRL file, for sites and people alike, plus up to `crl_every` seconds (60 by default) where it fetches the CRL with `crl_url`. The person's own app and `status` say so as soon as OpenVPN reconnects, moments after the gateway cuts it off. Section 5 has the measured times.
 
@@ -657,7 +657,7 @@ Send us what you find, and the vendor's request and response logs if anything is
 - **macOS: the tray cannot start the VPN service from the Applications folder.** An app you drag there belongs to you, and any
   administrator account can rename or replace an app in that folder, so starting it with administrator rights would let other
   software running as you become the administrator. The tray refuses and says so. On a Mac, start the service yourself in
-  Terminal with `sudo acxelin-qvpn app`, which serves the same window in your browser (section 7). A proper fix needs a separately
+  Terminal with `sudo acxelin-qipvpn app`, which serves the same window in your browser (section 7). A proper fix needs a separately
   installed, root-owned helper, which is not built yet.
 - The outage grace (section 8) keeps sites connected on their last keys for up to the time you set, at most 24 hours. It never outlasts the CRL, and a certificate revoked while the new CRL cannot reach the gateway stays connected until the CRL arrives or the cap ends.
 - A revoked site or person keeps access until their gateway has the new CRL: up to 15 seconds, plus `crl_every` when it is fetched.

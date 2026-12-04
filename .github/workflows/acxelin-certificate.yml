@@ -1,0 +1,83 @@
+name: acxelin-qcertificate
+on:
+  push:
+    branches: [main]  # branches other than main run once, as a pull request
+    paths: ["products/certificate/**", ".github/workflows/acxelin-certificate.yml", "core/**", "tools/**"]
+  pull_request:
+    paths: ["products/certificate/**", ".github/workflows/acxelin-certificate.yml", "core/**", "tools/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:  # a newer push to the same pull request cancels its older runs; main and dispatched runs are never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    env:
+      ACXELIN_REQUIRE_OPENSSL: "3.5+"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: OpenSSL 3.5+ (Homebrew on macOS, Git for Windows' on Windows)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install openssl@3 && echo "ACXELIN_OPENSSL=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo "ACXELIN_OPENSSL=C:\\Program Files\\Git\\mingw64\\bin" >> "$GITHUB_ENV"; fi
+      - run: pip install ./core "./products/certificate[test]"
+      - run: acxelin-qcertificate doctor
+      - name: The one-command installer a client runs (install.ps1 on Windows, install.sh elsewhere)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -ExecutionPolicy RemoteSigned -File products/certificate/install.ps1
+            "$LOCALAPPDATA/Acxelin/bin/acxelin-qcertificate.cmd" doctor
+          else
+            sh products/certificate/install.sh && "$HOME/.local/bin/acxelin-qcertificate" doctor
+          fi
+      - run: python -m pytest -q products/certificate/tests
+  linux-openssl-3-5:
+    # Debian 13's system OpenSSL is 3.5, so every test runs here instead of being skipped
+    runs-on: ubuntu-latest
+    container: python:3.13-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd2181797bceed46aa725dd7cb2cd3b
+    env:
+      ACXELIN_REQUIRE_OPENSSL: "3.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: apt-get update && apt-get install -y --no-install-recommends procps git openssl
+      - run: pip install ./core "./products/certificate[test]"
+      - run: acxelin-qcertificate doctor
+      - run: python -m pytest -q products/certificate/tests
+  pkcs11:
+    # The CA key inside a PKCS#11 token. SoftHSM2 release 2.7.0 has no ML-DSA; its development branch does, so it is built from a pinned commit
+    runs-on: ubuntu-latest
+    container: python:3.13-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd2181797bceed46aa725dd7cb2cd3b
+    env:
+      ACXELIN_REQUIRE_OPENSSL: "3.5"
+      ACXELIN_REQUIRE_SOFTHSM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates autoconf automake libtool g++ make pkg-config libssl-dev
+      - name: Build SoftHSM2 with ML-DSA from a pinned commit of its development branch
+        run: |
+          git clone https://github.com/softhsm/SoftHSMv2 /tmp/softhsm && cd /tmp/softhsm
+          git checkout 9ad87341c94ffdf1364ecf27b715475e0d80b0dd
+          sh autogen.sh && ./configure --prefix=/opt/softhsm --enable-mldsa --disable-gost --with-migrate=no && make -j4 && make install
+      - run: pip install ./core "./products/certificate[test]"
+      - name: PKCS#11 tests (a missing module is a failure, not a skip)
+        env:
+          ACXELIN_SOFTHSM_MODULE: /opt/softhsm/lib/softhsm/libsofthsm2.so
+        run: python -m pytest -q core/tests/test_pkcs11_signer.py products/certificate/tests/test_pkcs11_cli.py
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pipx run ruff==0.14.0 check core products/certificate tools

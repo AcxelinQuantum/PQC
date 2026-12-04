@@ -8,7 +8,7 @@
 | A wrong PIN is refused in words and is never printed | `core/tests/test_pkcs11_signer.py::test_a_wrong_pin_is_refused_in_words_without_printing_it`; a PIN in the configuration file is refused; the PIN comes from an environment variable only |
 | A missing token or key is named | `core/tests/test_pkcs11_signer.py::test_a_token_or_key_that_is_not_there_is_named` |
 | A reopened CA signs with the same key | `core/tests/test_pkcs11_signer.py::test_a_ca_reopened_later_signs_with_the_same_key` |
-| The command line works end to end | `products/tls/tests/test_pkcs11_cli.py`: `ca init --pkcs11-generate`, then `ca issue`, the leaf verifies |
+| The command line works end to end | `products/certificate/tests/test_pkcs11_cli.py`: `ca init --pkcs11-generate`, then `ca issue`, the leaf verifies |
 
 **Versions.** SoftHSM2 release 2.7.0 (2026-01-20) has no ML-DSA in its `SoftHSM.cpp`; the development branch does (`--enable-mldsa`, OpenSSL 3.5). Ubuntu 24.04 ships 2.6.1, which offers
 RSA, DSA, ECDSA and EdDSA only. These tests ran against the development branch at commit `9ad87341c94ffdf1364ecf27b715475e0d80b0dd`, built against OpenSSL 3.5.9. The CI job `pkcs11` builds that commit and fails

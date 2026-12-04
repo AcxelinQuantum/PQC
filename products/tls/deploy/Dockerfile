@@ -16,7 +16,7 @@ ENV ACXELIN_TLS_HOME=/data/console
 VOLUME /data
 USER acxelin
 WORKDIR /srv
-EXPOSE 8443 9100
+EXPOSE 8443 8902 9100
 ENTRYPOINT ["acxelin-qguard"]
 # With no arguments, the one-minute tour; deployments name their command (edge --config ...).
 CMD ["try"]

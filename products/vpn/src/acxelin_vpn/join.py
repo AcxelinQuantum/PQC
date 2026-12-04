@@ -12,7 +12,7 @@ from . import platforms
 
 FIELDS = ("acxelin_invite", "name", "enroll", "ca_fingerprint", "gateway", "expires", "transport", "gateway_name")
 GATEWAY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
-OLD = ("this invitation is for a QVPN 1.x WireGuard gateway, which QVPN 2.0 no longer connects to: ask your administrator for a new "
+OLD = ("this invitation is for a QVPN 1.x WireGuard gateway, which QIPVPN no longer connects to: ask your administrator for a new "
        "invitation from the OpenVPN gateway")
 MIN_PASSPHRASE = 8  # a new device key's passphrase; keys enrolled earlier still open with theirs
 
@@ -36,11 +36,11 @@ def parse(text, where="this file"):
     if not isinstance(inv, dict) or inv.get("acxelin_invite") != 1 or not all(isinstance(inv.get(k), str) for k in ("name", "enroll", "ca_fingerprint", "gateway")) \
             or not inv["enroll"].startswith("https://") or not re.fullmatch(r"[0-9a-f]{96}|[0-9a-f]{64}", inv["ca_fingerprint"]) \
             or inv.get("transport", "wireguard") not in ("openvpn", "wireguard"):
-        raise ValueError(f"{where} is not an Acxelin QVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
+        raise ValueError(f"{where} is not an Acxelin QIPVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
     if inv.get("transport", "wireguard") == "wireguard":  # 1.x invitations carry no transport
         raise ValueError(f"{where}: {OLD}")
     if not GATEWAY_NAME.fullmatch(str(inv.get("gateway_name", ""))):
-        raise ValueError(f"{where} is not an Acxelin QVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
+        raise ValueError(f"{where} is not an Acxelin QIPVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
     hostport(inv["gateway"])
     return inv
 
@@ -68,14 +68,14 @@ def program(argv0=None):
     argv0 = argv0 or sys.argv[0]
     name = Path(argv0).name
     if os.name == "nt" or not name.startswith("acxelin-"):
-        return "acxelin-qvpn"
+        return "acxelin-qipvpn"
     found = shutil.which(name) or (str(Path(argv0).resolve()) if Path(argv0).is_file() else None)
-    return found or "acxelin-qvpn"
+    return found or "acxelin-qipvpn"
 
 
 def as_root(args):
     """`args` as an administrator types it: sudo and the absolute path on Linux and macOS."""
-    return args.replace("acxelin-qvpn", program(), 1) if os.name == "nt" else f"sudo {args.replace('acxelin-qvpn', program(), 1)}"
+    return args.replace("acxelin-qipvpn", program(), 1) if os.name == "nt" else f"sudo {args.replace('acxelin-qipvpn', program(), 1)}"
 
 
 def preflight(command):
@@ -90,7 +90,7 @@ def preflight(command):
         raise ValueError(f"OpenVPN 2.7 or newer is not installed on this computer. {install_hint(platforms.system())}: {command}")
     found = version(path)
     if found and found < (2, 7):
-        raise ValueError(f"OpenVPN {found[0]}.{found[1]} at {path} is too old: QVPN needs OpenVPN 2.7 or newer for ML-KEM. "
+        raise ValueError(f"OpenVPN {found[0]}.{found[1]} at {path} is too old: QIPVPN needs OpenVPN 2.7 or newer for ML-KEM. "
                          f"{install_hint(platforms.system())}: {command}")
 
 
@@ -124,7 +124,7 @@ def make(ca, name, enroll, gateway, gateway_name=None, hours=24):
     if not GATEWAY_NAME.fullmatch(gateway_name):
         raise ValueError("the gateway's name must be the name in its certificate, such as vpn.acme.example: give --server-name")
     if not isinstance(enroll, str) or not enroll.startswith("https://"):
-        raise ValueError("the enrollment service must be the https:// address of `acxelin-qvpn ca serve`")
+        raise ValueError("the enrollment service must be the https:// address of `acxelin-qipvpn ca serve`")
     token = create_token(ca, name, "client", hours=hours)
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours)).replace(microsecond=0).isoformat()
     inv = {"acxelin_invite": 1, "name": name, "enroll": enroll, "ca_fingerprint": fingerprint(load_pem_x509_certificate(ca.anchor.read_bytes())),

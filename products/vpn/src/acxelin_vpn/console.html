@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Acxelin QVPN</title>
+<title>Acxelin QIPVPN</title>
 <style>
 /*SHELL*/
 .tunnel{border-top:1px solid var(--rule);padding:14px 0}
@@ -19,7 +19,7 @@
 </head>
 <body>
 <main>
-<header class="brandbar"><div class="logo"><!--LOGO--></div><span class="product">Acxelin QVPN</span><small>Local console. Only this computer can open it.</small></header>
+<header class="brandbar"><div class="logo"><!--LOGO--></div><span class="product">Acxelin QIPVPN</span><small>Local console. Only this computer can open it.</small></header>
 <p class="msg" id="msg" role="alert"></p>
 <div id="app" aria-live="polite"><p class="lede">Opening the console…</p></div>
 </main>
@@ -50,8 +50,8 @@ const field = (id, label, input, hint, mark) => {
 
 function signedOut() {
   $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "This link has expired"),
-    h("p", {class: "lede"}, "Each launch link works once. In a terminal, run ", h("code", {class: "cmd"}, "acxelin-qvpn console"), " to open a new one."),
-    h("p", {class: "lede"}, "On a remote server, forward the port with SSH, then run ", h("code", {class: "cmd"}, "acxelin-qvpn console link"), " in that session.")));
+    h("p", {class: "lede"}, "Each launch link works once. In a terminal, run ", h("code", {class: "cmd"}, "acxelin-qipvpn console"), " to open a new one."),
+    h("p", {class: "lede"}, "On a remote server, forward the port with SSH, then run ", h("code", {class: "cmd"}, "acxelin-qipvpn console link"), " in that session.")));
 }
 
 function noCa() {
@@ -77,7 +77,7 @@ function gatewayStep() {
   const name = h("input", {type: "text", id: "fr-name", autocomplete: "off", placeholder: "vpn.acme.example"});
   const routes = h("input", {type: "text", id: "fr-routes", autocomplete: "off", placeholder: "192.168.10.0/24"});
   const nets = () => routes.value.split(/[\s,]+/).filter(Boolean);
-  const command = () => 'sudo "$(command -v acxelin-qvpn)" setup ' + (name.value.trim() || "NAME") + " --gateway" + (nets().length ? nets().map((r) => " --route " + r).join("") : " --route CIDR");
+  const command = () => 'sudo "$(command -v acxelin-qipvpn)" setup ' + (name.value.trim() || "NAME") + " --gateway" + (nets().length ? nets().map((r) => " --route " + r).join("") : " --route CIDR");
   const cmd = h("code", {class: "cmd", id: "fr-service"}, command());
   [name, routes].forEach((i) => i.addEventListener("input", () => { cmd.textContent = command(); }));
   const result = h("div", {id: "fr-result", "aria-live": "polite"});
@@ -95,7 +95,7 @@ function gatewayStep() {
     ...field("fr-routes", "Networks behind it", routes, "The office networks laptops reach through it, separated by commas.", "Optional"),
     h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn", id: "fr-setup", onclick: go}, "Set up gateway")), result,
     linux ? h("div", {style: "margin-top:20px"}, h("h3", {}, "Or run it as services on this Linux gateway"),
-      h("p", {class: "lede"}, "Starting services needs root, which this console does not have. In a terminal on the gateway, run this command. It sets up its own certificate authority in /var/lib/acxelin-vpn/ca, starts enrollment and the gateway, and prints the first invitation command. Then open this console on that authority: sudo \"$(command -v acxelin-qvpn)\" console --ca /var/lib/acxelin-vpn/ca."),
+      h("p", {class: "lede"}, "Starting services needs root, which this console does not have. In a terminal on the gateway, run this command. It sets up its own certificate authority in /var/lib/acxelin-vpn/ca, starts enrollment and the gateway, and prints the first invitation command. Then open this console on that authority: sudo \"$(command -v acxelin-qipvpn)\" console --ca /var/lib/acxelin-vpn/ca."),
       h("div", {class: "row"}, cmd, h("button", {class: "btn quiet", type: "button", id: "fr-copy", onclick: async () => { try { await navigator.clipboard.writeText(cmd.textContent); say("Copied."); } catch (e) { say("Select the command and copy it."); } }}, "Copy"))) : "");
 }
 
@@ -113,7 +113,7 @@ function shell() {
   const tab = (id, label) => h("button", {role: "tab", id: "tab-" + id, "aria-selected": String(state.tab === id), "aria-controls": "panel", onclick: () => { state.tab = id; shell(); }}, label);
   const now = state.run && state.run.open ? state.run.current : null;
   const guide = now === "invite" ? "Next: invite the first person. Download their invitation below and send it to them." :
-    now === "connect" ? "Last step: when they open the invitation in the Acxelin QVPN app and connect, they appear here as connected. The gateway must be running and this console must read its status address." : "";
+    now === "connect" ? "Last step: when they open the invitation in the Acxelin QIPVPN app and connect, they appear here as connected. The gateway must be running and this console must read its status address." : "";
   const here = state.tab === "people";  // getting started is remote access, so it lives on People; Sites has its own steps
   const elsewhere = now && !here ? h("p", {class: "legend", id: "fr-elsewhere"}, "Getting started with remote access: ",
     h("a", {href: "#", onclick: (e) => { e.preventDefault(); state.tab = "people"; shell(); }}, "continue on the People tab"), ".") : "";
@@ -200,7 +200,7 @@ function startSteps() {
     h("ol", {class: "outlook"},
       h("li", {}, ...acxText("On Site A, copy the contents of the folder named for Site A into `/etc/acxelin-vpn/`. On Site B, do the same using Site B's folder. Each folder has that gateway's certificate and private key. Keep the keys private and delete the zip after both copies.")),
       h("li", {}, ...acxText("Allow UDP 500 and 4500 between the gateways for IPsec. Allow TCP 7443 from Site B to Site A for key agreement.")),
-      h("li", {}, ...acxText("Start it with the gateway image: `docker run -d --name vpn --network host --cap-add NET_ADMIN -v /etc/acxelin-vpn:/etc/acxelin-vpn:ro acxelin-qvpn`. Without Docker, with strongSwan running: `acxelin-qvpn up --config /etc/acxelin-vpn/site.toml`.")),
+      h("li", {}, ...acxText("Start it with the gateway image: `docker run -d --name vpn --network host --cap-add NET_ADMIN -v /etc/acxelin-vpn:/etc/acxelin-vpn:ro acxelin-qipvpn`. Without Docker, with strongSwan running: `acxelin-qipvpn up --config /etc/acxelin-vpn/site.toml`.")),
       h("li", {}, h("strong", {}, "Bring both status pages to this computer. "), ...acxText("From the computer running the console, keep these SSH sessions open. Replace SITE_A_SSH and SITE_B_SSH with the login and host you use to administer each gateway."),
         h("p", {}, ...acxText("Site A: `ssh -N -L 127.0.0.1:19101:127.0.0.1:9101 SITE_A_SSH`")),
         h("p", {}, ...acxText("Site B: `ssh -N -L 127.0.0.1:29101:127.0.0.1:9101 SITE_B_SSH`")),
@@ -213,7 +213,7 @@ function kitForm() {
     const name = box(key + "-sname", ex[0]), address = box(key + "-saddress", ex[1]), subnets = box(key + "-snets", ex[2]);
     return {read: () => ({name: name.value.trim(), address: address.value.trim(), subnets: subnets.value}),
       el: h("fieldset", {}, h("legend", {}, legend),
-        ...field(key + "-sname", "Gateway certificate name", name, "Choose a DNS-style name for this gateway. QVPN puts it on the certificate it creates.", "Required"),
+        ...field(key + "-sname", "Gateway certificate name", name, "Choose a DNS-style name for this gateway. QIPVPN puts it on the certificate it creates.", "Required"),
         ...field(key + "-saddress", "Address the other gateway can reach", address, "Use this gateway's reachable IP address or DNS name. Leave off the port.", "Required"),
         ...field(key + "-snets", "Office network addresses", subnets, "Enter the network behind this gateway in CIDR form, as in the example. Separate multiple networks with commas.", "Required"))};
   };
@@ -233,7 +233,7 @@ function kitForm() {
     h("p", {class: "lede"}, "Describe both ends. The console issues each gateway's certificate from this certificate authority and gives you one zip with everything each gateway needs."),
     h("div", {class: "grid2 sites"}, a.el, b.el),
     h("details", {style: "margin-top:16px"}, h("summary", {}, "Advanced options"),
-      ...field("s-profile", "Tunnel profile", profile, "Both gateways get the same one. CNSA 2.0 is the default; choose Standard only to match gateways that must keep it. Partners without Acxelin QVPN need `classical_fallback` on their peer: see the manual.", "Default CNSA 2.0")),
+      ...field("s-profile", "Tunnel profile", profile, "Both gateways get the same one. CNSA 2.0 is the default; choose Standard only to match gateways that must keep it. Partners without Acxelin QIPVPN need `classical_fallback` on their peer: see the manual.", "Default CNSA 2.0")),
     h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Download both gateways' files")), out);
 }
 const revokeSite = (t) => confirmButton("Revoke site", t.peer, "revoked", async () => {
@@ -245,13 +245,13 @@ async function paintSites(d) {
   if (!d) try { d = await call("sites"); } catch (e) { return; }
   $("#site-steps")?.replaceChildren(siteSteps(d));
   if (!d.sites.length) return out.replaceChildren(noteLine("siteNote"), h("p", {class: "empty"}, "No sites added yet. Each site's tunnels, algorithms, key rotation and peer certificates appear here."));
-  const down = (t) => !t.protected && !t.revoked && t.quantum_safe !== false ? h("p", {class: "legend", style: "margin:0 0 6px"}, ...acxText("Not up yet. Check that the other gateway runs, that UDP 500 and 4500 pass between them and TCP 7443 reaches the site that waits, and that each `site.toml` names the other as its certificate does. `acxelin-qvpn status` on either gateway shows where it stopped.")) : "";
+  const down = (t) => !t.protected && !t.revoked && t.quantum_safe !== false ? h("p", {class: "legend", style: "margin:0 0 6px"}, ...acxText("Not up yet. Check that the other gateway runs, that UDP 500 and 4500 pass between them and TCP 7443 reaches the site that waits, and that each `site.toml` names the other as its certificate does. `acxelin-qipvpn status` on either gateway shows where it stopped.")) : "";
   out.replaceChildren(noteLine("siteNote"), ...d.sites.map((s) => h("section", {class: "tunnel"}, h("div", {class: "row", style: "justify-content:space-between"}, h("h3", {}, s.name), removeButton(s.name, paintSites)),
-    s.error ? [h("p", {class: "bad"}, s.error), h("p", {class: "legend"}, ...acxText("Is the gateway running (`acxelin-qvpn status` on it)? Does its `[site]` have `metrics`, and is that address forwarded to, or reachable from, this computer? This page checks again each time you open it."))]
+    s.error ? [h("p", {class: "bad"}, s.error), h("p", {class: "legend"}, ...acxText("Is the gateway running (`acxelin-qipvpn status` on it)? Does its `[site]` have `metrics`, and is that address forwarded to, or reachable from, this computer? This page checks again each time you open it."))]
       : s.tunnels.length ? h("div", {}, ...s.tunnels.map((t) => h("div", {style: "margin:10px 0 16px"},
       h("p", {style: "margin:0 0 6px"}, h("strong", {}, t.peer), " ", t.revoked ? pill("bad", "Revoked") : t.quantum_safe === false ? pill("bad", "Not quantum safe")
         : t.protected ? pill("ok", "Protected") : pill("bad", t.state === "no tunnel" ? "No tunnel" : "Not protected")), down(t),
-      t.revoked ? h("p", {class: "bad", style: "margin:0 0 6px"}, ...acxText("Certificate revoked: this site gets no new keys, so its tunnel stays down. To bring it back, issue it a new certificate (`acxelin-qvpn ca issue site " + t.peer + "`).")) : "",
+      t.revoked ? h("p", {class: "bad", style: "margin:0 0 6px"}, ...acxText("Certificate revoked: this site gets no new keys, so its tunnel stays down. To bring it back, issue it a new certificate (`acxelin-qipvpn ca issue site " + t.peer + "`).")) : "",
       t.quantum_safe === false ? h("p", {class: "bad", style: "margin:0 0 6px"}, "Classical fallback" + (t.tier === "classical+ppk" ? " with an RFC 8784 PPK" : ", no PPK") +
         ": this partner could not do hybrid ML-KEM. Traffic recorded now could be read by a future quantum computer.") : "",
       kv([["Key exchange", t.key_exchange], ["Encryption", t.encryption], ["Post-quantum PPK", t.ppk == null ? null : t.ppk ? "yes" : "no"], ["Classical fallback", t.classical_fallback ? "allowed for this peer" : null],
@@ -273,7 +273,7 @@ async function peopleView() {
     try { await call("people/settings", {gateway_name: host.value.trim(), port: Number(port.value || 1194), enroll: enroll.value.trim() || null}); state.status = await call("status"); say(""); await peopleView(); } catch (e) {}
   };
   const gatewayForm = () => h("div", {},
-    ...field("gw-host", "Your VPN gateway's name", host, "The name people's computers use to reach it, as you gave it to `acxelin-qvpn setup`."),
+    ...field("gw-host", "Your VPN gateway's name", host, "The name people's computers use to reach it, as you gave it to `acxelin-qipvpn setup`."),
     h("details", {style: "margin-top:8px"}, h("summary", {}, "Different port or enrollment address"),
       ...field("gw-port", "OpenVPN port", port), ...field("gw-enroll", "Enrollment address", enroll, "Leave empty for https://NAME:9443.")),
     h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn", onclick: save}, "Save")));
@@ -290,7 +290,7 @@ async function peopleView() {
       h("p", {class: "lede"}, "Invitations tell people's computers where to connect. You set this once."), gatewayForm()));
   } else {
     left.push(h("form", {onsubmit: invite}, h("h2", {}, "Invite someone"),
-      h("p", {class: "lede"}, "You download a file and send it to them. They open it in the Acxelin QVPN app and connect."),
+      h("p", {class: "lede"}, "You download a file and send it to them. They open it in the Acxelin QIPVPN app and connect."),
       ...field("who", "Their name", who, "Shown here when they connect, and on their certificate."),
       ...field("hours", "The file works for (hours)", hours),
       h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn", type: "submit"}, "Download invitation")), h("div", {id: "invited", "aria-live": "polite"})));
@@ -299,7 +299,7 @@ async function peopleView() {
       h("div", {id: "change-gateway", hidden: true}, gatewayForm()));
   }
   if (!s.detected) left.push(h("details", {style: "margin-top:24px"}, h("summary", {}, "See who is connected"),
-    serviceForm("gateway", "Add the gateway", "The gateway's status address. On the gateway machine it is http://127.0.0.1:9102, as `acxelin-qvpn setup` writes it.", paintPeople)));
+    serviceForm("gateway", "Add the gateway", "The gateway's status address. On the gateway machine it is http://127.0.0.1:9102, as `acxelin-qipvpn setup` writes it.", paintPeople)));
   $("#panel").replaceChildren(h("h1", {}, "People"), h("div", {class: "split"}, h("div", {}, ...left), h("div", {id: "people-list"})));
   await paintPeople();
 }
