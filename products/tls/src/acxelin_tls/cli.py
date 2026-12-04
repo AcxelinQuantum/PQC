@@ -178,7 +178,8 @@ def cmd_moved(a):
 
 def cmd_update(a):
     from acxelin_core import update
-    return update.run("qguard", __version__, Path.home() / ".acxelin-tls", NAME, "tls", a.check, a.yes)
+    home = Path(os.environ.get("ACXELIN_TLS_HOME") or Path.home() / ".acxelin-tls")
+    return update.run("qguard", __version__, home, NAME, "tls", a.check, a.yes)
 
 
 def main(argv=None):

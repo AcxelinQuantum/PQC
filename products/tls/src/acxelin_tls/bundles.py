@@ -39,9 +39,7 @@ def create(service, out, host, cert, key, require_client_cert=False, policy="str
         raise CAError(f"{out} already has {', '.join(taken)}; give the bundle a new folder (--out) so nothing there is replaced")
     general_names([host])
     leaf = _covers(Path(cert), host)
-    if encrypted(Path(key)):
-        raise CAError(f"{key} is encrypted with a passphrase, which the edge in the container could not open: give it an "
-                      "unencrypted key (QCertificate issues one unless asked otherwise), kept owner-only")
+    _check_key(Path(key), leaf, Path(cert))
     if require_client_cert and not (client_ca and crl):
         raise CAError("mutual TLS needs --client-ca (the ca.crt of the authority that issues client certificates) and --crl (its crl.pem)")
     fresh = not out.exists()
@@ -54,19 +52,43 @@ def create(service, out, host, cert, key, require_client_cert=False, policy="str
 
 
 def _covers(chain, host):
-    """The first certificate in `chain`, which must name `host`."""
+    """The first certificate in `chain`, which must name `host` (DNS name or IP address)."""
+    import ipaddress
     try:
         leaf = x509.load_pem_x509_certificates(chain.read_bytes())[0]
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, IndexError) as e:
         raise CAError(f"{chain} is not a certificate chain: {e}") from None
     try:
-        names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+        san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        dns = san.get_values_for_type(x509.DNSName)
+        ips = [str(ip) for ip in san.get_values_for_type(x509.IPAddress)]
     except x509.ExtensionNotFound:
-        names = []
-    if host.lower() not in (n.lower() for n in names):
-        raise CAError(f"{chain} is for {', '.join(names) or 'no DNS name'}, not {host}: issue one for {host} "
-                      f"(acxelin-qcertificate issue server {host})")
+        dns, ips = [], []
+    try:
+        target_ip = str(ipaddress.ip_address(host))
+        ok = target_ip in ips
+    except ValueError:
+        ok = host.lower() in (n.lower() for n in dns)
+    if not ok:
+        listed = ", ".join(dns + ips) or "no DNS name or IP address"
+        raise CAError(f"{chain} is for {listed}, not {host}: issue one for {host} (acxelin-qcertificate issue server {host})")
     return leaf
+
+
+def _check_key(key_path, leaf, cert_path):
+    from cryptography.hazmat.primitives import serialization
+    if not key_path.is_file():
+        raise CAError(f"{key_path} is not a private key file: give the key.pem issued alongside {cert_path}")
+    if encrypted(key_path):
+        raise CAError(f"{key_path} is encrypted with a passphrase, which the edge in the container could not open: give it an "
+                      "unencrypted key (QCertificate issues one unless asked otherwise), kept owner-only")
+    try:
+        priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    except (OSError, ValueError, TypeError) as e:
+        raise CAError(f"{key_path} is not a PEM private key: {e}") from None
+    pub = lambda k: k.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if pub(priv.public_key()) != pub(leaf.public_key()):
+        raise CAError(f"{key_path} does not match the certificate in {cert_path}: give the key.pem issued alongside it")
 
 
 def _create(service, s, out, host, cert, key, require_client_cert, policy, client_ca, crl, leaf):
