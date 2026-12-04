@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CLI reliability: `mcp-https` gives plain messages when optional server dependencies or files are missing; `update` honours `ACXELIN_READINESS_HOME`; `scan` accepts mixed-case GitHub URLs; `watch` writes `changes.json` atomically and reports a damaged previous `cbom.json` without a traceback. No upgrade action required.
 - Input validation: reject boolean, NaN or out-of-range numeric settings and CLI options (`--threshold`, `--shelf-life`, `--migration`, `--timeout`), and validate `--tls` and `--ssh` targets (including port range and `coaps://`) before scanning. No upgrade action required.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
 - Scans skip QReadiness's own output folder when it sits in the scanned project; files this account cannot open count

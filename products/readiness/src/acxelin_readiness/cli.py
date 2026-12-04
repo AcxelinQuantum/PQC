@@ -134,7 +134,7 @@ def main(argv=None):
     s.add_argument("-v", "--verbose", action="store_true", help="also show how the scan decided: detections made, checked, held back and ranked")
     pacing_flags(s)
     w = sub.add_parser("watch", help="scan again on a schedule and say what appeared or disappeared since the last scan")
-    w.add_argument("path", nargs="?", default=".", help="folder or GitHub link to scan; its .acxelin-readiness.toml adds endpoints and other settings")
+    w.add_argument("path", nargs="?", default=".", help="folder or GitHub link to scan; pass --config FILE to also probe endpoints or AWS regions from a settings file")
     w.add_argument("-o", "--out", default="readiness-watch", help="results of the latest scan, and changes.json")
     w.add_argument("--every", type=float, default=24, metavar="HOURS", help="hours between scans (default 24)")
     w.add_argument("--once", action="store_true", help="scan once and stop, for cron, a systemd timer or Windows Task Scheduler")
@@ -199,7 +199,8 @@ def main(argv=None):
         return doctor()
     if a.cmd == "update":
         from acxelin_core import update
-        return update.run("qreadiness", __version__, Path.home() / ".acxelin-readiness", "acxelin-qreadiness", "readiness", a.check, a.yes)
+        home = Path(os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness").expanduser()
+        return update.run("qreadiness", __version__, home, "acxelin-qreadiness", "readiness", a.check, a.yes)
     if a.cmd == "console":
         return console(a)
     if a.cmd in {"mcp", "mcp-https"}:
@@ -210,15 +211,16 @@ def main(argv=None):
                 return readiness_mcp.remote(a.remote_config)
             return readiness_mcp.run(Path(a.home or os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness").expanduser(), a.endpoint)
         except ModuleNotFoundError as error:
-            if error.name == "mcp":
+            if (error.name or "").split(".")[0] in {"mcp", "starlette", "uvicorn"}:
                 sys.exit("The MCP server is not installed here: run the QReadiness installer again, which includes it.")
             raise
         except ValueError as error:
             sys.exit(str(error))
-        except OSError:
-            sys.exit("QReadiness could not load the MCP configuration or open the interface.")
+        except OSError as error:
+            sys.exit(f"QReadiness could not load the MCP configuration or open the interface ({plain(error)}).")
 
-    link = a.path and (a.path.startswith(("https://github.com/", "http://github.com/")) or a.path.startswith("github.com/") and not Path(a.path).exists())
+    lower = a.path.lower() if a.path else ""
+    link = bool(a.path) and (lower.startswith(("https://github.com/", "http://github.com/")) or lower.startswith("github.com/") and not Path(a.path).exists())
     cfg = settings(a.config, None if link or a.path is None and (a.tls or a.ssh or a.pcap or a.aws) else Path(a.path or "."))  # a downloaded repository's settings are not trusted
     a.exclude = cfg.get("exclude", []) + a.exclude
     a.test_path = cfg.get("test_paths", []) + a.test_path
@@ -350,13 +352,17 @@ def watch(a):
     import shlex
     import subprocess
     import time
+    from acxelin_core.files import write
     if not a.once and not 0 < a.every <= 24 * 366:
         sys.exit("acxelin-qreadiness: --every takes hours between scans, more than 0")
     out = Path(a.out)
     bom, changes = out / "cbom.json", out / "changes.json"
     try:
         while True:
-            before = pipeline.load_baseline(bom) if bom.exists() else None
+            try:
+                before = pipeline.load_baseline(bom) if bom.exists() else None
+            except (OSError, ValueError, AttributeError) as e:
+                sys.exit(f"acxelin-qreadiness: cannot read previous {bom}: {plain(e)}; remove or fix it before watching again")
             try:
                 main(["scan", a.path, "-o", str(out), "-q"] + (["--config", a.config] if a.config else []) + (["--rate", str(a.rate)] if a.rate is not None else [])
                      + (["--workers", str(a.workers)] if a.workers is not None else []) + (["--aggressive"] if a.aggressive else []))
@@ -366,7 +372,7 @@ def watch(a):
             after = pipeline.load_baseline(bom)
             new, gone = (sorted(after - before), sorted(before - after)) if before is not None else ([], [])
             run = {"finished": time.time(), "first": before is None, "new": new, "gone": gone}
-            changes.write_text(json.dumps(run, indent=2), encoding="utf-8")
+            write(changes, json.dumps(run, indent=2).encode("utf-8"))
             record(Path(a.home or os.environ.get("ACXELIN_READINESS_HOME") or Path.home() / ".acxelin-readiness"),
                    run | {"path": a.path, "out": str(out.resolve()), "new": new[:20], "gone": gone[:20], "new_count": len(new), "gone_count": len(gone)})
             print(f"{time.strftime('%Y-%m-%d %H:%M')}: " + ("first scan; later scans report changes against it" if before is None else
