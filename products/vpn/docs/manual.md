@@ -20,7 +20,7 @@ A key agreement that cannot meet the VPN's policy (TLS 1.3, hybrid ML-KEM, ML-DS
 
 - **Gateways:** Linux, with strongSwan 6.0.2 or newer built against OpenSSL 3.5 and iproute2 for sites, and OpenVPN 2.7 or newer built against OpenSSL 3.5 for remote access.
 - **People's computers:** Windows 10 or 11 (x64), macOS on Apple silicon, or Ubuntu and Debian (x64), with OpenVPN 2.7 or newer. The Windows Setup includes OpenVPN's own installer and runs it when OpenVPN 2.7 is missing; on macOS and Linux, install OpenVPN 2.7 yourself (below). The desktop installers carry everything else, OpenSSL 3.5 included.
-- **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, `choco install openssl`.
+- **The command line** (for administrators): Python 3.11 to 3.14 and OpenSSL 3.5 or newer. Debian 13 and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`; on Windows, the release folder brings it (or run `winget install ShiningLight.OpenSSL.Light`).
 - **A network plan:** the gateways' public addresses, the subnets behind each site, the address pool for remote access, and firewall openings for UDP 500 and 4500 (IPsec), UDP 1194 (OpenVPN), TCP 7443 (the sites' key agreement) and TCP 9443 (enrollment).
 
 ## 3. Install
@@ -76,14 +76,14 @@ cd acxelin-qipvpn-2.2.0-wheelhouse
 | System | Run |
 |---|---|
 | Linux, macOS | `sh install.sh` |
-| Windows | `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1` |
+| Windows | double-click `install.cmd`, or run `.\install.cmd` in PowerShell |
 
-On Windows, the first command tells Windows you trust this downloaded script, and the second runs it.
+On Windows, `install.cmd` starts `install.ps1` without changing your system execution policy, and installs the bundled OpenSSL 3.5 DLLs next to QIPVPN.
 
 The installer checks your Python, finds OpenSSL 3.5, puts `acxelin-qipvpn` on your PATH and runs a health check. A laptop prints:
 
 ```
-acxelin-qipvpn 1.4.0, Python 3.11.15
+acxelin-qipvpn 2.2.0, Python 3.13.12
 ok    OpenSSL 3.5.9 29 Sep 2026 can agree keys over post-quantum mutual TLS
 WARN  This machine is not set up as an IPsec gateway (fine for a laptop)
 ```
@@ -187,8 +187,8 @@ certificate is refused at connection and cut off within `crl_every` seconds.
 
 ### Using your QCertificate authority
 
-If you already run Acxelin QGuard, QIPVPN can issue from its certificate authority, QCertificate, instead of making its own:
-both products keep their CA in the same acxelin-core format. Point QIPVPN at the folder `acxelin-qguard ca init --dir` made
+If you already run Acxelin QCertificate, QIPVPN can issue from that certificate authority instead of making its own:
+both products keep their CA in the same acxelin-core format. Point QIPVPN at the folder `acxelin-qcertificate init --dir` made
 (here `C:\acxelin\qcert`, or `/etc/acxelin/qcert` on Linux), and give QIPVPN that CA's passphrase:
 
 ```
@@ -205,7 +205,7 @@ command takes the same folder with `--dir`. Without `ACXELIN_VPN_CA_PASSPHRASE`,
 What sharing means:
 
 - **One revocation list.** Revoking a certificate in either product revokes it for both, and both read the same `crl.pem`.
-  Keep `acxelin-qipvpn ca maintain` or QGuard's `ca maintain` running (one is enough) so the list never goes stale; a gateway
+  Keep `acxelin-qipvpn ca maintain` or `acxelin-qcertificate maintain` running (one is enough) so the list never goes stale; a gateway
   whose CRL has expired lets nobody in.
 - **One passphrase and one key.** Whoever can issue for QGuard can issue for the VPN, and the reverse. Store the passphrase
   once, where both administrators get it, and back up the folder once.

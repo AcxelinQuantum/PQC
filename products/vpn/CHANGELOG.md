@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Console, desktop, CLI and manual: the console now removes `ACXELIN_VPN_CA_PASSPHRASE` from the process environment after reading it (so the browser it opens cannot inherit it); headless `console` prints the non-ticket address and `console link` command, and `console link` off a terminal exits non-zero; console and desktop update checks watch `qipvpn-v` releases; `ca init`/`issue`/`maintain`/`list` reject non-positive `--days`/`--renew-within`/`--expiring`; `status` handles a damaged laptop status file cleanly; CLI help and `docs/manual.md` reference standalone `acxelin-qcertificate` (instead of removed `acxelin-qguard ca`), Windows `install.cmd` and bundled OpenSSL 3.5. No upgrade action required.
 - Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
 
 ## 2.2.0
