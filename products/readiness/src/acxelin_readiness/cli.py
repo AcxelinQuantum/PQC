@@ -28,6 +28,16 @@ Start here:
   acxelin-qreadiness --help        every command"""
 
 
+def _github_link(path):
+    """A GitHub repository address (https://, http:// or a bare github.com/...), not a local folder of that name."""
+    from urllib.parse import urlsplit
+    bare = "://" not in path
+    if bare and Path(path).exists():
+        return False
+    u = urlsplit(("https://" + path) if bare else path)
+    return u.scheme.lower() in ("https", "http") and (u.hostname or "") == "github.com" and len(u.path.strip("/")) > 0
+
+
 def _rate(text):
     try:
         return pacing.profile(rate=float(text)).rate
@@ -219,8 +229,7 @@ def main(argv=None):
         except OSError as error:
             sys.exit(f"QReadiness could not load the MCP configuration or open the interface ({plain(error)}).")
 
-    lower = a.path.lower() if a.path else ""
-    link = bool(a.path) and (lower.startswith(("https://github.com/", "http://github.com/")) or lower.startswith("github.com/") and not Path(a.path).exists())
+    link = bool(a.path) and _github_link(a.path)
     cfg = settings(a.config, None if link or a.path is None and (a.tls or a.ssh or a.pcap or a.aws) else Path(a.path or "."))  # a downloaded repository's settings are not trusted
     a.exclude = cfg.get("exclude", []) + a.exclude
     a.test_path = cfg.get("test_paths", []) + a.test_path

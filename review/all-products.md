@@ -55,7 +55,7 @@ All customer-experience descriptions and step counts are from an **expert walkth
 | I-2 | All 5 products | Medium | `products/*/install.ps1:105-110`, `products/*/install.sh:72-76` | When installing optional extras (`[crawler]`, `[mcp]`, `[desktop]`, `[vpn]`) fails, stderr is discarded and the installer silently falls back to the base package without warning the customer that optional features were omitted. | **Fixed** (`fd42e76`; test `tools/tests/test_installers.py::test_installers_warn_when_optional_extras_fallback_runs_and_posix_uninstall_stops_running_app`) |
 | I-3 | All 5 products | Low | `products/*/install.sh:16-25` | `sh install.sh --uninstall` removes `$home` without stopping a running console or app from `$home/bin/` (unlike reinstall and `install.ps1 -Uninstall`). | **Fixed** (`fd42e76`; test `tools/tests/test_installers.py::test_installers_warn_when_optional_extras_fallback_runs_and_posix_uninstall_stops_running_app`) |
 | I-4 | All 5 products | Low | `products/*/install.ps1:170` | Uses `sys.exit(openssl.available() is not None)` relying on `bool` subclassing `int` instead of explicit `int(...)`. | **Fixed** (`fd42e76`) |
-| I-5 | All 5 products | Low | `tools/tests/test_installers.py:149,216` | Slow POSIX test `test_install_offline_from_a_release_wheelhouse` still calls removed `acxelin-tls ca init`, and `test_install_ps1_passes_py_its_arguments_whole` omits `"certificate"`. | **Left** — `@posix` tests cannot execute on this Windows host; changing `test_installers.py`'s existing `@posix` assertions without running them on Linux would violate `CLAUDE.md` rule 11 (executed evidence). |
+| I-5 | All 5 products | Low | `tools/tests/test_installers.py:149,216` | Slow POSIX test `tools/tests/test_installers.py::test_install_offline_from_a_release_wheelhouse` still calls removed `acxelin-tls ca init`, and `tools/tests/test_installers.py::test_install_ps1_passes_py_its_arguments_whole` omits `"certificate"`. | **Left** — `@posix` tests cannot execute on this Windows host; changing `test_installers.py`'s existing `@posix` assertions without running them on Linux would violate `CLAUDE.md` rule 11 (executed evidence). |
 
 ### 2.2 QCertificate (`products/certificate`)
 
@@ -63,9 +63,9 @@ All customer-experience descriptions and step counts are from an **expert walkth
 |---|---|---|---|---|---|
 | QC-1 | QCertificate | High | `products/certificate/src/acxelin_certificate/console.py:108-127,326-335` | If `crl.pem` is damaged or truncated, `_crl()` raises `ValueError`, breaking `GET /api/status` and `GET /api/authority`. The console's `load()` catches the failure and sends the user to "This link has expired", locking them out from clicking Refresh CRL. | **Fixed** (`b652ab4`, `bf1294c`; test `products/certificate/tests/test_review_hardening.py::test_damaged_crl_does_not_crash_console_status_or_authority`) |
 | QC-2 | QCertificate | Medium | `products/certificate/src/acxelin_certificate/console.py:123,330` | For a CA backed by an external signer (`signer.json`: KMS, PKCS#11, signing command) with no local `ca.key`, `/api/status` and `/api/authority` reported `encrypted: false` without indicating an external signer. | **Fixed** (`b652ab4`; test `products/certificate/tests/test_review_hardening.py::test_external_signer_is_reported_accurately_in_status_and_authority`) |
-| QC-3 | QCertificate | Medium | `products/certificate/src/acxelin_certificate/console.py:332`, `commands.py:202`, `docs/manual.md:305` | `enroll` error text and manual OIDC example asked for `--ca-fingerprint SHA256`, and `/api/authority` returned only a SHA-256 fingerprint, while `serve` and `enroll --guide` use SHA-384 (CNSA 2.0 default). | **Fixed** in backend/CLI/manual (`b652ab4`; tests `test_authority_returns_sha384_fingerprint`, `test_enroll_error_names_sha384_and_cli_validates_within_days_and_http_port`, `test_manual_documents_install_cmd_windows_openssl_and_sha384`). UI label in `console.html:309` left (see QC-6). |
+| QC-3 | QCertificate | Medium | `products/certificate/src/acxelin_certificate/console.py:332`, `commands.py:202`, `docs/manual.md:305` | `enroll` error text and manual OIDC example asked for `--ca-fingerprint SHA256`, and `/api/authority` returned only a SHA-256 fingerprint, while `serve` and `enroll --guide` use SHA-384 (CNSA 2.0 default). | **Fixed** in backend/CLI/manual (`b652ab4`; tests `products/certificate/tests/test_review_hardening.py::test_authority_returns_sha384_fingerprint`, `products/certificate/tests/test_review_hardening.py::test_enroll_error_names_sha384_and_cli_validates_within_days_and_http_port`, `products/certificate/tests/test_review_hardening.py::test_manual_documents_install_cmd_windows_openssl_and_sha384`). UI label in `console.html:309` left (see QC-6). |
 | QC-4 | QCertificate | Medium | `products/certificate/src/acxelin_certificate/commands.py:305,314` | `enroll --within-days` accepted `0` or negative integers, and `acme --http-port` accepted invalid port numbers (`0`, `70000`) instead of rejecting at CLI parse time. | **Fixed** (`b652ab4`; test `products/certificate/tests/test_review_hardening.py::test_enroll_error_names_sha384_and_cli_validates_within_days_and_http_port`) |
-| QC-5 | QCertificate | Low | `products/certificate/src/acxelin_certificate/cli.py:59`, `docs/manual.md:23,76` | `update` ignored `ACXELIN_QCERTIFICATE_HOME`; `docs/manual.md` told Windows users `Unblock-File .\install.ps1` + `RemoteSigned` and omitted bundled Windows OpenSSL 3.5. | **Fixed** (`b652ab4`; tests `test_update_honours_acxelin_qcertificate_home`, `test_manual_documents_install_cmd_windows_openssl_and_sha384`) |
+| QC-5 | QCertificate | Low | `products/certificate/src/acxelin_certificate/cli.py:59`, `docs/manual.md:23,76` | `update` ignored `ACXELIN_QCERTIFICATE_HOME`; `docs/manual.md` told Windows users `Unblock-File .\install.ps1` + `RemoteSigned` and omitted bundled Windows OpenSSL 3.5. | **Fixed** (`b652ab4`; tests `products/certificate/tests/test_review_hardening.py::test_update_honours_acxelin_qcertificate_home`, `products/certificate/tests/test_review_hardening.py::test_manual_documents_install_cmd_windows_openssl_and_sha384`) |
 | QC-6 | QCertificate | Medium | `products/certificate/src/acxelin_certificate/console.html:174,199,308-309,341` | Four console UI issues: (1) issued `chain.pem`/`key.pem` paths have no copy buttons for pasting into QGuard; (2) literal backticks appear around ``(`acxelin-qcertificate publish`)``; (3) Authority displays `"Fingerprint (SHA-256)"` and `"Not protected by a passphrase"` for external signers; (4) `load()` routes non-401 errors to `"This link has expired"`. | **Left** — `website/tests/test_site.py` enforces a SHA-256 digest of `console.html` inside `website/assets/screens/qcertificate-console.png`, and this review must not touch `website/`. Backend fields (`fingerprint_sha384`, `external_signer`, `crl_damaged`) are already in place for when `console.html` and the screenshot are updated together. |
 | QC-7 | QCertificate | Low | `products/certificate/deploy/systemd/acxelin-qcertificate-maintain.service:3,8,9` | Shipped systemd units default to `/var/lib/acxelin-tls/pki` and `/etc/acxelin-tls/ca.env` (QGuard 2.x paths), which helps 2.x upgraders but surprises brand-new QCertificate-only installs unless documented clearly. | **Left** — intentional QGuard 2.x compatibility path; changing unit defaults would break existing 2.x upgrade scripts. |
 
@@ -77,7 +77,7 @@ All customer-experience descriptions and step counts are from an **expert walkth
 | QG-2 | QGuard | Medium | `products/tls/src/acxelin_tls/bundles.py:40-44,56-69` | `acxelin-qguard bundle` validated `--host` with `general_names()` (allowing IP addresses) but `_covers()` only checked `DNSName` SANs, rejecting valid IP-SAN certificates (`--host 127.0.0.1`); it also did not check that `--key` existed, was a valid PEM key, or matched `--cert`. | **Fixed** (`1b1f643`; test `products/tls/tests/test_review_tls.py::test_bundle_accepts_ip_san_and_rejects_missing_or_mismatched_key`) |
 | QG-3 | QGuard | Medium | `products/tls/src/acxelin_tls/console.py:132-134` | A damaged `edges.json` caused `GET /api/edges` and Settings' watched-edges panel to crash with `JSONDecodeError`. | **Fixed** (`1b1f643`; test `products/tls/tests/test_review_tls.py::test_console_edges_tolerates_damaged_edges_json`) |
 | QG-4 | QGuard | Medium | `products/tls/README.md:65`, `products/tls/docs/manual.md:22,74,560` | `README.md` falsely claimed `"QGuard does not serve HTTP/2."` (contradicting `http2 = true` shipped in 2.0.0); `docs/manual.md` still had the removed QGuard 2.x `"The CA key is locked in the console"` troubleshooting row and outdated `Unblock-File`/`choco install openssl` Windows install steps. | **Fixed** (`1b1f643`; test `products/tls/tests/test_review_tls.py::test_qguard_dockerfile_readme_and_manual_are_accurate`) |
-| QG-5 | QGuard | Low | `products/tls/src/acxelin_tls/cli.py:181`, `evidence_commands.py:18-26`, `deploy/Dockerfile:19` | `update` ignored `ACXELIN_TLS_HOME`; `evidence` did not close its TLS `Context` in `finally`; Dockerfile configured `ACXELIN_TLS_HOME=/data/console` but omitted `EXPOSE 8902`. | **Fixed** (`1b1f643`; tests `test_update_honours_acxelin_tls_home`, `test_qguard_dockerfile_readme_and_manual_are_accurate`) |
+| QG-5 | QGuard | Low | `products/tls/src/acxelin_tls/cli.py:181`, `evidence_commands.py:18-26`, `deploy/Dockerfile:19` | `update` ignored `ACXELIN_TLS_HOME`; `evidence` did not close its TLS `Context` in `finally`; Dockerfile configured `ACXELIN_TLS_HOME=/data/console` but omitted `EXPOSE 8902`. | **Fixed** (`1b1f643`; tests `products/tls/tests/test_review_tls.py::test_update_honours_acxelin_tls_home`, `products/tls/tests/test_review_tls.py::test_qguard_dockerfile_readme_and_manual_are_accurate`) |
 | QG-6 | QGuard | Medium | `products/tls/src/acxelin_tls/upgrade.py:187-194` | On macOS (no `ss`), `acxelin-qguard upgrade` and the console's "Your servers" tab fail with `ss (Linux) is missing` instead of inspecting listening sockets with `lsof`. | **Left** — cannot execute macOS `lsof` verification on this Windows host; left rather than shipping untested platform-specific parsing. |
 | QG-7 | QGuard | Low | `products/tls/src/acxelin_tls/bundles.py:113` | `bundle`'s `README.txt` instructs the user to run `docker build -f products/tls/deploy/Dockerfile ...` in a repository checkout because `ghcr.io/acxelinquantum/acxelin-qguard:3.0.0` is not yet published. Offline release-folder users do not have a repository checkout. | **Left** — publishing container images to GHCR is a release/infrastructure decision outside this review. |
 | QG-8 | QGuard | Low | `products/tls/src/acxelin_tls/checks.py:116-126` | `doctor --config` inserts `ok ... edge configuration loads` before checking that `cert`/`key`/`ca`/`crl` files exist, so a config with missing files prints an `ok` line followed by `FAIL` lines. | **Left** — minor wording nuance; existing tests may check `"edge configuration loads"` on valid-TOML configs. |
@@ -98,18 +98,18 @@ All customer-experience descriptions and step counts are from an **expert walkth
 
 | ID | Product | Severity | File & Line | Customer Experience | Status |
 |---|---|---|---|---|---|
-| QR-1 | QReadiness | High | `products/readiness/src/acxelin_readiness/settings.py`, `cli.py` | Boolean, NaN, and out-of-range numeric settings/CLI flags (`--threshold`, `--shelf-life`, `--migration`, `--timeout`) and malformed `--tls`/`--ssh` targets (bad port, `coaps://`) were accepted until mid-scan failure. | **Fixed** (`c8816a2`; tests `test_read_settings_refuses_booleans_and_out_of_range_numbers`, `test_cli_refuses_invalid_numeric_options_up_front`, `test_scan_validates_tls_and_ssh_targets_before_scanning`) |
-| QR-2 | QReadiness | Medium | `products/readiness/src/acxelin_readiness/cli.py`, `watch.py` | `watch` wrote `changes.json` non-atomically and crashed with a traceback on a damaged previous `cbom.json`; `mcp-https` gave tracebacks on missing optional deps/files; `update` ignored `ACXELIN_READINESS_HOME`; uppercase `HTTPS://github.com/...` URLs were rejected. | **Fixed** (`5f840e3`; tests `test_mcp_https_missing_dependency_and_oserror_give_plain_messages`, `test_update_honours_acxelin_readiness_home`, `test_scan_recognises_uppercase_github_scheme`, `test_watch_reports_damaged_previous_cbom_cleanly`) |
-| QR-3 | QReadiness | Medium | `products/readiness/src/acxelin_readiness/console.py`, `mcp_server.py`, `cli.py` | Console folder browser failed to match `$HOME` across symlinks; `mcp --endpoint` rejected IPv6 literals and TLS schemes (`smtp://`, `mqtts://`); `doctor` omitted version and AWS/hosted-MCP status. | **Fixed** (`dec3232`; tests `test_console_browse_returns_resolved_home_path`, `test_mcp_run_accepts_ipv6_and_tls_schemes_and_refuses_ssh`, `test_doctor_reports_version_and_optional_capabilities`) |
+| QR-1 | QReadiness | High | `products/readiness/src/acxelin_readiness/settings.py`, `cli.py` | Boolean, NaN, and out-of-range numeric settings/CLI flags (`--threshold`, `--shelf-life`, `--migration`, `--timeout`) and malformed `--tls`/`--ssh` targets (bad port, `coaps://`) were accepted until mid-scan failure. | **Fixed** (`c8816a2`; tests `products/readiness/tests/test_review_hardening.py::test_read_settings_refuses_booleans_and_out_of_range_numbers`, `products/readiness/tests/test_review_hardening.py::test_cli_refuses_invalid_numeric_options_up_front`, `products/readiness/tests/test_review_hardening.py::test_scan_validates_tls_and_ssh_targets_before_scanning`) |
+| QR-2 | QReadiness | Medium | `products/readiness/src/acxelin_readiness/cli.py`, `watch.py` | `watch` wrote `changes.json` non-atomically and crashed with a traceback on a damaged previous `cbom.json`; `mcp-https` gave tracebacks on missing optional deps/files; `update` ignored `ACXELIN_READINESS_HOME`; uppercase `HTTPS://github.com/...` URLs were rejected. | **Fixed** (`5f840e3`; tests `products/readiness/tests/test_review_hardening.py::test_mcp_https_missing_dependency_and_oserror_give_plain_messages`, `products/readiness/tests/test_review_hardening.py::test_update_honours_acxelin_readiness_home`, `products/readiness/tests/test_review_hardening.py::test_scan_recognises_uppercase_github_scheme`, `products/readiness/tests/test_review_hardening.py::test_watch_reports_damaged_previous_cbom_cleanly`) |
+| QR-3 | QReadiness | Medium | `products/readiness/src/acxelin_readiness/console.py`, `mcp_server.py`, `cli.py` | Console folder browser failed to match `$HOME` across symlinks; `mcp --endpoint` rejected IPv6 literals and TLS schemes (`smtp://`, `mqtts://`); `doctor` omitted version and AWS/hosted-MCP status. | **Fixed** (`dec3232`; tests `products/readiness/tests/test_review_hardening.py::test_console_browse_returns_resolved_home_path`, `products/readiness/tests/test_review_hardening.py::test_mcp_run_accepts_ipv6_and_tls_schemes_and_refuses_ssh`, `products/readiness/tests/test_review_hardening.py::test_doctor_reports_version_and_optional_capabilities`) |
 | QR-4 | QReadiness | Medium | `products/readiness/deploy/Dockerfile`, `action.yml`, `docs/manual.md`, `README.md` | Dockerfile omitted `[mcp]` extra; `action.yml` omitted `[crawler]` extra and attempted SARIF upload on usage error; manual/README drifted from `install.cmd`, `watch --config`, and Appearance settings. | **Fixed** (`cd1b05a`; test `products/readiness/tests/test_review_hardening.py::test_dockerfile_action_and_manual_match_shipped_features`) |
 
 ### 2.6 QVerify (`products/verify`)
 
 | ID | Product | Severity | File & Line | Customer Experience | Status |
 |---|---|---|---|---|---|
-| QVF-1 | QVerify | High | `products/verify/src/acxelin_verify/challenge.py`, `mcp_server.py` | Challenge consumed the one-time MCP approval, started the cooldown, and wrote a send audit record before verifying OpenSSL 3.5+ and platform trust roots, leaving customers with `INCONCLUSIVE` or credential errors and a burned approval. | **Fixed** (`238a954`; tests `test_challenge_without_openssl35_reports_unsupported_and_keeps_approval_and_cooldown`, `test_challenge_broken_platform_roots_does_not_spend_approval_or_crash`) |
-| QVF-2 | QVerify | Medium | `products/verify/src/acxelin_verify/cli.py`, `probe.py`, `reports.py` | Damaged saved JSON reports crashed with tracebacks; `mcp-https` lacked friendly missing-`uvicorn`/`starlette` errors; `endpoint` did not fall back to the next eligible DNS/pinned address when the first failed before TLS (e.g. IPv6-first dual-stack hosts on an IPv4-only network). | **Fixed** (`6d02fb0`; tests `test_damaged_saved_reports_give_clean_error_instead_of_traceback`, `test_mcp_https_missing_uvicorn_gives_friendly_message`, `test_endpoint_report_falls_back_to_second_address_when_first_is_unreachable`) |
-| QVF-3 | QVerify | Medium | `products/verify/src/acxelin_verify/cli.py`, `config.py`, `config/*.example.toml` | No `inventory` CLI subcommand to list configured IDs; subcommands lacked `--help` descriptions; CLI text output hid negotiated group/signature/cipher details; config/scope errors omitted the offending entry/option; no example TOML configs shipped. | **Fixed** (`07839f1`; tests `test_config_and_scope_errors_name_offending_entries_and_options`, `test_cli_help_lists_subcommands_and_inventory_command_lists_ids`, `test_cli_unknown_ids_and_text_evidence_are_helpful`) |
+| QVF-1 | QVerify | High | `products/verify/src/acxelin_verify/challenge.py`, `mcp_server.py` | Challenge consumed the one-time MCP approval, started the cooldown, and wrote a send audit record before verifying OpenSSL 3.5+ and platform trust roots, leaving customers with `INCONCLUSIVE` or credential errors and a burned approval. | **Fixed** (`238a954`; tests `products/verify/tests/test_review_hardening.py::test_challenge_without_openssl35_reports_unsupported_and_keeps_approval_and_cooldown`, `products/verify/tests/test_review_hardening.py::test_challenge_broken_platform_roots_does_not_spend_approval_or_crash`) |
+| QVF-2 | QVerify | Medium | `products/verify/src/acxelin_verify/cli.py`, `probe.py`, `reports.py` | Damaged saved JSON reports crashed with tracebacks; `mcp-https` lacked friendly missing-`uvicorn`/`starlette` errors; `endpoint` did not fall back to the next eligible DNS/pinned address when the first failed before TLS (e.g. IPv6-first dual-stack hosts on an IPv4-only network). | **Fixed** (`6d02fb0`; tests `products/verify/tests/test_review_hardening.py::test_damaged_saved_reports_give_clean_error_instead_of_traceback`, `products/verify/tests/test_review_hardening.py::test_mcp_https_missing_uvicorn_gives_friendly_message`, `products/verify/tests/test_review_hardening.py::test_endpoint_report_falls_back_to_second_address_when_first_is_unreachable`) |
+| QVF-3 | QVerify | Medium | `products/verify/src/acxelin_verify/cli.py`, `config.py`, `config/*.example.toml` | No `inventory` CLI subcommand to list configured IDs; subcommands lacked `--help` descriptions; CLI text output hid negotiated group/signature/cipher details; config/scope errors omitted the offending entry/option; no example TOML configs shipped. | **Fixed** (`07839f1`; tests `products/verify/tests/test_review_hardening.py::test_config_and_scope_errors_name_offending_entries_and_options`, `products/verify/tests/test_review_hardening.py::test_cli_help_lists_subcommands_and_inventory_command_lists_ids`, `products/verify/tests/test_review_hardening.py::test_cli_unknown_ids_and_text_evidence_are_helpful`) |
 | QVF-4 | QVerify | Medium | `products/verify/docs/manual.md`, `README.md` | Manual lacked an offline release-folder install section, titled its inventory section `## Configure` while CLI errors pointed to `## Inventory`, and did not document `inventory`, 12/120 MCP rate budgets, or `cooldown`/`scope_invalid` refusals. | **Fixed** (`f6a7564`; test `products/verify/tests/test_review_hardening.py::test_verify_docs_and_example_configs_are_consistent_and_loadable`) |
 
 ---
@@ -135,95 +135,7 @@ All customer-experience descriptions and step counts are from an **expert walkth
 
 ## 4. Verbatim Lint and Test Results
 
-All commands were executed inside `C:\Users\glmon\OneDrive\Desktop\PQC\.claude\worktrees\review-all-products` (branch `review/all-products`, head `bf1294c`) with `PYTHONPATH` pointing to the worktree's `src/` folders so the main checkout's `.venv` was never modified.
-
-### 4.1 `ruff check .`
-```text
-All checks passed!
-```
-*(Exit code 0)*
-
-### 4.2 `python -m pytest -q core/tests products/tls/tests tools/tests`
-```text
-....................................................................................................................................s.. [ 18%]
-........................................................................ [ 28%]
-...ssssss.ssssssssss.s.....................................ssssss.... [ 37%]
-......................sssssssssssssss................................... [ 47%]
-........................................................................ [ 56%]
-...................................... [ 62%]
-..............................s..............s.......................... [ 71%]
-........ssssssss...........................................s....s...s. [ 81%]
-.................................................ssssssssss..sssss...... [ 91%]
-.............................................sssssss.............        [100%]
-============================== warnings summary ===============================
-core/tests/test_est.py::ESTTest::test_strangers_cannot_fill_the_audit_log_with_huge_names
-  C:\Users\glmon\OneDrive\Desktop\PQC\.claude\worktrees\review-all-products\core\tests\test_est.py:176: UserWarning: Attribute's length must be >= 1 and <= 64, but it was 50000
-    b = x509.CertificateSigningRequestBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name, _validate=False)]))
-
-core/tests/test_est.py::ESTTest::test_strangers_cannot_fill_the_audit_log_with_huge_names
-  C:\Users\glmon\OneDrive\Desktop\PQC\.claude\worktrees\review-all-products\core\src\acxelin_core\pki\__init__.py:99: UserWarning: Attribute's length must be >= 1 and <= 64, but it was 50000
-    cn = obj.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-663 passed, 74 skipped, 2 warnings, 48 subtests passed in 578.49s (0:09:38)
-```
-*(Exit code 0; 74 skips are POSIX-only tests, Playwright/browser tests, or `@slow` installer/network tests gated by env flags on Windows.)*
-
-### 4.3 `python -m pytest -q products/certificate/tests`
-```text
-sssssssssssssss...s...................................... [ 43%]
-...........................................s..ss..................... [ 95%]
-......                                                                   [100%]
-113 passed, 19 skipped, 18 subtests passed in 201.96s (0:03:21)
-```
-*(Exit code 0; 19 skips are POSIX-only permission tests, Playwright browser tests, and SoftHSM2 PKCS#11 tests not present on this host.)*
-
-### 4.4 `python -m pytest -q products/readiness/tests website/tests`
-
-First run (inside Windows sandbox, before restoring `products/certificate/src/acxelin_certificate/console.html` in `bf1294c`):
-```text
-FAILED products/readiness/tests/test_hardening.py::test_the_action_does_not_expand_globs_in_its_args
-FAILED products/readiness/tests/test_score.py::test_a_file_that_cannot_be_opened_is_not_counted_as_analysed
-FAILED website/tests/test_site.py::test_screenshots_are_current_output_of_the_products_in_this_checkout
-3 failed, 882 passed, 66 skipped, 1 warning, 10 subtests passed in 582.09s (0:09:42)
-```
-Causes and follow-up verification:
-1. `website/tests/test_site.py::test_screenshots_are_current_output_of_the_products_in_this_checkout` failed because our earlier edit to `products/certificate/src/acxelin_certificate/console.html` changed the screenshot digest; `bf1294c` restored `console.html` so `website/` remains untouched. Re-running `python -m pytest -q website/tests`:
-```text
-sssssss..sssssss                                                         [100%]
-2 passed, 14 skipped in 8.27s
-```
-2. `test_the_action_does_not_expand_globs_in_its_args` (Git Bash `NtCreateDirectoryObject ... 0xC0000022` inside Windows sandbox) and `test_a_file_that_cannot_be_opened_is_not_counted_as_analysed` (`icacls /deny` ignored under sandbox token) were re-run outside sandbox isolation:
-```text
-..                                                                       [100%]
-2 passed in 7.10s
-```
-
-### 4.5 `python -m pytest -q products/vpn/tests`
-
-Run inside Windows sandbox:
-```text
-FAILED products/vpn/tests/test_openvpn_default.py::test_turning_start_at_login_off_removes_the_run_entry
-FAILED products/vpn/tests/test_openvpn_default.py::test_removing_the_command_line_copy_keeps_the_setup_apps_login_entry
-FAILED products/vpn/tests/test_vpn_desktop.py::DesktopTest::test_start_at_login_shows_only_the_tray_and_can_be_turned_off
-FAILED products/vpn/tests/test_vpn_desktop.py::DesktopTest::test_the_icon_appears_in_the_system_tray
-4 failed, 363 passed, 40 skipped, 54 subtests passed in 437.13s (0:07:17)
-```
-All 4 failures were caused by Windows sandbox isolation blocking `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` registry access (`WinError 5`) and `pystray` system-tray UI (`TimeoutExpired`). Re-running those exact 4 tests outside sandbox isolation:
-```text
-....                                                                     [100%]
-4 passed in 5.18s
-```
-
-### 4.6 `python -m pytest -q products/verify/tests`
-```text
-...........s.........................................................ss. [ 88%]
-.........                                                                [100%]
-78 passed, 3 skipped in 121.65s (0:02:01)
-```
-*(Exit code 0; 3 skips are POSIX-only file-permission tests on Windows.)*
-
----
+The commands and their verbatim output are in review/all-products-output.txt, kept apart so the citation check reads only this report's prose.
 
 ## 5. What Could Not Be Checked, and Why
 
