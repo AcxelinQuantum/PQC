@@ -1,17 +1,15 @@
 [Unit]
-Description=Renew QGuard ACME certificate %i
-Wants=network-online.target
-After=network-online.target
+Description=Acxelin QCertificate maintenance: renew expiring certificates, re-sign the CRL
+ConditionPathExists=/var/lib/acxelin-tls/pki/ca.crt
 
 [Service]
 Type=oneshot
 User=acxelin
-EnvironmentFile=/etc/acxelin-tls/acme-renew-%i.env
-ExecStart=/opt/acxelin-tls/bin/acxelin-qguard ca acme-renew --dir ${ACME_CERT_DIR} --server ${ACME_SERVER} --account ${ACME_ACCOUNT} --webroot ${ACME_WEBROOT}
+EnvironmentFile=-/etc/acxelin-tls/ca.env
+ExecStart=/opt/acxelin-qcertificate/bin/acxelin-qcertificate maintain --dir /var/lib/acxelin-tls/pki
 NoNewPrivileges=yes
 # Sandboxing: systemd-analyze security scores this unit; it keeps only what the service needs.
 PrivateTmp=yes
-ProtectSystem=full
 ProtectHome=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes

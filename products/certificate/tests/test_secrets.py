@@ -22,20 +22,20 @@ class SecretsTest(unittest.TestCase):
 
     def run_cli(self, *args, ok=True):
         env = {**os.environ, "ACXELIN_TLS_CA_PASSPHRASE": CA_PASS, "KEY_PASS": KEY_PASS}
-        r = subprocess.run([sys.executable, "-m", "acxelin_tls", "--log-json", "-v", *map(str, args)], cwd=self.d, capture_output=True, text=True, env=env)
+        r = subprocess.run([sys.executable, "-m", "acxelin_certificate", "--log-json", "-v", *map(str, args)], cwd=self.d, capture_output=True, text=True, env=env)
         if ok and r.returncode:
             raise AssertionError(r.stderr)
         return r.stdout + r.stderr
 
     def test_passphrases_and_token_secrets_never_leave_where_they_belong(self):
-        out = self.run_cli("ca", "init", "--dir", "pki", "--name", "Root", "--encrypt")
-        out += self.run_cli("ca", "issue", "--dir", "pki", "server", "api.test", "--out", "api", "--key-passphrase-env", "KEY_PASS")
-        token = self.run_cli("ca", "token", "--dir", "pki", "client", "dev.test").strip().splitlines()[-1]
+        out = self.run_cli("init", "--dir", "pki", "--name", "Root", "--encrypt")
+        out += self.run_cli("issue", "--dir", "pki", "server", "api.test", "--out", "api", "--key-passphrase-env", "KEY_PASS")
+        token = self.run_cli("token", "--dir", "pki", "client", "dev.test").strip().splitlines()[-1]
         secret = token.split(".", 1)[1]
-        out += self.run_cli("ca", "list", "--dir", "pki") + self.run_cli("ca", "crl", "--dir", "pki")
-        out += self.run_cli("ca", "maintain", "--dir", "pki") + self.run_cli("doctor", "--ca", "pki", ok=False)
+        out += self.run_cli("list", "--dir", "pki") + self.run_cli("crl", "--dir", "pki")
+        out += self.run_cli("maintain", "--dir", "pki") + self.run_cli("doctor", "--dir", "pki", ok=False)
         env = {**os.environ, "ACXELIN_TLS_CA_PASSPHRASE": "wrong-" + CA_PASS}
-        out += subprocess.run([sys.executable, "-m", "acxelin_tls", "ca", "issue", "--dir", "pki", "client", "x"], cwd=self.d,
+        out += subprocess.run([sys.executable, "-m", "acxelin_certificate", "issue", "--dir", "pki", "client", "x"], cwd=self.d,
                               capture_output=True, text=True, env=env).stderr
         at_rest = everything_under(self.d)
         for s in (CA_PASS, KEY_PASS, secret):

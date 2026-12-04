@@ -11,8 +11,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from acxelin_core.pki import CA, CAError, cert_pem, check_revocation, fetch_crl, now
-from acxelin_tls.acme import Problem, Service, _iso, b64u, make_csr, serve
-from support_tls import wait
+from acxelin_certificate.acme import Problem, Service, _iso, b64u, make_csr, serve
+from support_certificate import wait
 
 
 def test_same_second_crl_replay_cannot_restore_a_revoked_certificate(tmp_path):
@@ -115,7 +115,7 @@ def test_acme_validation_cannot_reactivate_a_deactivated_authorization(tmp_path)
         svc.authz(aid, {'status': 'deactivated'}, 'owner')
         return f"{auth['token']}.tp".encode()
 
-    with mock.patch('acxelin_tls.acme.fetch', side_effect=fetch):
+    with mock.patch('acxelin_certificate.acme.fetch', side_effect=fetch):
         svc.validate(aid, f"{auth['token']}.tp")
     assert auth['status'] == 'deactivated'
 

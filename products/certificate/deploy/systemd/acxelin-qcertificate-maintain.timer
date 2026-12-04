@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily acxelin-qguard CA maintenance
+Description=Daily Acxelin QCertificate maintenance
 
 [Timer]
 OnCalendar=daily

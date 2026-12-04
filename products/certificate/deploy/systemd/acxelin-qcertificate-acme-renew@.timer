@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily QGuard ACME renewal for %i
+Description=Daily QCertificate ACME renewal for %i
 
 [Timer]
 OnCalendar=daily

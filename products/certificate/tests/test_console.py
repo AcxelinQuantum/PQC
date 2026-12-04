@@ -251,3 +251,35 @@ def test_malformed_input_is_refused_in_words_never_an_internal_error(app, body):
     for route in ("/api/certificates/revoke", "/api/certificates/renew", "/api/certificates/download", "/api/certificates/issue", "/api/enrollment/token"):
         with pytest.raises(ValueError):
             call(app, "POST", route, body)
+
+
+def test_download_full_chain_and_key_as_one_pem_file(app):
+    make_ca(app)
+    c = call(app, "POST", "/api/certificates/issue", {"kind": "server", "common_name": "web.example", "days": 30})[1]
+    d = call(app, "POST", "/api/certificates/download", {"serial": c["serial"], "key": True, "format": "pem"})[1]
+    assert d.name.endswith(".pem") and d.data.count(b"BEGIN CERTIFICATE") >= 2 and b"PRIVATE KEY" in d.data
+    d = call(app, "POST", "/api/certificates/download", {"serial": c["serial"], "format": "pem"})[1]
+    assert b"PRIVATE KEY" not in d.data
+    with pytest.raises(ValueError, match="format"):
+        call(app, "POST", "/api/certificates/download", {"serial": c["serial"], "format": "pfx"})
+
+
+def test_enrollment_tokens_are_shown_once_and_listed_without_their_secret(app, home):
+    make_ca(app)
+    t = call(app, "POST", "/api/enrollment/token", {"kind": "server", "common_name": "device1.example", "hours": 24})[1]
+    assert "." in t["token"] and "acxelin-qcertificate enroll" in t["command"]
+    listed = call(app, "GET", "/api/enrollment")[1]
+    assert listed["tokens"][0]["common_name"] == "device1.example" and listed["tokens"][0]["state"] == "unused"
+    assert t["token"].split(".")[1] not in json.dumps(listed)
+    assert t["token"].split(".")[1] not in (home / "audit.jsonl").read_text()
+    e = call(app, "POST", "/api/enrollment/eab", {"note": "certbot on web1"})[1]
+    assert e["kid"].startswith("kid-") and "--eab-hmac-key" in e["command"]
+    assert e["hmac"] not in json.dumps(call(app, "GET", "/api/enrollment")[1])
+
+
+def test_the_authority_page_says_what_it_is_and_the_ca_certificate_downloads(app):
+    make_ca(app)
+    a = call(app, "GET", "/api/authority")[1]
+    assert a["name"] == "Example Root CA" and a["algorithm"] == "ML-DSA-87" and len(a["fingerprint"]) == 64
+    d = call(app, "POST", "/api/ca/download")[1]
+    assert d.name == "ca.crt" and b"BEGIN CERTIFICATE" in d.data
