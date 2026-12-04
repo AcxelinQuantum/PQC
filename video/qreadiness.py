@@ -1,22 +1,22 @@
-"""Film 1: Acxelin QReadiness. The problem on paper, then the real console doing real work: a scan of the product's example
-project payments-api, three Acme test hosts graded A, B and C by real TLS servers, a finding given an owner and a date, the
-services most at risk, a CycloneDX CBOM with the board summary, and what it tracks. Shot times come from the script."""
+"""Film 1: Acxelin QReadiness (3:00 animated user-story cut).
+Combines animated twilight cinema scenes with live footage of the current QReadiness 2.1 console:
+scanning payments-api, grading three real Acme TLS test hosts (A/B/C), assigning an owner and due date,
+Overview's riskiest services, CycloneDX 1.6 CBOM export and the one-page board summary."""
 import json
 import re
 import time
 
 import films
 import qreadiness_world as world
+import render
 from capture import VIEW, Recorder
 from script import shots
 
 W, H = VIEW["width"], VIEW["height"]
 FPS = 30
-HOSTS = list(world.HOSTS)  # A, B, C in that order
+HOSTS = list(world.HOSTS)
 TITLE = "Acxelin QReadiness"
 
-
-# ---- recording helpers
 
 def until(rec, t):
     if rec.t < t:
@@ -28,8 +28,7 @@ def centre(loc):
     return round(b["x"] + b["width"] / 2), round(b["y"] + b["height"] / 2)
 
 
-def click_at(rec, x, y, dur=0.8, settle=350, after=0.35):
-    """Move to (x, y) and click there for real."""
+def click_at(rec, x, y, dur=0.7, settle=350, after=0.3):
     rec.move((x, y), dur)
     rec.cursor.append({"t": round(rec.t, 3), "x": round(x), "y": round(y), "click": True})
     rec.page.mouse.click(x, y)
@@ -44,8 +43,7 @@ def click(rec, loc, **kw):
     click_at(rec, b["x"] + min(b["width"] / 2, 60 if b["width"] > 160 else b["width"] / 2), b["y"] + b["height"] / 2, **kw)
 
 
-def keys(rec, text, cps=11.0):
-    """Type into the focused field a character at a time, at a human pace."""
+def keys(rec, text, cps=13.0):
     for ch in text:
         if ch == "\n":
             rec.page.keyboard.press("Enter")
@@ -54,19 +52,17 @@ def keys(rec, text, cps=11.0):
         rec.shot(rec.rand.uniform(0.75, 1.25) / cps)
 
 
-def choose(rec, select, value, dur=0.8):
-    """Pick an option the way a viewer sees it: a click on the list, then the new value (a native drop-down is not filmed)."""
+def choose(rec, select, value, dur=0.7):
     x, y = centre(select)
     rec.move((x, y), dur)
     rec.cursor.append({"t": round(rec.t, 3), "x": x, "y": y, "click": True})
-    rec.t += 0.5
+    rec.t += 0.4
     select.select_option(value)
     rec.page.wait_for_timeout(150)
-    rec.shot(0.45)
+    rec.shot(0.35)
 
 
-def follow(rec, read, done, hold=0.9, limit=180):
-    """Film each new state of read() once, until done(): the real wait is not filmed, every state it passes through is."""
+def follow(rec, read, done, hold=0.8, limit=180):
     seen, end = object(), time.monotonic() + limit
     while time.monotonic() < end:
         now = read()
@@ -89,12 +85,10 @@ def jump(page, y):
 
 
 def top_of(page, loc, margin=0):
-    """The scroll position that puts `loc` `margin` pixels below the top of the window."""
     return max(0, round(scroll_y(page) + loc.bounding_box()["y"] - margin))
 
 
 def pan(rec, y, dur, fps=FPS):
-    """Scroll to y over dur seconds, a frame per film frame, easing in and out."""
     start = scroll_y(rec.page)
     n = max(1, round(dur * fps))
     for i in range(1, n + 1):
@@ -110,8 +104,6 @@ def scene(rec, name, **marks):
     return out
 
 
-# ---- the recording
-
 def capture(raw):
     from playwright.sync_api import sync_playwright
     s = shots("qreadiness")
@@ -120,10 +112,11 @@ def capture(raw):
     scenes = {}
     try:
         app, ids = world.console(repos, home)
+        app.routes[("POST", "/api/first-run")]({"action": "close"})
         server, base = world.serve(app, home)
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = render.launch_browser(p)
                 try:
                     ctx = browser.new_context(viewport=VIEW, device_scale_factor=2, accept_downloads=True, reduced_motion="reduce")
                     page = ctx.new_page()
@@ -145,134 +138,123 @@ def capture(raw):
 def record(page, raw, s, scenes, ticket, app, ids):
     rec = lambda name: Recorder(page, raw / name, banned=[ticket])
 
-    # Meet: the console's home screen, customer-portal's last result open
+    # Meet: console home screen
     r = rec("home")
     r.hide()
     card = page.locator(".glance .cards li").first
-    r.shot(s[5].end - s[5].start)
+    r.shot(8.0)
     scenes["home"] = scene(r, "home", card=centre(card))
 
-    # 01 Scan, the result, and the breather: one continuous take
-    s6, s7, s8 = s[6], s[7], s[8]
-    t0 = films.body(s6)
+    # 01 Scan (s[5]), result (s[6]), breather (s[7])
+    s5, s6, s7 = s[5], s[6], s[7]
+    t0 = films.body(s5)
     r = rec("project")
-    r.shot(0.9)
+    r.shot(0.7)
     click(r, page.locator(".side .list button", has_text="payments-api"))
     page.get_by_text("Not scanned yet").wait_for()
-    r.shot(2.0)
+    r.shot(1.2)
     click(r, page.locator("#scan"), settle=50, after=0.0)
-    follow(r, lambda: page.locator("#pj-state").inner_text(), lambda: page.locator(".glance .cards li").count() > 0, hold=1.6)
-    page.wait_for_timeout(500)
+    follow(r, lambda: page.locator("#pj-state").inner_text(), lambda: page.locator(".glance .cards li").count() > 0, hold=1.2)
+    page.wait_for_timeout(400)
     r.shot(0.0)
     results_at = r.t
     count = centre(page.locator(".glance .cards li").first)
-    r.move((count[0] + 160, count[1] + 120), 1.2)
+    r.move((count[0] + 150, count[1] + 110), 1.0)
     r.shot(0)
-    until(r, s7.start - t0 + 5.2)  # the push in and its 2 s hold happen on this frame
+    until(r, s6.start - t0 + 4.4)
     row = page.locator("#pj-result tr", has=page.locator("details.where summary", has_text=re.compile(r"^AES-ECB$")))
     r.hide()
-    pan(r, top_of(page, page.locator("#pj-result table").first, 150), 1.4)
-    summary = row.locator("details.where summary")
-    click(r, summary)
-    r.hold(1.3)
+    pan(r, top_of(page, page.locator("#pj-result table").first, 150), 1.2)
+    click(r, row.locator("details.where summary"))
+    r.hold(0.9)
     click(r, row.locator("details.fix summary"))
     page.wait_for_timeout(200)
     r.shot(0)
     fix_box = row.bounding_box()
     found_at = r.t
-    until(r, s8.start - t0)
-    # the breather: from "What we found" down to "What to do"
+    until(r, s7.start - t0)
     r.hide()
     breather_at = r.t
     jump(page, top_of(page, page.locator("#pj-descriptive"), 70))
-    r.shot(0.6)
-    pan(r, top_of(page, page.locator("#pj-prescriptive"), 90), s8.end - s8.start - 1.0, fps=24)
-    r.hold(0.6)
+    r.shot(0.5)
+    pan(r, top_of(page, page.locator("#pj-prescriptive"), 90), s7.end - s7.start - 0.8, fps=24)
+    r.hold(0.5)
     scenes["project"] = scene(r, "project", results=results_at, count=count, found=found_at,
                               row={"x": fix_box["x"], "y": fix_box["y"], "w": fix_box["width"], "h": fix_box["height"]}, breather=breather_at)
 
-    # 02 Grade: three Acme test hosts typed in and checked
-    s9, s10 = s[9], s[10]
+    # 02 Grade (s[8]): three Acme test hosts graded A, B and C
+    s8 = s[8]
     jump(page, 0)
     r = rec("grade")
-    r.shot(0.6)
+    r.shot(0.5)
     click(r, page.locator("#tab-endpoints"))
     page.locator("#targets").wait_for()
-    r.shot(0.5)
-    click(r, page.locator("#targets"), after=0.2)
-    keys(r, "\n".join(HOSTS), cps=13)
+    r.shot(0.4)
+    click(r, page.locator("#targets"), after=0.15)
+    keys(r, "\n".join(HOSTS), cps=16)
     click(r, page.locator("#check"), settle=100, after=0.0)
-    follow(r, lambda: page.locator("#ep-state").inner_text(), lambda: page.locator("#ep-result tbody tr").count() == 3, hold=1.0)
-    page.wait_for_timeout(400)
+    follow(r, lambda: page.locator("#ep-state").inner_text(), lambda: page.locator("#ep-result tbody tr").count() == 3, hold=0.8)
+    page.wait_for_timeout(350)
     r.shot(0)
-    until(r, s10.start - films.body(s9))
     r.hide()
     table = page.locator("#ep-result table").first
-    pan(r, top_of(page, table, 120), 1.5)
+    pan(r, top_of(page, table, 120), 1.2)
     grades = {g: centre(page.locator("#ep-result tbody tr").nth(i).locator(".pill")) for i, g in enumerate("ABC")}
     reasons = page.locator("#ep-diagnostic").locator("xpath=..").locator("dl.key dd")
     graded_at = r.t
     r.shot(0)
-    until(r, s10.end - films.body(s9) + 0.4)
+    until(r, s8.end - films.body(s8) + 0.6)
     c_row = page.locator("#ep-result tbody tr").nth(2).bounding_box()
     scenes["grade"] = scene(r, "grade", graded=graded_at, grades=grades, c_row=[c_row["x"], c_row["y"], c_row["width"], c_row["height"]],
                             reasons=[centre(reasons.nth(i)) for i in range(reasons.count())] if reasons.count() else [])
 
-    # 03 Track: AES-ECB gets an owner and a due date, then moves from Planned to In progress
-    s11 = s[11]
+    # 03 Track (s[9]): assign owner & due date, then dissolve to Overview
     page.locator("#tab-projects").click()
     page.locator(".glance .cards li").first.wait_for()
     page.wait_for_timeout(300)
     row = lambda: page.locator("#pj-result tr", has=page.locator("details.where summary", has_text=re.compile(r"^AES-ECB$")))
     jump(page, top_of(page, page.locator("#pj-progress"), 40) if page.locator("#pj-progress").count() else top_of(page, page.locator("#pj-result table"), 160))
     r = rec("track")
-    r.shot(0.8)
+    r.shot(0.5)
     click(r, row().locator("details.track > summary"))
     form = row().locator("details.track form")
     owner, due, status = form.locator("input[type=text]").first, form.locator("input[type=date]").first, form.locator("select")
-    click(r, owner, after=0.2)
-    keys(r, "Payments team")
+    click(r, owner, after=0.15)
+    keys(r, "Payments team", cps=16)
     b = due.bounding_box()
-    click_at(r, b["x"] + 16, b["y"] + b["height"] / 2, after=0.2)
-    keys(r, "03312027", cps=9)
-    choose(r, status, "planned")
-    click(r, form.locator("button[type=submit]"), settle=600, after=1.4)
-    click(r, row().locator("details.track > summary"))
-    choose(r, row().locator("details.track form select"), "in_progress")
-    click(r, row().locator("details.track form button[type=submit]"), settle=600, after=0.3)
+    click_at(r, b["x"] + 16, b["y"] + b["height"] / 2, after=0.15)
+    keys(r, "03312027", cps=12)
+    choose(r, status, "in_progress")
+    click(r, form.locator("button[type=submit]"), settle=500, after=0.6)
     r.hide()
     r.shot(0)
     done_at = r.t
     label = centre(row().locator("details.track > summary"))
-    progress = centre(page.locator("#pj-progress")) if page.locator("#pj-progress").count() else label
-    until(r, s11.end - films.body(s11) + 0.4)
-    scenes["track"] = scene(r, "track", done=done_at, label=label, progress=progress)
-
-    # Acme's owners spreadsheet for payments-api (Projects, Owners from a CMDB export), so the overview can rank its services
-    world.owners(app, ids["payments-api"], "payments-api")
+    r.hold(4.0)
+    scenes["track"] = scene(r, "track", done=done_at, label=label)
 
     # Overview: services most at risk
-    s12 = s[12]
+    world.owners(app, ids["payments-api"], "payments-api")
     jump(page, 0)
     page.locator("#tab-overview").click()
     page.get_by_role("heading", name="Services most at risk").wait_for()
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(450)
     heading = page.get_by_role("heading", name="Services most at risk")
     jump(page, top_of(page, heading, 210))
     r = rec("overview")
     r.hide()
     table = page.locator("#ov table").nth(1)
     tb = table.bounding_box()
-    r.shot(s12.end - s12.start + 0.6)
+    r.shot(9.0)
     scenes["overview"] = scene(r, "overview", table=[tb["x"], tb["y"], tb["width"], tb["height"]], heading=centre(heading))
 
-    # 04 Share: the CBOM from Endpoints, then the board summary
+    # 04 Share (s[10]): Download CBOM + Board summary
     page.locator("#tab-endpoints").click()
     page.locator("#export").wait_for()
-    page.wait_for_timeout(400)
+    page.wait_for_timeout(350)
     jump(page, 10**6)
     r = rec("cbom")
-    r.shot(0.6)
+    r.shot(0.5)
     with page.expect_download(timeout=180000) as got:
         click(r, page.locator("#export"), settle=50, after=0.0)
     path = world.ACME / "endpoints-cbom.json"
@@ -282,16 +264,16 @@ def record(page, raw, s, scenes, ticket, app, ids):
     r.shot(0)
     downloaded_at = r.t
     note = centre(page.locator("#ep-export"))
-    r.hold(3.0)
+    r.hold(2.5)
     scenes["cbom"] = scene(r, "cbom", downloaded=downloaded_at, note=note, head=path.read_text(encoding="utf-8").splitlines()[:16])
 
     jump(page, 0)
     page.locator("#tab-overview").click()
     page.locator("#board-btn").wait_for()
-    page.wait_for_timeout(400)
+    page.wait_for_timeout(350)
     r = rec("board")
-    r.shot(0.5)
-    click(r, page.locator("#board-btn"), settle=900, after=0.0)
+    r.shot(0.4)
+    click(r, page.locator("#board-btn"), settle=800, after=0.0)
     page.locator("#board").wait_for()
     jump(page, top_of(page, page.locator("#board"), 24))
     r.hide()
@@ -301,49 +283,41 @@ def record(page, raw, s, scenes, ticket, app, ids):
     r.hold(9.0)
     scenes["board"] = scene(r, "board", board=board_at, cards=cards)
 
-    # Coverage: every algorithm it knows
-    s14 = s[14]
-    jump(page, 0)
-    page.locator("#tab-coverage").click()
-    page.get_by_role("heading", name="Every algorithm it knows").wait_for()
-    page.wait_for_timeout(400)
-    known = page.get_by_role("heading", name="Every algorithm it knows")
-    jump(page, top_of(page, known, 110))
-    r = rec("coverage")
-    r.hide()
-    r.shot(1.0)
-    groups = page.locator(".cov-group")
-    pan(r, top_of(page, groups.nth(min(3, groups.count() - 1)), 120), s14.end - s14.start - 1.4, fps=24)
-    r.hold(1.0)
-    scenes["coverage"] = scene(r, "coverage")
-
 
 # ---- the film
 
+def opening(s):
+    first, second = s[0].text, s[1].text
+    return [
+        films.cinema(s[0], "boardroom", start=0, end=s[1].end, fade_in=0, fade_out=0.4),
+        {"type": "title", "start": 0, "end": s[1].end, "bg": "ondark", "fadeIn": 0, "fadeOut": 0.4, "lines": [
+            {"text": first, "at": 1.8, "size": 108},
+            {"text": second, "at": 6.2, "size": 108, "rule": len(second.split()) - 1, "ruleAt": 8.6, "stagger": 0.28},
+        ]},
+        {"type": "black", "start": 0, "end": 1.0, "from": 1, "to": 0},
+    ]
+
+
 def problem(s):
-    a, b, c = s[2], s[3], s[4]
-    card = {"kind": "box", "text": "", "x": 360, "y": 290, "w": 1200, "style": {"height": "480px", "borderRadius": "22px"}}
-    first = [{**card, "at": 0.2, "dur": 0.9},
-             {"kind": "note", "text": "Board meeting · item 4", "x": 470, "y": 380, "at": 0.8},
-             {"kind": "quote", "text": a.text.strip('"'), "x": 470, "y": 505, "w": 1000, "at": 1.4, "dur": 0.9}]
-    second = [{**card, "at": -1},
-              {"kind": "note", "text": "The honest answer", "x": 470, "y": 380, "at": -1},
-              {"kind": "quote", "text": b.text.strip('"'), "x": 470, "y": 468, "w": 1000, "at": -1}]
-    words = [t.strip("`") for t in c.text.split(" · ")]
-    samples = ['Cipher.getInstance( "AES/ECB/PKCS5Padding")', "ssl_protocols TLSv1.1 TLSv1.2;", "api.crt · RSA-2048", "billing.acme.example:443"]
-    push_at = 4.6
+    story_shot, tiles_shot = s[2], s[3]
+    words = [t.strip("`") for t in tiles_shot.text.split(" · ")]
+    samples = ['Cipher.getInstance("AES/ECB/PKCS5Padding")', "ssl_protocols TLSv1.1 TLSv1.2;", "api.crt · RSA-2048", "billing.acme.example:443"]
+    push_at = 4.2
     tiles = []
     for i, (word, sample) in enumerate(zip(words, samples)):
-        tiles.append({"kind": "box", "text": f"`{word}`", "sub": sample, "x": 140 + i * 420, "y": 410, "w": 380, "at": 0.4 + 0.15 * i, "dur": 0.7,
+        tiles.append({"kind": "box", "text": f"`{word}`", "sub": sample, "x": 140 + i * 420, "y": 410, "w": 380, "at": 0.35 + 0.14 * i, "dur": 0.65,
                       "out": push_at if i < 2 else None, "style": {"height": "230px", "fontSize": "40px", "overflowWrap": "anywhere"}})
-    tiles.append({"kind": "tag", "text": "last login: years ago", "x": 1430, "y": 572, "at": 2.4, "dur": 0.8})
-    drift = lambda shot: [{"t": 0, "s": 1.0, "fx": 960, "fy": 530}, {"t": shot.end - shot.start, "s": 1.04, "fx": 960, "fy": 530, "dur": shot.end - shot.start}]
+    tiles.append({"kind": "tag", "text": "last login: years ago", "x": 1430, "y": 572, "at": 2.2, "dur": 0.75})
     return [
-        {"type": "diagram", "start": a.start, "end": b.start + 0.3, "fadeIn": 0.6, "fadeOut": 0.3, "items": first, "camera": drift(a)},
-        {"type": "diagram", "start": b.start, "end": c.start + 0.3, "fadeIn": 0.3, "fadeOut": 0.3, "items": second, "camera": drift(b)},
-        {"type": "diagram", "start": c.start, "end": c.end, "fadeIn": 0.3, "fadeOut": 0.4, "items": tiles,
+        films.cinema(story_shot, "boardroom",
+                     eyebrow="MONDAY · 09:00",
+                     headline="When do we switch?",
+                     sub="Every team starts with the same honest answer: we don't know where all our cryptography lives.",
+                     pill="Board meeting · Item 4",
+                     rule=3),
+        {"type": "diagram", "start": tiles_shot.start, "end": tiles_shot.end, "fadeIn": 0.4, "fadeOut": 0.4, "items": tiles,
          "camera": [{"t": 0, "s": 1.0, "fx": 960, "fy": 530}, {"t": push_at, "s": 1.0, "fx": 960, "fy": 530},
-                    {"t": c.end - c.start - 0.5, "s": 1.3, "fx": 1590, "fy": 540, "dur": c.end - c.start - 0.5 - push_at}]},
+                    {"t": tiles_shot.end - tiles_shot.start - 0.5, "s": 1.28, "fx": 1590, "fy": 540, "dur": tiles_shot.end - tiles_shot.start - 0.5 - push_at}]},
     ]
 
 
@@ -351,85 +325,86 @@ def push(t, at, s=1.35, dur=1.5):
     return {"t": t, "s": s, "fx": at[0], "fy": at[1], "dur": dur}
 
 
-def rest(t, dur=1.4):
+def rest(t, dur=1.3):
     return {"t": t, "s": 1.0, "fx": W / 2, "fy": H / 2, "dur": dur}
 
 
 def scenes(s, sc):
     out = []
-    meet_end = s[5].start + 8.0
+    # Meet (s[4])
+    meet_end = s[4].start + 5.5
     out += films.meet(s, meet_end)
     home = sc["home"]
-    out.append(films.window(s[5], home, start=meet_end, title=TITLE, enter="rise",
-                            camera=[rest(0, 0), rest(4.0, 0), push(s[5].end - meet_end - 0.4, home["marks"]["card"], 1.15, 6.0)]))
+    out.append(films.window(s[4], home, start=meet_end, title=TITLE, enter="rise",
+                            camera=[rest(0, 0), push(s[4].end - meet_end - 0.4, home["marks"]["card"], 1.15, 5.0)]))
 
-    # 01 Scan, the result and the breather
+    # 01 Scan (s[5]), result (s[6]), breather (s[7])
     p, m = sc["project"], sc["project"]["marks"]
-    t0 = films.body(s[6])
-    r7 = s[7].start - t0
-    found = m["found"]
-    row = m["row"]
-    cam = [rest(0, 0), rest(r7, 0), push(r7 + 1.6, m["count"], 1.4, 1.6), push(r7 + 3.8, m["count"], 1.4, 0.1), rest(r7 + 5.2, 1.4),
-           rest(found + 0.2, 0.1), push(found + 1.8, (row["x"] + row["w"] * 0.42, row["y"] + row["h"] / 2), 1.3, 1.6),
-           push(s[8].start - t0 - 1.6, (row["x"] + row["w"] * 0.42, row["y"] + row["h"] / 2), 1.3, 0.1), rest(s[8].start - t0 - 0.1, 1.4)]
-    out.append(films.window(s[6], p, end=s[8].start + 0.3, title=TITLE, camera=cam))
-    br = films.window(s[8], p, title=TITLE, offset=m["breather"], camera=[rest(0, 0)])
+    t0 = films.body(s[5])
+    r6 = s[6].start - t0
+    found, row = m["found"], m["row"]
+    cam = [rest(0, 0), rest(r6, 0), push(r6 + 1.4, m["count"], 1.38, 1.4), push(r6 + 3.2, m["count"], 1.38, 0.1), rest(r6 + 4.4, 1.2),
+           rest(found + 0.2, 0.1), push(found + 1.6, (row["x"] + row["w"] * 0.42, row["y"] + row["h"] / 2), 1.28, 1.5),
+           push(s[7].start - t0 - 1.4, (row["x"] + row["w"] * 0.42, row["y"] + row["h"] / 2), 1.28, 0.1), rest(s[7].start - t0 - 0.1, 1.2)]
+    out.append(films.window(s[5], p, end=s[7].start + 0.3, title=TITLE, camera=cam))
+    br = films.window(s[7], p, title=TITLE, offset=m["breather"], camera=[rest(0, 0)])
     br["fadeIn"] = 0.3
     out.append(br)
 
-    # 02 Grade
+    # 02 Grade (s[8])
     g, gm = sc["grade"], sc["grade"]["marks"]
-    b9 = films.body(s[9])
+    b8 = films.body(s[8])
     c = gm["c_row"]
     why = gm["reasons"][2][1] if len(gm["reasons"]) > 2 else c[1] + c[3]
-    c_at = (560, (c[1] + 20 + why) / 2)  # the C row and, below it, the C reason under Why it matters
-    out.append(films.window(s[9], g, end=s[10].end, title=TITLE,
-                            camera=[rest(0, 0), rest(gm["graded"] + 1.0, 0.1), push(gm["graded"] + 3.0, c_at, 1.3, 1.8),
-                                    push(s[10].end - b9 - 1.6, c_at, 1.3, 0.1), rest(s[10].end - b9, 1.5)]))
+    c_at = (560, (c[1] + 20 + why) / 2)
+    out.append(films.window(s[8], g, title=TITLE,
+                            camera=[rest(0, 0), rest(gm["graded"] + 0.6, 0.1), push(gm["graded"] + 2.2, c_at, 1.3, 1.6),
+                                    push(s[8].end - b8 - 1.3, c_at, 1.3, 0.1), rest(s[8].end - b8, 1.2)]))
 
-    # 03 Track
+    # 03 Track + Overview (s[9])
     t, tm = sc["track"], sc["track"]["marks"]
-    b11 = films.body(s[11])
+    b9 = films.body(s[9])
+    ov_at = min(s[9].end - 6.5, b9 + tm["done"] + 2.6)
     lab = tm["label"]
-    out.append(films.window(s[11], t, end=s[12].start + 0.3, title=TITLE,
-                            camera=[rest(0, 0), rest(tm["done"] + 0.1, 0.1), push(tm["done"] + 1.7, (lab[0] - 260, lab[1] - 60), 1.3, 1.6),
-                                    push(s[11].end - b11 - 1.4, (lab[0] - 260, lab[1] - 60), 1.3, 0.1), rest(s[11].end - b11 + 0.3, 1.4)]))
-
-    # Overview: services most at risk
+    out.append(films.window(s[9], t, end=ov_at + 0.3, title=TITLE,
+                            camera=[rest(0, 0), rest(tm["done"] + 0.1, 0.1), push(tm["done"] + 1.5, (lab[0] - 260, lab[1] - 60), 1.28, 1.4)]))
     o, om = sc["overview"], sc["overview"]["marks"]
     tb = om["table"]
-    ov = films.window(s[12], o, end=s[13].start, title=TITLE,
-                      camera=[rest(0, 0), push(s[12].end - s[12].start - 1.0, (tb[0] + tb[2] * 0.4, tb[1] + tb[3] * 0.45), 1.25, 7.0)])
+    ov = films.window(s[9], o, start=ov_at, end=s[9].end, title=TITLE,
+                      camera=[rest(0, 0), push(s[9].end - ov_at - 0.6, (tb[0] + tb[2] * 0.4, tb[1] + tb[3] * 0.45), 1.22, 5.2)])
     ov["fadeIn"] = 0.3
     out.append(ov)
 
-    # 04 Share: Download CBOM, the file's first lines in a terminal, then the board summary
-    b13 = films.body(s[13])
+    # 04 Share (s[10]): CBOM download -> terminal -> Board summary
+    b10 = films.body(s[10])
     cb, cm = sc["cbom"], sc["cbom"]["marks"]
-    term_at = b13 + cm["downloaded"] + 1.8
-    out.append(films.window(s[13], cb, end=term_at, title=TITLE,
-                            camera=[rest(0, 0), rest(cm["downloaded"] - 0.2, 0.1), push(cm["downloaded"] + 1.6, cm["note"], 1.3, 1.4)]))
-    lines = [{"t": 0.4, "kind": "cmd", "text": "head -n 12 endpoints-cbom.json", "cps": 18}]
-    lines += [{"t": 2.4 + 0.05 * i, "kind": "dim" if i == 0 else "", "text": line} for i, line in enumerate(cm["head"][:12])]
-    board_at = term_at + 6.6
+    term_at = b10 + cm["downloaded"] + 1.4
+    out.append(films.window(s[10], cb, end=term_at, title=TITLE,
+                            camera=[rest(0, 0), rest(cm["downloaded"] - 0.2, 0.1), push(cm["downloaded"] + 1.2, cm["note"], 1.28, 1.2)]))
+    lines = [{"t": 0.3, "kind": "cmd", "text": "head -n 12 endpoints-cbom.json", "cps": 22}]
+    lines += [{"t": 2.0 + 0.05 * i, "kind": "dim" if i == 0 else "", "text": line} for i, line in enumerate(cm["head"][:12])]
+    board_at = term_at + 5.8
     out.append(films.terminal(term_at, board_at + 0.3, lines, title="Terminal · C:\\acme\\qreadiness", w=1100, h=560))
     bd, bm = sc["board"], sc["board"]["marks"]
-    lead = 1.2  # the click on Board summary starts this long before the summary shows
-    bw = films.window(s[13], bd, start=board_at, offset=max(0.0, bm["board"] - lead), title=TITLE,
-                      camera=[rest(0, 0), rest(lead + 0.4, 0.1), push(lead + 2.4, bm["cards"], 1.25, 2.0)])
+    lead = 1.0
+    bw = films.window(s[10], bd, start=board_at, offset=max(0.0, bm["board"] - lead), title=TITLE,
+                      camera=[rest(0, 0), rest(lead + 0.3, 0.1), push(lead + 2.0, bm["cards"], 1.22, 1.8)])
     bw["fadeIn"] = 0.3
     out.append(bw)
 
-    # Coverage breather
-    out.append(films.window(s[14], sc["coverage"], title=TITLE, camera=[rest(0, 0)]))
+    # Resolution cinema scene (s[11])
+    out.append(films.cinema(s[11], "horizon",
+                            eyebrow="BEFORE ANYONE TOUCHES PRODUCTION",
+                            headline="A ranked plan before lunch.",
+                            sub="Every repository, live endpoint, owner and board report — built on your own computer.",
+                            pill="Zero data sent off-site",
+                            rule=1))
     return out
 
 
 def _social():
-    """15 s: the risk in one spoken line, the scan's verdict on screen, then the name and its signature line."""
     s = shots("qreadiness")
-    hook, result, close = s[1], s[7], s[-1]
-    return [(hook.start + 0.1, hook.start + 7.1, True), (result.start + 1.0, result.start + 4.0, False), (close.start + 0.2, close.start + 5.2, True)]
+    return [(s[1].start + 0.1, s[1].end, True), (s[6].start + 0.5, s[6].start + 3.5, False), (s[-1].start + 0.2, s[-1].start + 5.2, True)]
 
 
 SOCIAL = _social()

@@ -1,141 +1,140 @@
 WEBVTT
 
 1
-00:00:00.350 --> 00:00:03.196
+00:00:00.350 --> 00:00:03.172
 Here's something nobody
 prints on the label.
 
 2
-00:00:03.236 --> 00:00:05.072
+00:00:03.212 --> 00:00:05.034
 Encryption has a shelf life.
 
 3
-00:00:07.350 --> 00:00:12.210
-Your tunnels can be recorded today, and
-opened later, once a quantum computer is
+00:00:06.350 --> 00:00:10.559
+Private tunnels recorded today can be
+opened later, once a quantum computer is big
 
 4
-00:00:12.250 --> 00:00:13.750
-big enough.
+00:00:10.599 --> 00:00:12.099
+enough.
 
 5
-00:00:15.350 --> 00:00:21.219
-Offices. Laptops. People working
-from anywhere. All joined by tunnels.
+00:00:13.350 --> 00:00:18.330
+Two offices trading payroll and source
+code across the public internet.
 
 6
-00:00:24.450 --> 00:00:29.268
-Most agree their keys with maths a big
-enough quantum computer will break.
+00:00:18.370 --> 00:00:22.219
+A field engineer opening a
+laptop in an airport lounge.
 
 7
-00:00:29.308 --> 00:00:32.525
-Some of that traffic must
-stay private for years.
+00:00:22.259 --> 00:00:24.310
+All of it looks locked today.
 
 8
-00:00:34.450 --> 00:00:39.024
-Oh, and when someone leaves, their
-access should leave with them. Quickly.
+00:00:27.350 --> 00:00:30.523
+Anyone on the wire can
+record that traffic and wait.
 
 9
-00:00:42.317 --> 00:00:43.777
-Meet Acxelin QVPN.
+00:00:30.563 --> 00:00:35.753
+Offices and travellers need tunnels built
+for tomorrow, without slowing people down.
 
 10
-00:00:43.817 --> 00:00:48.144
-It links your offices to each other
-and your people to your network.
+00:00:37.350 --> 00:00:38.935
+Meet Acxelin QIPVPN.
 
 11
-00:00:48.184 --> 00:00:53.026
-Every tunnel's keys are agreed over
-quantum-safe connections, using your own
+00:00:38.975 --> 00:00:45.678
+Your own quantum-safe virtual private
+network, linking your offices and your remote
 
 12
-00:00:53.066 --> 00:00:54.566
-certificates.
+00:00:45.718 --> 00:00:47.830
+laptops under one console.
 
 13
-00:00:57.983 --> 00:00:59.469
-Start with the offices.
+00:00:49.350 --> 00:00:52.342
+Link two offices without
+trading config files.
 
 14
-00:00:59.509 --> 00:01:04.748
-The console shows every site, and whether
-its tunnel is protected, at a glance.
+00:00:52.382 --> 00:00:57.746
+Add the branch, copy one join code to the
+other gateway, and a quantum-safe tunnel
 
 15
-00:01:08.483 --> 00:01:14.659
-Now, people. Invite someone by name, and
-they get a single file. It works once.
+00:00:57.786 --> 00:00:59.286
+comes up in seconds.
 
 16
-00:01:18.450 --> 00:01:21.093
-Until it's used, it waits right here.
+00:01:20.350 --> 00:01:22.463
+Now the engineer on the road.
 
 17
-00:01:21.133 --> 00:01:23.237
-Changed your mind? Cancel it.
+00:01:22.503 --> 00:01:27.550
+Add their name in People and download
+a single one-time invite file.
 
 18
-00:01:26.517 --> 00:01:30.843
-On their laptop, the Acxelin
-QVPN app opens the invitation.
+00:01:38.350 --> 00:01:40.607
+Open that invite in the desktop app.
 
 19
-00:01:30.883 --> 00:01:35.990
-A passphrase locks this computer's
-key, and that key never leaves it.
+00:01:40.647 --> 00:01:45.648
+It enrols on its own, connects in one
+click, and every packet leaves the laptop
 
 20
-00:01:39.583 --> 00:01:41.413
-Connect. Protected.
+00:01:45.688 --> 00:01:47.188
+quantum-safe.
 
 21
-00:01:44.850 --> 00:01:47.983
-Back in the console,
-there they are. Connected.
+00:01:59.350 --> 00:02:01.586
+Laptop left at the gate? Press revoke.
 
 22
-00:01:51.617 --> 00:01:53.494
-And when they leave, revoke them.
+00:02:01.626 --> 00:02:06.259
+Within seconds the tunnel drops, the
+device is locked out, and nothing else is
 
 23
-00:01:53.534 --> 00:01:55.974
-The gateway cuts them off within a minute.
+00:02:06.299 --> 00:02:07.799
+disturbed.
 
 24
-00:02:03.117 --> 00:02:08.253
-Their app tells them at its next key
-renewal, within two minutes, and says to ask
+00:02:21.350 --> 00:02:24.440
+Offices linked. Remote laptops protected.
 
 25
-00:02:08.293 --> 00:02:10.466
-for a new invitation. No guessing.
+00:02:24.480 --> 00:02:27.762
+Lost devices cut off
+the moment it matters.
 
 26
-00:02:18.117 --> 00:02:22.572
-And if anything needs attention, Health
-says what's wrong and what to do next.
+00:02:29.350 --> 00:02:33.875
+It runs on your own gateways, and
+nothing is sent to Acxelin Quantum.
 
 27
-00:02:25.850 --> 00:02:31.161
-It runs on your own gateways and computers,
-and nothing is sent to Acxelin Quantum.
+00:02:33.915 --> 00:02:38.282
+Both site and laptop tunnels follow
+NIST's post-quantum standards.
 
 28
-00:02:31.201 --> 00:02:34.489
-Keys are agreed with NIST's
-post-quantum standards.
+00:02:40.350 --> 00:02:44.247
+One honest limit: site
+gateways run on Linux.
 
 29
-00:02:40.850 --> 00:02:46.243
-Two honest limits: there's no phone
-app yet, and gateways run on Linux.
+00:02:44.287 --> 00:02:48.661
+The desktop app runs on
+Windows, macOS, and Linux.
 
 30
-00:02:50.850 --> 00:02:55.677
-Acxelin QVPN. Private
+00:02:52.350 --> 00:02:57.552
+Acxelin QIPVPN. Private
 today. Private later.
 

@@ -49,13 +49,14 @@ def main(argv=None):
     a.add_argument("--score", help="a music track to lay under the film (ducked under the voice)")
     a.add_argument("--remux", action="store_true", help="keep the rendered picture; only redo the sound, the cuts and the review")
     a.add_argument("--draft", help="mark every frame DRAFT with this note (automatic off main)")
+    a.add_argument("--final", action="store_true", help="omit the automatic DRAFT watermark off main (for website builds)")
     args = a.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # review text holds characters a Windows console code page lacks
 
     name, product = args.film, importlib.import_module(args.film)
     raw, out = HERE / "raw" / name, HERE / "out" / name
     out.mkdir(parents=True, exist_ok=True)
-    draft = args.draft or (None if branch() == "main" else f"built from {branch()}, not main")
+    draft = args.draft or (None if (args.final or branch() == "main") else f"built from {branch()}, not main")
 
     scenes_file = raw / "scenes.json"
     if args.reuse and scenes_file.exists():
@@ -72,7 +73,8 @@ def main(argv=None):
     audio = DELIVER / "audio"
     if args.eleven:
         args.voice_dir = args.voice_dir or str(audio / "voice")
-        args.score = args.score or (str(audio / "score.wav") if (audio / "score.wav").exists() else None)
+        default_score = audio / "score-3min.wav" if spec["duration"] <= 190 and (audio / "score-3min.wav").exists() else audio / "score.wav"
+        args.score = args.score or (str(default_score) if default_score.exists() else None)
     print("placing the narrator's recordings" if args.voice_dir else "speaking the scratch voice-over")
     placed, overruns = voice.place(s, raw / "voice", name, args.voice_dir)
     for o in overruns:

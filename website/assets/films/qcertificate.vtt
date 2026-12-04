@@ -1,0 +1,140 @@
+WEBVTT
+
+1
+00:00:00.350 --> 00:00:03.176
+Here's something nobody
+prints on the label.
+
+2
+00:00:03.216 --> 00:00:05.040
+Encryption has a shelf life.
+
+3
+00:00:06.350 --> 00:00:10.339
+And when quantum computers arrive,
+yesterday's signatures won't prove who you can
+
+4
+00:00:10.379 --> 00:00:11.879
+trust either.
+
+5
+00:00:13.350 --> 00:00:17.363
+Internal servers. Partner
+services. Laptops in the field.
+
+6
+00:00:17.403 --> 00:00:23.195
+Every private connection starts with a
+certificate — and the quiet question of who
+
+7
+00:00:23.235 --> 00:00:24.735
+owns the keys.
+
+8
+00:00:27.350 --> 00:00:31.449
+Public authorities don't issue
+private quantum-safe identities.
+
+9
+00:00:31.489 --> 00:00:36.678
+Hand-rolled scripts break the moment a
+partner leaves or a certificate expires.
+
+10
+00:00:37.350 --> 00:00:39.156
+Meet Acxelin QCertificate.
+
+11
+00:00:39.196 --> 00:00:44.980
+Your own post-quantum certificate authority
+— built to issue, automate, and revoke
+
+12
+00:00:45.020 --> 00:00:47.292
+identities on your own machines.
+
+13
+00:00:49.350 --> 00:00:51.515
+Start by creating your authority.
+
+14
+00:00:51.555 --> 00:00:57.061
+One name, strong post-quantum signatures
+by default, and your private root is ready
+
+15
+00:00:57.101 --> 00:00:58.601
+on your own server.
+
+16
+00:01:07.350 --> 00:01:12.661
+Issue a server certificate for any app
+or gateway, or a client identity for a
+
+17
+00:01:12.701 --> 00:01:16.246
+trusted partner — standard
+files, ready in seconds.
+
+18
+00:01:34.350 --> 00:01:36.436
+Need servers to renew themselves?
+
+19
+00:01:36.476 --> 00:01:41.784
+Mint a single-use enrolment token or
+automated renewal credentials — with no shared
+
+20
+00:01:41.824 --> 00:01:43.324
+permanent secret.
+
+21
+00:01:53.350 --> 00:01:55.748
+Partnership over? Revoke the certificate.
+
+22
+00:01:55.788 --> 00:02:00.387
+Your revocation list updates on the spot,
+and the partner's next connection is
+
+23
+00:02:00.427 --> 00:02:01.927
+turned away.
+
+24
+00:02:15.350 --> 00:02:20.682
+Servers, partners, and automated renewals
+— every identity vouched for by an
+
+25
+00:02:20.722 --> 00:02:22.630
+authority you actually own.
+
+26
+00:02:29.350 --> 00:02:33.736
+It runs on your own servers, and
+nothing is sent to Acxelin Quantum.
+
+27
+00:02:33.776 --> 00:02:38.006
+Signatures and standard enrolment
+follow NIST and open standards.
+
+28
+00:02:40.350 --> 00:02:43.583
+One honest limit: this
+is a private authority.
+
+29
+00:02:43.623 --> 00:02:48.603
+Public websites still need a
+browser-trusted certificate alongside it.
+
+30
+00:02:52.350 --> 00:02:56.601
+Acxelin QCertificate. Own
+every certificate you trust.
+
