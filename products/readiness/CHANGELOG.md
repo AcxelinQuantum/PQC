@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Packaging and docs: include the `mcp` extra in the QReadiness Dockerfile and the `crawler` extra in `action.yml`; skip SARIF upload in `action.yml` when `scan` exits with a usage error; align `docs/manual.md` and `README.md` with `install.cmd`, `watch --config`, Appearance in Settings, and current extras. No upgrade action required.
 - Console, MCP and `doctor`: the folder browser returns a resolved home path so clicking Home works when `$HOME` traverses a symlink; `mcp --endpoint` accepts IPv6 (`[::1]:8443`) and TLS schemes (`smtp://`, `mqtts://`, etc.); `doctor` reports the QReadiness version and AWS/hosted-MCP availability. No upgrade action required.
 - CLI reliability: `mcp-https` gives plain messages when optional server dependencies or files are missing; `update` honours `ACXELIN_READINESS_HOME`; `scan` accepts mixed-case GitHub URLs; `watch` writes `changes.json` atomically and reports a damaged previous `cbom.json` without a traceback. No upgrade action required.
 - Input validation: reject boolean, NaN or out-of-range numeric settings and CLI options (`--threshold`, `--shelf-life`, `--migration`, `--timeout`), and validate `--tls` and `--ssh` targets (including port range and `coaps://`) before scanning. No upgrade action required.

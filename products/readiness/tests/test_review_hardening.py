@@ -153,3 +153,20 @@ def test_doctor_reports_version_and_optional_capabilities(capsys, monkeypatch):
     assert "customer-hosted MCP over HTTPS:" in out
 
 
+def test_dockerfile_action_and_manual_match_shipped_features():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = (root / "deploy/Dockerfile").read_text(encoding="utf-8")
+    assert "[crawler,aws,mcp]" in dockerfile
+    action = (root / "action.yml").read_text(encoding="utf-8")
+    assert "[crawler]" in action
+    assert "steps.scan.outputs.code == '0' || steps.scan.outputs.code == '2'" in action
+    manual = (root / "docs/manual.md").read_text(encoding="utf-8")
+    assert "install.cmd" in manual and "Unblock-File" not in manual
+    assert 'pip install "acxelin-qreadiness[aws]"' not in manual
+    assert "Appearance" in manual
+    assert "--config" in manual.split("### Scheduled scans")[1].split("## 7.")[0]
+
+
+
