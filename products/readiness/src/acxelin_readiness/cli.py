@@ -517,7 +517,9 @@ def grade(a):
 
 
 def doctor():
+    import importlib.util
     from acxelin_core import openssl
+    print(f"acxelin-qreadiness {__version__}")
     reason = openssl.available()
     print(f"full TLS handshakes (OpenSSL 3.5+): {'available' if reason is None else 'not available: ' + reason}")
     print("  without them, grades and group acceptance still work; certificates of post-quantum-only endpoints are reported as not observed")
@@ -526,6 +528,9 @@ def doctor():
         print("JavaScript, TypeScript, Java and Go relationships: available")
     except ImportError:
         print('JavaScript, TypeScript, Java and Go relationships: not available: run the QReadiness installer again, which includes them')
+    print(f"AWS KMS and ACM scanning (boto3): {'available' if importlib.util.find_spec('boto3') else 'not available: run the QReadiness installer again, which includes it'}")
+    hosted = all(importlib.util.find_spec(m) for m in ("mcp", "starlette", "uvicorn"))
+    print(f"customer-hosted MCP over HTTPS: {'available' if hosted else 'not available: run the QReadiness installer again, which includes it'}")
     return 0
 
 

@@ -105,3 +105,51 @@ def test_watch_reports_damaged_previous_cbom_cleanly(tmp_path):
         cli.main(["watch", str(repo), "-o", str(out), "--once", "--home", str(tmp_path / "home")])
     assert "cbom.json" in str(exc.value.code)
 
+
+def test_console_browse_returns_resolved_home_path(tmp_path, monkeypatch):
+    from pathlib import Path
+    from acxelin_readiness import console
+
+    real_home = tmp_path / "real-home"
+    real_home.mkdir()
+    fake_unresolved = tmp_path / "link-home"
+
+    class FakeHome(type(Path())):
+        def resolve(self, strict=False):
+            return real_home
+
+    monkeypatch.setattr(console.Path, "home", classmethod(lambda cls: FakeHome(fake_unresolved)))
+    page = console.Readiness(tmp_path / "console-home")
+    status, data = page.browse({})
+    assert status == 200
+    assert data["home"] == str(real_home)
+
+
+def test_mcp_run_accepts_ipv6_and_tls_schemes_and_refuses_ssh(tmp_path, monkeypatch):
+    from acxelin_readiness import readiness_mcp
+
+    captured = {}
+
+    def fake_tools(home, allowed=None):
+        captured["allowed"] = allowed
+        return type("T", (), {"call": lambda self, *a: {}})()
+
+    monkeypatch.setattr(readiness_mcp, "Tools", fake_tools)
+    monkeypatch.setattr(readiness_mcp, "run_stdio", lambda *a, **k: None)
+    readiness_mcp.run(tmp_path / "home", ["v6=[::1]:8443", "mail=smtp://mx.example.com", "mqtt=mqtts://broker.example.com"])
+    assert captured["allowed"] == {"v6": "[::1]:8443", "mail": "smtp://mx.example.com", "mqtt": "mqtts://broker.example.com"}
+    with pytest.raises(ValueError):
+        readiness_mcp.run(tmp_path / "home", ["bad=ssh://bastion.example.com"])
+
+
+def test_doctor_reports_version_and_optional_capabilities(capsys, monkeypatch):
+    from acxelin_core import openssl
+
+    monkeypatch.setattr(openssl, "available", lambda: None)
+    assert cli.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "acxelin-qreadiness " in out
+    assert "AWS KMS and ACM scanning (boto3):" in out
+    assert "customer-hosted MCP over HTTPS:" in out
+
+

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Console, MCP and `doctor`: the folder browser returns a resolved home path so clicking Home works when `$HOME` traverses a symlink; `mcp --endpoint` accepts IPv6 (`[::1]:8443`) and TLS schemes (`smtp://`, `mqtts://`, etc.); `doctor` reports the QReadiness version and AWS/hosted-MCP availability. No upgrade action required.
 - CLI reliability: `mcp-https` gives plain messages when optional server dependencies or files are missing; `update` honours `ACXELIN_READINESS_HOME`; `scan` accepts mixed-case GitHub URLs; `watch` writes `changes.json` atomically and reports a damaged previous `cbom.json` without a traceback. No upgrade action required.
 - Input validation: reject boolean, NaN or out-of-range numeric settings and CLI options (`--threshold`, `--shelf-life`, `--migration`, `--timeout`), and validate `--tls` and `--ssh` targets (including port range and `coaps://`) before scanning. No upgrade action required.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
