@@ -105,11 +105,17 @@ class CertificateConsole:
             raise ValueError("The CA key is locked: unlock it with its passphrase")
         return CA(self.ca_dir, self.passphrase)
 
+    def _external_signer(self):
+        return (self.ca_dir / "signer.json").exists()
+
     def _crl(self):
         f = self.ca_dir / "crl.pem"
         if not f.exists():
             return None
-        crl = x509.load_pem_x509_crl(f.read_bytes())
+        try:
+            crl = x509.load_pem_x509_crl(f.read_bytes())
+        except (OSError, ValueError):
+            return {"damaged": True, "next_update": None, "days_left": 0.0}
         left = (crl.next_update_utc - dt.datetime.now(dt.timezone.utc)).total_seconds() / 86400
         return {"next_update": crl.next_update_utc.isoformat(), "days_left": round(left, 1)}
 
@@ -120,9 +126,10 @@ class CertificateConsole:
         ca = CA(self.ca_dir)
         rows = ca.records()
         soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)).isoformat()
-        enc = encrypted(self.ca_dir / "ca.key")
+        ext = self._external_signer()
+        enc = False if ext else encrypted(self.ca_dir / "ca.key")
         return 200, {"configured": True, "home": str(self.home), "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""), "algorithm": ca.algorithm,
-                     "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl(),
+                     "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl(),
                      "counts": {"valid": sum(r.status == "valid" for r in rows), "revoked": sum(r.status == "revoked" for r in rows),
                                 "expiring": sum(r.status == "valid" and r.not_after < soon for r in rows)}, "activity": self.activity()}
 
@@ -327,11 +334,13 @@ class CertificateConsole:
         if not self._exists():
             return 200, {"configured": False}
         ca = CA(self.ca_dir)
-        enc = encrypted(self.ca_dir / "ca.key")
+        ext = self._external_signer()
+        enc = False if ext else encrypted(self.ca_dir / "ca.key")
         return 200, {"configured": True, "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""),
                      "algorithm": ca.algorithm, "fingerprint": hashlib.sha256(ca.cert.public_bytes(serialization.Encoding.DER)).hexdigest(),
+                     "fingerprint_sha384": est.fingerprint(ca.cert),
                      "not_before": ca.cert.not_valid_before_utc.isoformat(), "not_after": ca.cert.not_valid_after_utc.isoformat(),
-                     "folder": str(self.ca_dir), "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl()}
+                     "folder": str(self.ca_dir), "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl()}
 
     @task
     def download_ca(self, body):

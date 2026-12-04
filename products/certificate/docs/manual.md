@@ -21,7 +21,7 @@ One installation gives one command, `acxelin-qcertificate`, and three parts:
 
 - **Python 3.11 to 3.14**, on Linux, macOS or Windows.
 - **OpenSSL 3.5 or newer** for the EST service and enrolling over it (issuing, revoking and the console need only Python). Debian 13
-  and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`. The Docker image includes it.
+  and Ubuntu 25.04 have it. On macOS run `brew install openssl@3`. On Windows, the release folder brings it (or run `winget install ShiningLight.OpenSSL.Light`). The Docker image includes it.
 - For the console: a web browser on the same machine, or an SSH connection to it.
 
 ## 3. Install
@@ -73,9 +73,9 @@ cd acxelin-qcertificate-1.0.0-wheelhouse
 | System | Run |
 |---|---|
 | Linux, macOS | `sh install.sh` |
-| Windows | `Unblock-File .\install.ps1`, then `powershell -ExecutionPolicy RemoteSigned -File .\install.ps1` |
+| Windows | double-click `install.cmd`, or run `.\install.cmd` in PowerShell |
 
-On Windows, the first command tells Windows you trust this downloaded script, and the second runs it.
+On Windows, `install.cmd` starts `install.ps1` without changing your system execution policy, and installs the bundled OpenSSL 3.5 DLLs next to QCertificate.
 
 The installer checks your Python, finds OpenSSL 3.5, puts `acxelin-qcertificate` on your PATH and runs a health check. A ready machine prints:
 
@@ -302,7 +302,7 @@ acxelin-qcertificate oidc --dir pki --issuer https://idp.corp.example --audience
 The person runs, with the token in the environment so it is not on a command line:
 
 ```
-acxelin-qcertificate enroll https://ca.corp.example:9443 --oidc --cn ana@corp.example --ca-fingerprint SHA256 --out ana
+acxelin-qcertificate enroll https://ca.corp.example:9443 --oidc --cn ana@corp.example --ca-fingerprint SHA384 --out ana
 ```
 
 The certificate's name must be exactly the name the provider vouches for (the `email` claim, or the claim you chose with `--name-claim`). A token works once. The token must be RS256 or ES256 and signed by one of the provider's keys, for this issuer and audience, not expired, with a verified email; any other algorithm, including `none`, is refused. The CA keeps only a hash of each used token and never writes a token to its logs.

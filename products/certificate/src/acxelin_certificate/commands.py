@@ -199,7 +199,7 @@ def cmd_enroll(a):
     ca = a.ca
     if not ca:
         if not a.ca_fingerprint:
-            raise CAError("give --ca FILE or --ca-fingerprint SHA256 (from `acxelin-qcertificate serve`) so the CA can be trusted")
+            raise CAError("give --ca FILE or --ca-fingerprint SHA384 (from `acxelin-qcertificate serve`; SHA-256 still works) so the CA can be trusted")
         ca = Path(a.out) / "ca.crt"
         est.fetch_ca(a.url, a.ca_fingerprint, ca, a.server_name)
     cert = est.enroll(a.url, token, a.common_name, a.san, a.out, ca, passphrase=key_passphrase, server_name=a.server_name, oidc=a.oidc)
@@ -302,7 +302,7 @@ def add(sub, common):
     p.add_argument("--ca", help="trusted CA certificate")
     p.add_argument("--ca-fingerprint", help="or the CA's SHA-384 fingerprint (SHA-256 still accepted), to download and pin it")
     p.add_argument("--renew", metavar="FOLDER", help="renew the certificate in FOLDER in place")
-    p.add_argument("--within-days", type=int, help="with --renew: only when it expires within this many days")
+    p.add_argument("--within-days", type=positive(int), help="with --renew: only when it expires within this many days")
     p.add_argument("--server-name")
     p.add_argument("--key-passphrase-env")
     p = ca.add_parser("acme", parents=[common], help="ACME (RFC 8555) service: ML-DSA certificates for clients that take a CSR (certbot --csr)")
@@ -311,7 +311,15 @@ def add(sub, common):
     p.add_argument("--base-url", help="the URL clients use, e.g. https://acme.corp.example (default from --listen)")
     p.add_argument("--allow", action="append", default=[], help="names or patterns this CA issues for, e.g. '*.corp.example' (repeatable)")
     p.add_argument("--require-eab", action="store_true", help="clients need an external account binding key (see `eab`)")
-    p.add_argument("--http-port", type=int, default=80, help="port for http-01 validation")
+    def _port(v):
+        try:
+            n = int(v)
+        except ValueError:
+            raise argparse.ArgumentTypeError("port must be a whole number from 1 to 65535") from None
+        if not 1 <= n <= 65535:
+            raise argparse.ArgumentTypeError("port must be from 1 to 65535")
+        return n
+    p.add_argument("--http-port", type=_port, default=80, help="port for http-01 validation")
     p.add_argument("--dns-command", nargs="+", metavar="ARG", help="turn on dns-01 and wildcard names: a command that prints the TXT records of the name it is given, one per line (for example `dig +short TXT`); it runs without a shell and without this service's secrets")
     p.add_argument("--allow-local-validation", action="store_true",
                    help="let http-01 validation reach loopback and link-local addresses (refused by default; private networks are allowed)")
