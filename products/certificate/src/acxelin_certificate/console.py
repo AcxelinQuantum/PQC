@@ -111,13 +111,13 @@ class CertificateConsole:
     def _crl(self):
         f = self.ca_dir / "crl.pem"
         if not f.exists():
-            return None
+            return None, False
         try:
             crl = x509.load_pem_x509_crl(f.read_bytes())
         except (OSError, ValueError):
-            return {"damaged": True, "next_update": None, "days_left": 0.0}
+            return None, True
         left = (crl.next_update_utc - dt.datetime.now(dt.timezone.utc)).total_seconds() / 86400
-        return {"next_update": crl.next_update_utc.isoformat(), "days_left": round(left, 1)}
+        return {"next_update": crl.next_update_utc.isoformat(), "days_left": round(left, 1)}, False
 
     @task
     def status(self, body):
@@ -128,8 +128,9 @@ class CertificateConsole:
         soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)).isoformat()
         ext = self._external_signer()
         enc = False if ext else encrypted(self.ca_dir / "ca.key")
+        crl, crl_damaged = self._crl()
         return 200, {"configured": True, "home": str(self.home), "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""), "algorithm": ca.algorithm,
-                     "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl(),
+                     "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": crl, "crl_damaged": crl_damaged,
                      "counts": {"valid": sum(r.status == "valid" for r in rows), "revoked": sum(r.status == "revoked" for r in rows),
                                 "expiring": sum(r.status == "valid" and r.not_after < soon for r in rows)}, "activity": self.activity()}
 
@@ -210,7 +211,7 @@ class CertificateConsole:
         except CAError as e:
             raise ValueError(str(e) if "serial" in str(e).lower() else f"serial {serial}: {e}") from None
         self.audit("revoke", {"serial": r.serial, "common_name": r.common_name, "reason": reason})
-        return 200, {"revoked": r.serial, "crl": self._crl()}
+        return 200, {"revoked": r.serial, "crl": self._crl()[0]}
 
     @staticmethod
     def _files(r):
@@ -248,7 +249,7 @@ class CertificateConsole:
     def maintain(self, body):
         renewed, skipped = self._ca().maintain()
         self.audit("maintain", {"renewed": [r.serial for r in renewed]})
-        return 200, {"renewed": [r.common_name for r in renewed], "skipped": [r.common_name for r in skipped], "crl": self._crl()}
+        return 200, {"renewed": [r.common_name for r in renewed], "skipped": [r.common_name for r in skipped], "crl": self._crl()[0]}
 
     @task
     def download(self, body):
@@ -285,7 +286,7 @@ class CertificateConsole:
     @task
     def refresh(self, body):
         self._ca().crl(7)
-        return 200, self._crl()
+        return 200, self._crl()[0]
 
     # --- enrollment: one-time EST tokens and ACME account keys, each shown once
 
@@ -336,11 +337,12 @@ class CertificateConsole:
         ca = CA(self.ca_dir)
         ext = self._external_signer()
         enc = False if ext else encrypted(self.ca_dir / "ca.key")
+        crl, crl_damaged = self._crl()
         return 200, {"configured": True, "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""),
                      "algorithm": ca.algorithm, "fingerprint": hashlib.sha256(ca.cert.public_bytes(serialization.Encoding.DER)).hexdigest(),
                      "fingerprint_sha384": est.fingerprint(ca.cert),
                      "not_before": ca.cert.not_valid_before_utc.isoformat(), "not_after": ca.cert.not_valid_after_utc.isoformat(),
-                     "folder": str(self.ca_dir), "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": self._crl()}
+                     "folder": str(self.ca_dir), "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": crl, "crl_damaged": crl_damaged}
 
     @task
     def download_ca(self, body):

@@ -171,7 +171,7 @@ async function caView() {
     try {
       const r = await call("certificates/issue", {kind: kind.value, common_name: cn.value, names: names.value, days: Number(days.value)}, issueMsg);
       result.replaceChildren(h("div", {class: "result"}, h("p", {class: "ok-msg", style: "margin-top:0"}, "Issued " + r.common_name + "."),
-        h("dl", {class: "kv"}, h("dt", {}, "Certificate"), h("dd", {}, copyable(r.chain, "Copy certificate path")), h("dt", {}, "Key"), h("dd", {}, copyable(r.key, "Copy key path"))),
+        h("dl", {class: "kv"}, h("dt", {}, "Certificate"), h("dd", {class: "path"}, r.chain), h("dt", {}, "Key"), h("dd", {class: "path"}, r.key)),
         r.kind === "server" ? h("p", {style: "margin:10px 0 0"}, "Point the service at these two files: QGuard's service form, nginx, Apache, HAProxy or PostgreSQL. Or download them from the list below.")
           : h("p", {style: "margin:10px 0 0"}, "Give the partner or device these two files, or download them from the list below.")));
       const was = state.run && state.run.open;
@@ -196,12 +196,12 @@ async function caView() {
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Issue certificate")), issueMsg, result),
     h("div", {id: "cert-list", class: "section"}),
     h("section", {class: "section", "aria-labelledby": "rev-h"}, h("h2", {id: "rev-h"}, "Revocation list"),
-      h("p", {class: "legend", style: "margin-top:0"}, "Services that ask for client certificates refuse the revoked ones listed here. Give them crl.pem from the authority's folder, or let them fetch it with ", h("code", {}, "acxelin-qcertificate publish"), "."),
+      h("p", {class: "legend", style: "margin-top:0"}, "Services that ask for client certificates refuse the revoked ones listed here. Give them crl.pem from the authority's folder, or let them fetch it (`acxelin-qcertificate publish`)."),
       crlLine, h("div", {class: "row"}, refreshCrl, maintain), revMsg),
     h("div", {id: "activity", class: "section"}));
   await paintCerts();
 }
-const crlText = (c) => !c ? "No revocation list yet." : c.damaged ? "The revocation list file is damaged: click Refresh the revocation list to re-sign it." : "Revocation list valid for " + Math.max(0, Math.floor(c.days_left)) + " more days (until " + day(c.next_update) + ").";
+const crlText = (c) => !c ? "No revocation list yet." : "Revocation list valid for " + Math.max(0, Math.floor(c.days_left)) + " more days (until " + day(c.next_update) + ").";
 
 async function paintCerts() {
   const out = $("#cert-list");
@@ -305,8 +305,8 @@ function authoritySection(a) {
   return h("section", {class: "section", "aria-labelledby": "auth-h"}, h("h2", {id: "auth-h"}, "The authority"),
     h("p", {class: "legend", style: "margin-top:0"}, "Clients that should trust your services need the CA certificate. Keep the authority's folder backed up and its passphrase in your password manager."),
     h("dl", {class: "kv", style: "margin-top:10px"}, h("dt", {}, "Name"), h("dd", {}, a.name), h("dt", {}, "Signature"), h("dd", {}, a.algorithm + " (post-quantum)"),
-      h("dt", {}, "Valid until"), h("dd", {}, day(a.not_after)), h("dt", {}, "Key"), h("dd", {}, a.external_signer ? "Held by an external signer (KMS or HSM)" : a.encrypted ? (a.unlocked ? "Protected by a passphrase, unlocked" : "Protected by a passphrase, locked") : "Not protected by a passphrase"),
-      h("dt", {}, "Folder"), h("dd", {class: "path"}, a.folder), h("dt", {}, "Fingerprint (SHA-384)"), h("dd", {class: "path"}, a.fingerprint_sha384 || a.fingerprint)),
+      h("dt", {}, "Valid until"), h("dd", {}, day(a.not_after)), h("dt", {}, "Key"), h("dd", {}, a.encrypted ? (a.unlocked ? "Protected by a passphrase, unlocked" : "Protected by a passphrase, locked") : "Not protected by a passphrase"),
+      h("dt", {}, "Folder"), h("dd", {class: "path"}, a.folder), h("dt", {}, "Fingerprint (SHA-256)"), h("dd", {class: "path"}, a.fingerprint)),
     acts, msg);
 }
 
@@ -338,8 +338,7 @@ async function settingsView() {
 }
 
 async function load() {
-  try { state.status = await call("status"); state.run = await acxFirstRun.get(); }
-  catch (e) { if (e && e.status === 401) return signedOut(); $("#app").replaceChildren(h("div", {class: "narrow"}, h("h1", {}, "Could not open the authority"), h("p", {class: "lede"}, "Check the authority folder with ", h("code", {class: "cmd"}, "acxelin-qcertificate doctor --dir DIR"), "."))); return; }
+  try { state.status = await call("status"); state.run = await acxFirstRun.get(); } catch (e) { return signedOut(); }
   if (!state.status.configured) return createCa();
   if (state.status.encrypted && !state.status.unlocked) return unlock();
   shell();

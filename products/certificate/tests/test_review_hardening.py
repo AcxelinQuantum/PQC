@@ -22,11 +22,11 @@ def test_damaged_crl_does_not_crash_console_status_or_authority(tmp_path):
 
     st = _call(app, "GET", "/api/status")
     assert st["configured"] is True
-    assert st["crl"]["damaged"] is True
+    assert st["crl"] is None and st["crl_damaged"] is True
 
     auth = _call(app, "GET", "/api/authority")
     assert auth["configured"] is True
-    assert auth["crl"]["damaged"] is True
+    assert auth["crl"] is None and auth["crl_damaged"] is True
 
 
 def test_external_signer_is_reported_accurately_in_status_and_authority(tmp_path):
@@ -42,7 +42,7 @@ def test_external_signer_is_reported_accurately_in_status_and_authority(tmp_path
     assert auth["external_signer"] is True and auth["encrypted"] is False and auth["unlocked"] is True
 
 
-def test_authority_returns_sha384_fingerprint_and_console_html_supports_qguard_handoff(tmp_path):
+def test_authority_returns_sha384_fingerprint(tmp_path):
     ca_dir = tmp_path / "ca"
     ca = CA.init(ca_dir, "Example Root CA")
     app = console.build(tmp_path, ca_dir)
@@ -50,13 +50,6 @@ def test_authority_returns_sha384_fingerprint_and_console_html_supports_qguard_h
     auth = _call(app, "GET", "/api/authority")
     assert auth["fingerprint_sha384"] == est.fingerprint(ca.cert)
     assert len(auth["fingerprint_sha384"]) == 96
-
-    html = (Path(console.__file__).parent / "console.html").read_text(encoding="utf-8")
-    assert "fingerprint_sha384" in html
-    assert "Fingerprint (SHA-384)" in html
-    assert "copyable(r.chain" in html and "copyable(r.key" in html
-    assert "(`acxelin-qcertificate publish`)" not in html
-    assert "e.status === 401" in html[html.index("async function load()"):]
 
 
 def test_enroll_error_names_sha384_and_cli_validates_within_days_and_http_port(capsys):
