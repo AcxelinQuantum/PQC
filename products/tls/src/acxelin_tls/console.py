@@ -464,8 +464,13 @@ class TLSConsole:
 
     @task
     def upgrade_scan(self, body):
-        rows = [r for r in upgrade.scan() if not (r["process"].startswith("acxelin") and r["verdict"] == "no-tls")]  # this console
-        return 200, {"rows": rows, "fixable": sorted({r["server"] for r in rows if r["server"]}), "admin": upgrade.is_admin(), "undo": upgrade.undoable()}
+        try:
+            rows = [r for r in upgrade.scan() if not ((r["process"] or "").startswith("acxelin") and r["verdict"] == "no-tls")]  # this console
+            problem = None
+        except (ValueError, OSError, tls.TLSError) as e:  # no `ss`, an OpenSSL older than 3.5: the page says why, and the rest works
+            rows, problem = [], explain(e) if isinstance(e, OSError) else str(e)
+        return 200, {"rows": rows, "fixable": sorted({r["server"] for r in rows if r["server"]}), "admin": upgrade.is_admin(),
+                     "undo": upgrade.undoable(), "problem": problem}
 
     def _server(self, body):
         name = body.get("server")

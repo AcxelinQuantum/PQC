@@ -146,8 +146,10 @@ def test_install_offline_from_a_release_wheelhouse(tmp_path):
     r = install(house / "install.sh", tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "from the wheels next to it" in r.stdout
-    out = subprocess.run([str(tmp_path / "bin/acxelin-tls"), "ca", "init", "--name", "R", "--dir", str(tmp_path / "pki"), "--no-encrypt"], capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr
+    out = subprocess.run([str(tmp_path / "bin/acxelin-tls"), "--version"], capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout.startswith("acxelin-qguard "), out.stderr  # the 1.x name still runs
+    out = subprocess.run([str(tmp_path / "bin/acxelin-tls"), "ca", "init", "--name", "R", "--dir", str(tmp_path / "pki")], capture_output=True, text=True)
+    assert out.returncode == 2 and "acxelin-qcertificate init" in out.stderr and not (tmp_path / "pki").exists(), out.stderr
 
 
 @posix
@@ -213,7 +215,7 @@ def test_an_old_system_openssl_gets_a_way_forward_not_just_a_failure(tmp_path):
 
 @posix
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="needs PowerShell (GitHub's Ubuntu runners have it)")
-@pytest.mark.parametrize("product", ["tls", "readiness", "vpn", "verify"])
+@pytest.mark.parametrize("product", ["tls", "readiness", "vpn", "verify", "certificate"])
 def test_install_ps1_passes_py_its_arguments_whole(tmp_path, product):
     """With the Windows py launcher present, the Python check must run `py -3.14 -c CODE` (the newest the release folder has wheels for). A splatted string reached it as
     `py - 3 -c CODE`, and `-` made Python read a program from the console: the installer stopped at Python's >>> prompt."""
