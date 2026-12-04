@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Challenge: check OpenSSL 3.5+ and platform trust roots before consuming an MCP approval, starting the cooldown or writing a send audit record; missing OpenSSL 3.5+ reports `UNSUPPORTED` instead of silent `INCONCLUSIVE` or a credential error. No upgrade action required.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
 
 ## 0.3.0

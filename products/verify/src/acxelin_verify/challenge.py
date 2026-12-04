@@ -254,32 +254,40 @@ def run(home, scope, target_id, approved=True):
         found, digest = scoped(scope)
         if target_id not in found:
             raise Refused("out_of_scope")
+        t = found[target_id]
         marker = home / "challenge-last" / target_id
         if marker.is_file() and time.time() - marker.stat().st_mtime < COOLDOWN:
             raise Refused("cooldown", detail=f"Wait for the {COOLDOWN} second per-target cooldown.")
-        preflight(found[target_id])  # before an approval is spent, the cooldown starts or anything is logged as sent
-        if not approved:
-            consume(home, target_id, digest)
-        write(marker, b"")
-        t, run_id = found[target_id], uuid.uuid4().hex
-        rules, address = verify.POLICIES[t.policy], t.addresses[0]
-        ip = ipaddress.ip_address(address)
-        route = (socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (address, t.port))
-        endpoint = verify.Endpoint(t.host, t.port, t.server_name, t.ca, addresses=t.addresses)
-        settle = SETTLE if t.client else 0.0
-        audit = home / "challenge-audit.jsonl"
-
-        def send(case, groups, schemes, credential):
-            event = {"run_id": run_id, "target": target_id, "address": address, "port": t.port, "case": case, "scope_digest": digest}
-            append(audit, json.dumps(event | {"event": "send", "time": time.time()}))
-            decision, alert = verify.outcome(endpoint, route, ca, groups, schemes, *(credential or (None, None)), settle=settle,
-                                             http=t.server_name if t.probe == "http" else None)
-            append(audit, json.dumps(event | {"event": "result", "time": time.time(), "decision": decision}))
-            return decision, alert
-
+        if openssl.available() is not None:
+            return finish(t.policy, [check("tls", "UNSUPPORTED", "OpenSSL 3.5 or newer is required.")], mode="challenge",
+                          target_id=target_id, address=t.addresses[0], port=t.port, server_name=t.server_name, scope_digest=digest)
+        preflight(t)  # before an approval is spent, the cooldown starts or anything is logged as sent
         with tempfile.TemporaryDirectory(prefix="qverify-challenge-") as temp:
             folder = Path(temp)
-            ca = t.ca or tls.public_roots(folder / "roots.pem")
+            try:
+                ca = t.ca or tls.public_roots(folder / "roots.pem")
+            except (OSError, openssl.TLSError, ValueError):
+                return finish(t.policy, [check("trust", "INCONCLUSIVE", "Configured trust anchors are unavailable.")], mode="challenge",
+                              target_id=target_id, address=t.addresses[0], port=t.port, server_name=t.server_name, scope_digest=digest)
+            if not approved:
+                consume(home, target_id, digest)
+            write(marker, b"")
+            run_id = uuid.uuid4().hex
+            rules, address = verify.POLICIES[t.policy], t.addresses[0]
+            ip = ipaddress.ip_address(address)
+            route = (socket.AF_INET6 if ip.version == 6 else socket.AF_INET, socket.SOCK_STREAM, 0, (address, t.port))
+            endpoint = verify.Endpoint(t.host, t.port, t.server_name, t.ca, addresses=t.addresses)
+            settle = SETTLE if t.client else 0.0
+            audit = home / "challenge-audit.jsonl"
+
+            def send(case, groups, schemes, credential):
+                event = {"run_id": run_id, "target": target_id, "address": address, "port": t.port, "case": case, "scope_digest": digest}
+                append(audit, json.dumps(event | {"event": "send", "time": time.time()}))
+                decision, alert = verify.outcome(endpoint, route, ca, groups, schemes, *(credential or (None, None)), settle=settle,
+                                                 http=t.server_name if t.probe == "http" else None)
+                append(audit, json.dumps(event | {"event": "result", "time": time.time(), "decision": decision}))
+                return decision, alert
+
             decision, _ = send("positive_control", rules.groups, None, t.client)
             checks = [check("positive_control", "PASS" if decision == "ACCEPTED" else "INCONCLUSIVE",
                             "The policy's own offer must work before a refusal can be attributed.", decision=decision)]
