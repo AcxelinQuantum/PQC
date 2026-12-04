@@ -86,7 +86,7 @@ def test_update_honours_acxelin_tls_home(monkeypatch, tmp_path):
 
 
 def test_qguard_dockerfile_readme_and_manual_are_accurate():
-    root = Path(cli.__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[1]
     dockerfile = (root / "deploy" / "Dockerfile").read_text(encoding="utf-8")
     assert "8902" in dockerfile
     readme = (root / "README.md").read_text(encoding="utf-8")
