@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
+
 ## 2.2.0
 
 - Renamed: Acxelin QVPN is now **Acxelin QIPVPN**. The command and package are `acxelin-qipvpn`; `acxelin-qvpn` (2.1) and

@@ -103,11 +103,17 @@ $ErrorActionPreference = "Continue"  # pip's message on stderr must not stop the
 if ($wheels) {
   Write-Output "  from the wheels next to it (offline); this takes one to three minutes"
   & $python -m pip install @quiet --no-index --find-links $here "$cmd$extra" 2>$null
-  if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet --no-index --find-links $here $cmd }  # without them where they have no wheel
+  if ($LASTEXITCODE -ne 0) {
+    if ($extra) { Write-Output "  optional extras ($extra) were not installed; continuing with $cmd" }
+    & $python -m pip install @quiet --no-index --find-links $here $cmd  # without them where they have no wheel
+  }
 } else {
   Write-Output "  from this checkout; this takes one to three minutes"
   & $python -m pip install @quiet (Join-Path $here "..\..\core") "$here$extra" 2>$null
-  if ($LASTEXITCODE -ne 0) { & $python -m pip install @quiet (Join-Path $here "..\..\core") $here }
+  if ($LASTEXITCODE -ne 0) {
+    if ($extra) { Write-Output "  optional extras ($extra) were not installed; continuing with $cmd" }
+    & $python -m pip install @quiet (Join-Path $here "..\..\core") $here
+  }
 }
 $installed = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
@@ -137,6 +143,7 @@ foreach ($c in @($cmd) + $old) {
     Set-Content -Path (Join-Path $bin "$c.cmd") -Value ($wrapper + "`"$exeDir\$c.exe`" %*") -Encoding Oem
     # The launcher itself too, for programs that start a command without a shell (MCP clients): it finds its Python by full path.
     if (-not $env:ACXELIN_OPENSSL) { Copy-Item -Force (Join-Path $home_ "Scripts\$c.exe") (Join-Path $bin "$c.exe") }
+    else { Remove-Item -Force (Join-Path $bin "$c.exe") -ErrorAction SilentlyContinue }
   }
 }
 
@@ -167,7 +174,7 @@ if (-not (($userPath -split ";") -contains $bin)) {
 }
 $env:Path = "$env:Path;$bin"
 Write-Output ""
-& $python -c "import sys; from acxelin_core import openssl; sys.exit(openssl.available() is not None)"
+& $python -c "import sys; from acxelin_core import openssl; sys.exit(int(openssl.available() is not None))"
 if ($LASTEXITCODE -ne 0) {
   Write-Output "Post-quantum TLS needs OpenSSL 3.5 or newer. Install it with this command; $cmd finds it on its next start:  winget install ShiningLight.OpenSSL.Light"
   Write-Output ""
