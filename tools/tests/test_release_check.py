@@ -53,3 +53,20 @@ def test_a_dry_run_rehearses_a_product_before_core_is_released_and_publishes_not
     for step in ("name: GitHub release\n        if: env.DRY != 'true'", "name: Add it to the release\n        if: env.DRY != 'true'",
                  'if [ "$DRY" = true ]; then exit 0; fi\n          echo "${{ github.token }}" | docker login'):
         assert step in workflow, step
+
+
+def test_every_workflow_s_run_blocks_stay_inside_their_block():
+    """A line of a `run: |` script indented less than the script ends the block and makes GitHub refuse the whole workflow (a
+    literal newline inside printf did this to release-products.yml, so no tag started a release). Each such line must be a key."""
+    for f in (Path(__file__).resolve().parents[2] / ".github/workflows").glob("*.yml"):
+        lines = f.read_text(encoding="utf-8").splitlines()
+        for i, line in enumerate(lines):
+            if not re.match(r"\s*(- )?run: [|>]-?\s*$", line):
+                continue
+            key = len(line) - len(line.lstrip(" -"))
+            body = next((len(x) - len(x.lstrip()) for x in lines[i + 1:] if x.strip()), key + 1)
+            for n, x in enumerate(lines[i + 1:], i + 2):
+                if not x.strip() or len(x) - len(x.lstrip()) >= body:
+                    continue
+                assert re.match(r"\s*(- )?[\w-]+:", x) and len(x) - len(x.lstrip(" -")) <= key, f"{f.name}:{n} leaves its run block: {x!r}"
+                break

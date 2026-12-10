@@ -163,8 +163,7 @@ jobs:
           tar czf "$old.tar.gz" "$old" && python ../tools/sign_release.py sign "$old.tar.gz" && python ../tools/sign_release.py verify "$old.tar.gz"
           { sha256sum "$old.tar.gz" "$old.tar.gz.sig"; find "$old" -type f | LC_ALL=C sort | xargs sha256sum; } > SHA256SUMS
           python ../tools/verify_release.py SHA256SUMS .
-          printf 'Acxelin QVPN is now Acxelin QIPVPN. This copy of [qipvpn-v%s](../qipvpn-v%s) lets `acxelin-qvpn update` on QVPN 2.1 install it; later releases are tagged qipvpn-v only.
-' "$VERSION" "$VERSION" > notes.md
+          printf 'Acxelin QVPN is now Acxelin QIPVPN. This copy of [qipvpn-v%s](../qipvpn-v%s) lets `acxelin-qvpn update` on QVPN 2.1 install it; later releases are tagged qipvpn-v only.\n' "$VERSION" "$VERSION" > notes.md
           gh release view "qvpn-v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1             || gh release create "qvpn-v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "$old.tar.gz" "$old.tar.gz.sig" SHA256SUMS --title "Acxelin QVPN $VERSION (now QIPVPN)" --notes-file notes.md
   image:
     needs: [gate, build]
