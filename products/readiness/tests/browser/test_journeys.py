@@ -897,3 +897,11 @@ def test_a_first_time_customer_scans_a_repository_in_one_click_and_sees_what_to_
     assert first.bounding_box()["y"] < page.get_by_role("heading", name="What we found").bounding_box()["y"]
     page.get_by_role("button", name="What the priorities mean").click()
     page.wait_for_function("document.activeElement && document.activeElement.id === 'pj-diagnostic'")
+
+
+def test_remove_is_a_smaller_target_set_apart_from_scan(page, console, repos):
+    open_console(page, console)
+    fill_setup(page, repos)
+    scan_shop(page)
+    scan, remove = page.locator("#scan").bounding_box(), page.get_by_role("button", name="Remove from QReadiness").bounding_box()
+    assert remove["height"] < scan["height"] and remove["x"] - (scan["x"] + scan["width"]) >= 20

@@ -2,6 +2,7 @@
 import copy
 import json
 import base64
+import glob
 import math
 import zlib
 import time
@@ -147,7 +148,7 @@ def scan(path, out=None, history=None, progress=None, exclude=(), cancel=None, m
     for destination in (out, history, *exclude):
         if destination:
             try:
-                excluded.append(Path(destination).resolve().relative_to(root).as_posix())
+                excluded.append("/" + glob.escape(Path(destination).resolve().relative_to(root).as_posix()))  # this path only, not every file of its name
             except ValueError:
                 pass
     try:

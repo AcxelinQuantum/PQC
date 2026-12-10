@@ -15,28 +15,50 @@ YEARS = {"keep secret (years)", "keep secret", "secret years", "data lifetime", 
 IMPORTANCE = {"importance", "criticality", "business criticality"}
 LEVELS = ("critical", "high", "medium", "low")
 MAX_RULES = 5000
+WILD = {"**", "**/", "/**?", "*", "?"}
 
 
-@functools.lru_cache(maxsize=4096)
-def _rx(pattern):
+@functools.lru_cache(maxsize=2 * MAX_RULES)  # a CMDB export and CODEOWNERS, each at most MAX_RULES
+def _tokens(pattern):
     """A CODEOWNERS pattern as GitHub reads it: anchored when it starts with or contains a slash, `*` within a folder,
     `**` across folders, and a folder matching everything under it."""
     anchored = pattern.startswith("/") or "/" in pattern.rstrip("/")
-    p, out, i = pattern.strip("/"), "", 0
+    p, out, i = pattern.strip("/"), [] if anchored else ["**/"], 0
     direct = anchored and "*" in p.rsplit("/", 1)[-1] and "**" not in p.rsplit("/", 1)[-1]  # docs/* : the folder's own files only
     while i < len(p):
-        if p.startswith("**/", i):
-            out, i = out + "(?:.*/)?", i + 3
-        elif p.startswith("**", i):
-            out, i = out + ".*", i + 2
+        t = "**/" if p.startswith("**/", i) else "**" if p.startswith("**", i) else p[i] if p[i] in "*?" else re.match(r"[^*?]+", p[i:]).group()
+        out.append(t)
+        i += len(t)
+    return tuple(out + (["/", "**"] if pattern.endswith("/") else [] if direct else ["/**?"]))
+
+
+def _matches(pattern, path):
+    """Every place in `path` the pattern so far can reach, token by token: linear in the pattern, so no pattern can backtrack for ever."""
+    tokens, n, at = _tokens(pattern), len(path), {0}
+    if not all(t in path for t in tokens if t not in WILD):  # most rules miss on a name: a quick no
+        return False
+    for t in tokens:
+        if not at:
+            return False
+        first = min(at)
+        if t == "**":
+            at = set(range(first, n + 1))
+        elif t == "**/":
+            at = at | {k + 1 for k in range(first, n) if path[k] == "/"}
+        elif t == "/**?":
+            at = {n} if any(j == n or path[j] == "/" for j in at) else set()
+        elif t == "*":
+            at = {k for j in at for k in range(j, (path.find("/", j) + 1 or n + 1))}
+        elif t == "?":
+            at = {j + 1 for j in at if j < n and path[j] != "/"}
         else:
-            out, i = out + ("[^/]*" if p[i] == "*" else "[^/]" if p[i] == "?" else re.escape(p[i])), i + 1
-    return re.compile(("" if anchored else "(?:.*/)?") + out + ("/.*" if pattern.endswith("/") else "" if direct else "(?:/.*)?"))
+            at = {j + len(t) for j in at if path.startswith(t, j)}
+    return n in at
 
 
 def match(rules, path):
     """The last rule matching `path`, or None: (pattern, owner) or (pattern, owner, service)."""
-    return next((r for r in reversed(rules) if _rx(r[0]).fullmatch(path)), None)
+    return next((r for r in reversed(rules) if _matches(r[0], path)), None)
 
 
 def secrets(rules):
@@ -77,7 +99,10 @@ def from_csv(text):
         dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
     except csv.Error:
         dialect = csv.excel
-    rows = list(csv.reader(io.StringIO(text), dialect))
+    try:
+        rows = list(csv.reader(io.StringIO(text), dialect))
+    except csv.Error as e:
+        raise ValueError(f"The CSV could not be read: {e}") from None
     head = [c.strip().lower() for c in rows[0]] if rows else []
     path = next((i for i, c in enumerate(head) if c in PATHS), None)
     owner = next((i for i, c in enumerate(head) if c in OWNERS), None)

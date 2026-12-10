@@ -16,6 +16,7 @@ from acxelin_core.pki import algorithm_of, signers
 
 from .catalog import classical_bits
 from .endpoints import key_name
+from .inventory import clean
 from cryptography import x509
 
 from . import __version__
@@ -142,12 +143,14 @@ def code(path):
     bom, findings = _load(path / "cbom.json" if path.is_dir() else path), folder / "findings.json"
     if not isinstance(bom, dict) or bom.get("bomFormat") != "CycloneDX" or not isinstance(bom.get("components"), list):
         raise ValueError(f"{path} is not a CycloneDX CBOM; give a scan's output folder or its cbom.json")
-    project = str(((bom.get("metadata") or {}).get("component") or {}).get("name") or folder.name)
+    d = lambda v: v if isinstance(v, dict) else {}
+    project = str(d(d(bom.get("metadata")).get("component")).get("name") or folder.name)
     out, warned = [], False
     for c in bom["components"]:
         if not isinstance(c, dict) or c.get("type") != "cryptographic-asset":
             continue
-        props = {p.get("name"): str(p.get("value", "")) for p in c.get("properties") or [] if isinstance(p, dict)}
+        c = clean(c)  # another tool's fields of the wrong type are dropped, as merge does
+        props = {p["name"]: str(p.get("value", "")) for p in c.get("properties") or [] if isinstance(p, dict) and isinstance(p.get("name"), str)}
         old = {"acxelin:" + k.removeprefix("wolfpack:"): v for k, v in props.items() if k.startswith("wolfpack:") and "acxelin:" + k.removeprefix("wolfpack:") not in props}
         if old and not warned:
             warned = print(f"acxelin-qreadiness: {path}: read through the old wolfpack:* property names; scan again to write acxelin:* names", file=sys.stderr) or True

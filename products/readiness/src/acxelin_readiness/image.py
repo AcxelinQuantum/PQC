@@ -11,23 +11,26 @@ MAX_BYTES, MAX_FILES, MAX_LAYERS = 512_000_000, 50_000, 256  # for the whole ima
 
 def is_image(p):
     p = Path(p)
-    if not p.is_file() or not tarfile.is_tarfile(p):
+    try:  # a damaged or cut-off archive is not an image; it is scanned as the file it is
+        if not p.is_file() or not tarfile.is_tarfile(p):
+            return False
+        with tarfile.open(p) as t:
+            names = set(t.getnames())
+            if "index.json" in names and "oci-layout" in names:
+                return True
+            if "manifest.json" not in names:
+                return False
+            man = _json(t, "manifest.json")  # docker save writes a list of images, each with its layers; other archives also carry a manifest.json
+    except (ValueError, KeyError, OSError, EOFError, RecursionError, zlib.error, tarfile.TarError):
         return False
-    with tarfile.open(p) as t:
-        names = set(t.getnames())
-        if "index.json" in names and "oci-layout" in names:
-            return True
-        if "manifest.json" not in names:
-            return False
-        try:  # docker save writes a list of images, each with its layers; other archives also carry a manifest.json
-            man = _json(t, "manifest.json")
-        except (ValueError, KeyError, tarfile.TarError):
-            return False
     return isinstance(man, list) and bool(man) and isinstance(man[0], dict) and isinstance(man[0].get("Layers"), list)
 
 
 def _json(outer, name):
-    return json.load(outer.extractfile(name))
+    f = outer.extractfile(name)
+    if f is None:
+        raise KeyError(f"{name} is not a file")
+    return json.load(f)
 
 
 def layers(outer):

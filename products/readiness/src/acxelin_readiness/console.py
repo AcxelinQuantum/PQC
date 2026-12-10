@@ -22,7 +22,7 @@ from acxelin_core.files import write
 from acxelin_core.firstrun import FirstRun, Step
 
 from . import __version__, cbom, compliance, endpoints, evidence, owners, pacing, pipeline, remote, workspace
-from .detectors import deps
+from .detectors import deps, is_link
 from .rank import Horizon
 
 MAX_TARGETS = 500
@@ -710,17 +710,6 @@ def read_hosts(path):
         return {"hosts": hosts, "checked": last}
     except (OSError, ValueError, AttributeError):
         return {"hosts": {}, "checked": None}
-
-
-JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT; the stat module names it on Windows only
-
-
-def is_link(path):
-    """A symbolic link, or a Windows junction (a mount-point reparse point; OneDrive's own folders are not one)."""
-    try:
-        return os.path.islink(path) or (os.name == "nt" and getattr(os.lstat(path), "st_reparse_tag", 0) == JUNCTION)
-    except OSError:
-        return False
 
 
 def folder_of(raw):

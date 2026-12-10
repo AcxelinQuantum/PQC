@@ -140,9 +140,9 @@ def build(project, assets, arts, libs, endpoints=()):
         comps.append(comp)
     services, svc_deps = [], []
     for ep in endpoints:
-        if ep.get("error"):
-            continue
         ref = f"svc/{ep['target']}"
+        if ep.get("error") or any(s["bom-ref"] == ref for s in services):  # one endpoint probed twice is one service: bom-refs are unique
+            continue
         used = [a.ref for a in assets if any(x.file == ep["target"] for x in a.detections)]
         services.append({"bom-ref": ref, "name": ep["target"].split("://")[1], "endpoints": [ep["target"]],
                          "properties": _props(protocol=ep["kind"], version=ep.get("version"), preferred_group=ep.get("preferred_group"),

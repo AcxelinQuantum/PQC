@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
+- Console: Remove from QReadiness, Remove token and Remove (CMDB owners) are smaller and set apart from Scan and the other actions. Nothing to do when upgrading.
 - Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
 - Packaging and docs: include the `mcp` extra in the QReadiness Dockerfile and the `crawler` extra in `action.yml`; skip SARIF upload in `action.yml` when `scan` exits with a usage error; align `docs/manual.md` and `README.md` with `install.cmd`, `watch --config`, Appearance in Settings, and current extras. No upgrade action required.
 - Console, MCP and `doctor`: the folder browser returns a resolved home path so clicking Home works when `$HOME` traverses a symlink; `mcp --endpoint` accepts IPv6 (`[::1]:8443`) and TLS schemes (`smtp://`, `mqtts://`, etc.); `doctor` reports the QReadiness version and AWS/hosted-MCP availability. No upgrade action required.
@@ -11,6 +12,19 @@
 - Scans skip QReadiness's own output folder when it sits in the scanned project; files this account cannot open count
   against coverage instead of as analysed; findings in tests no longer decide where the project is exposed; `watch` says
   when nothing changed.
+- Scans no longer follow Windows junctions (which could reach outside the scanned folder, or loop back into it) and read only
+  regular files, so a named pipe or device in the folder (Linux, macOS) no longer stops a scan. No upgrade action required.
+- CODEOWNERS and CMDB path patterns are matched in linear time: a repository's CODEOWNERS with many `**` could hang the
+  console's results. Matching is otherwise unchanged. No upgrade action required.
+- No traceback on damaged inputs: a cut-off `.tar.gz` (or a tar with an odd `manifest.json`) is scanned as a file; `merge`,
+  `report --cbom` and the console's CBOM import skip another tool's properties, evidence and metadata of the wrong shape; an
+  `--owners` CSV with a cell over 128 KB is a message. No upgrade action required.
+- The CBOM lists an endpoint probed twice (`--tls host --tls host:443`, or in the settings file and on the command line) as one
+  service, so its bom-refs stay unique and it validates as CycloneDX 1.6. No upgrade action required.
+- A GitHub link whose host is written in capitals (`https://GitHub.com/owner/repo`) is downloaded instead of refused as not
+  a GitHub link. No upgrade action required.
+- The console leaves out only its own workspace and history files when its folder sits inside a scanned project, not every
+  file with the same name. No upgrade action required.
 - Settings has an **Appearance** choice (Automatic, Light or Dark) with acxelin-core 2.1.1 or later. Nothing to do when upgrading.
 
 ## 2.1.0

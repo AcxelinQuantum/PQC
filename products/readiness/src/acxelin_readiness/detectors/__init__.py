@@ -2,6 +2,7 @@ import contextlib
 import contextvars
 import os
 import re
+import stat
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatch
 from pathlib import Path
@@ -43,6 +44,14 @@ class Scope:
         return any(fnmatch(relpath, x.removeprefix("/")) if "/" in x else fnmatch(name, x) for x in self.exclude)
 
 
+def is_link(path):
+    """A symbolic link, or a Windows junction (a mount-point reparse point, which os.walk follows; OneDrive's folders are not one)."""
+    try:
+        return os.path.islink(path) or getattr(os.lstat(path), "st_reparse_tag", 0) == 0xA0000003
+    except OSError:
+        return False
+
+
 def iter_files(root, scope=Scope(), max_bytes=MAX_BYTES, skip=None):
     scope = scope if isinstance(scope, Scope) else Scope(bool(scope))
     skip = SKIP_DIRS if skip is None else skip
@@ -66,7 +75,7 @@ def iter_files(root, scope=Scope(), max_bytes=MAX_BYTES, skip=None):
             scope.checkpoint()
         here = Path(d).relative_to(root).as_posix()
         at = "" if here == "." else here + "/"
-        dirs[:] = sorted(x for x in dirs if not (Path(d) / x).is_symlink() and (scope.vendor or x not in skip) and not scope.excluded(at + x))
+        dirs[:] = sorted(x for x in dirs if not is_link(Path(d) / x) and (scope.vendor or x not in skip) and not scope.excluded(at + x))
         for f in sorted(files):
             if scope.checkpoint:
                 scope.checkpoint()
@@ -74,7 +83,8 @@ def iter_files(root, scope=Scope(), max_bytes=MAX_BYTES, skip=None):
                 continue
             p = Path(d) / f
             try:
-                if not p.is_symlink() and p.stat().st_size <= max_bytes:
+                st = p.stat()
+                if not p.is_symlink() and stat.S_ISREG(st.st_mode) and st.st_size <= max_bytes:  # never a pipe or device, which can block a read
                     yield p
             except OSError:
                 continue

@@ -27,11 +27,11 @@ class Refused(ValueError):
 def parse(url):
     """(owner, repo, ref or None) of https://github.com/OWNER/REPO[.git][/tree/REF]; anything else is refused."""
     text = url.strip() if isinstance(url, str) else ""
-    if text.startswith("github.com/"):
+    if text.lower().startswith("github.com/"):
         text = "https://" + text
     u = urlsplit(text)
     parts = [p for p in u.path.split("/") if p]
-    if u.scheme != "https" or u.netloc != "github.com" or u.query or u.fragment or len(parts) < 2:
+    if u.scheme != "https" or u.netloc.lower() != "github.com" or u.query or u.fragment or len(parts) < 2:
         raise ValueError("Enter a GitHub repository link such as https://github.com/owner/repository")
     owner, repo, rest = parts[0], parts[1].removesuffix(".git"), parts[2:]
     ref = "/".join(rest[1:]) if rest[:1] == ["tree"] and len(rest) > 1 else None

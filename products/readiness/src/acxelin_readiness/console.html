@@ -269,7 +269,7 @@ function githubForm(label = "Add from GitHub") {
       h("p", {}, "A fine-grained token with read-only Contents access. It is kept on this computer, readable only by you, and sent only to api.github.com."),
       h("label", {for: "ghtoken"}, "Access token"), token,
       h("div", {class: "row", style: "margin-top:10px"}, h("button", {class: "btn quiet", onclick: () => saveToken(token.value)}, "Save token"),
-        saved ? h("button", {class: "btn quiet", onclick: () => saveToken("")}, "Remove token") : "")));
+        saved ? h("button", {class: "btn quiet small destructive", onclick: () => saveToken("")}, "Remove token") : "")));
 }
 
 const TABS = ["projects", "overview", "endpoints", "coverage", "settings"];
@@ -621,7 +621,7 @@ function projectsView() {
     if (!sure("Remove " + name + " from QReadiness? Its saved results, owners and tracking are deleted. The repository itself is not touched.")) return;
     try { const r = await call("projects/remove", {project: state.selected}); state.selected = 0; state.filter = null; state.service = null; await load(); notify("Removed " + r.removed + "."); } catch (e) {}
   };
-  main.replaceChildren(h("div", {class: "sectionhead"}, h("h1", {}, name), h("div", {class: "row"}, button, h("button", {class: "btn quiet", id: "remove", onclick: remove}, "Remove from QReadiness"))),
+  main.replaceChildren(h("div", {class: "sectionhead"}, h("h1", {}, name), h("div", {class: "row"}, button, h("button", {class: "btn quiet small destructive", id: "remove", onclick: remove}, "Remove from QReadiness"))),
     h("p", {class: "state", id: "pj-state", role: "status"}), h("div", {id: "pj-result"}));
   button.addEventListener("click", async () => {
     const running = state.projects && state.projects.running;
@@ -883,7 +883,7 @@ function ownersForm(last) {
     h("p", {}, "A CSV with a path (or pattern) column and an owner (or team) column, written as CODEOWNERS patterns; the last matching row wins. Optional columns: service (the business service), keep secret (years) (how long that data must stay secret, which ranks harvest-now risk from the next scan) and importance (critical, high, medium or low, which ranks services). It comes before this repository's CODEOWNERS file, and an owner you set on a finding comes before both."),
     h("label", {for: "ownersfile"}, "CSV file"), file,
     h("div", {class: "row", style: "margin-top:10px"}, h("button", {class: "btn quiet", onclick: use}, "Use these owners"),
-      last.owner_rules ? h("button", {class: "btn quiet", onclick: () => send("")}, "Remove them") : ""));
+      last.owner_rules ? h("button", {class: "btn quiet small destructive", onclick: () => send("")}, "Remove them") : ""));
 }
 function endpointsView() {
   const area = h("textarea", {id: "targets", placeholder: "api.example.com:443\nssh://bastion.example.com\nmqtts://broker.example.com", spellcheck: "false"}, state.targets);
