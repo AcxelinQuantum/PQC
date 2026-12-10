@@ -374,6 +374,8 @@ class CA:
     def lifetime(self, rec):
         """How long the certificate in the record's folder was issued for (397 days when its file cannot be read)."""
         try:
+            if not rec.path:  # signed from a request: no folder of ours holds its file
+                raise OSError
             cert = x509.load_pem_x509_certificate((Path(rec.path) / "cert.pem").read_bytes())
             return max(cert.not_valid_after_utc - cert.not_valid_before_utc, dt.timedelta(hours=1))
         except (OSError, ValueError):
@@ -398,8 +400,9 @@ class CA:
     def _maintain(self, renew_within, crl_days, algorithm, renew_within_hours=None):
         newest = {}
         for r in self.records():
-            if r.status == "valid" and r.kind != "ca" and r.path and (r.path not in newest or r.not_after > newest[r.path].not_after):
+            if r.kind != "ca" and r.path and (r.path not in newest or r.not_after >= newest[r.path].not_after):  # records are in issue order
                 newest[r.path] = r
+        newest = {p: r for p, r in newest.items() if r.status == "valid"}  # a folder whose newest certificate was revoked is done with
         window = dt.timedelta(days=renew_within) if renew_within is not None else dt.timedelta(hours=renew_within_hours) if renew_within_hours is not None else None
         renewed, skipped = [], []
         for r in newest.values():

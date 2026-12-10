@@ -128,3 +128,24 @@ ol.steps li{counter-increment:step;padding-top:9px;border-top:2px solid var(--ru
 ol.steps li::before{content:counter(step) "  ";font:500 12px/1 var(--mono);color:var(--muted);white-space:pre}
 ol.steps li.done{border-top-color:var(--ok);color:var(--body)}ol.steps li.done::before{color:var(--ok)}
 ol.steps li.now{border-top-color:var(--ink);color:var(--ink);font-weight:500}ol.steps li.now::before{color:var(--ink)}
+
+/* Motion: each change shows where it happened and stays short. A pulse on what just succeeded, an expansion from the element
+   clicked, a blurred crossfade when a control's label changes, a mask reveal for new content, a rubber band at a strip's end.
+   Nothing moves for people who ask for less motion. */
+@keyframes acx-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
+@keyframes acx-open{from{opacity:0;transform:translateY(-4px);clip-path:inset(0 0 100% 0)}to{opacity:1;transform:none;clip-path:inset(0 0 -20px 0)}}
+.acx-pulse{animation:acx-pulse .6s ease-out}
+details[open]>:not(summary),.expands{animation:acx-open .22s cubic-bezier(.2,.7,.3,1)}
+details>summary{transition:color .15s}
+/* Stage the focus: while a form is being filled in, the sections around it recede a little (never below readable contrast). */
+.section,ol.steps li{transition:opacity .2s}
+main:has(.form:focus-within) .section:not(:focus-within):not(:has(.form:focus-within)){opacity:.9}
+/* Fitts: the primary action is the biggest target; a destructive one is small and set apart from the others. */
+.btn:not(.small){min-height:44px;padding:0 20px}
+.btn.small{min-height:32px}
+.destructive{margin-inline-start:14px}
+.row>.destructive:only-child{margin-inline-start:0}
+@media (max-width:560px){.form .btn[type=submit]{width:100%}}
+/* Hick: rarely used choices wait behind "More options". */
+details.more{margin-top:16px}details.more>summary{color:var(--muted);font-weight:400;font-size:13.5px}details.more>summary:hover{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

@@ -9,6 +9,7 @@ import platform
 import re
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 from cryptography import x509
@@ -48,7 +49,11 @@ class Signer:
 
     @classmethod
     def load(cls, chain_path, key_path, passphrase=None):
-        key = serialization.load_pem_private_key(Path(key_path).read_bytes(), passphrase)
+        try:
+            key = serialization.load_pem_private_key(Path(key_path).read_bytes(), passphrase)
+        except TypeError:  # cryptography's word for a passphrase given to a plain key, or none for an encrypted one
+            raise ValueError(f"{key_path} is {'not ' if passphrase else ''}encrypted: "
+                             f"{'leave out --sign-key-passphrase-env' if passphrase else 'give its passphrase with --sign-key-passphrase-env'}") from None
         if not isinstance(key, tuple(ALGORITHMS.values())):
             raise ValueError(f"{key_path}: evidence is signed with ML-DSA; this is a {type(key).__name__.replace('PrivateKey', '').lstrip('_')} key")
         chain_pem = Path(chain_path).read_bytes()
@@ -124,51 +129,60 @@ def verify(data, ca_pem=None):
     except zipfile.BadZipFile:
         problem("not an evidence bundle: not a zip file")
         return r
-    with z:
-        infos = z.infolist()
-        if len(infos) > ENTRIES or sum(i.file_size for i in infos) > LIMIT:
-            problem(f"too large: over {ENTRIES} files or {LIMIT} bytes unpacked")
-            return r
-        names = [i.filename for i in infos]
-        for n in sorted(set(names)):
-            if not _safe(n):
-                problem(f"unsafe file name {n!r}: an evidence bundle holds plain names only")
-            elif names.count(n) > 1:
-                problem(f"{n} appears more than once")
-        if "manifest.json" not in names:
-            problem("no manifest.json: not an evidence bundle")
-            return r
-        manifest_bytes = z.read("manifest.json")
-        try:
-            manifest = json.loads(manifest_bytes)
-            assert manifest.get("format") in DIGESTS and isinstance(manifest.get("files"), dict)
-        except (ValueError, AssertionError, AttributeError):
-            problem(f"manifest.json is not an {FORMAT} manifest")
-            return r
-        r["product"], r["created"] = manifest.get("product"), manifest.get("created")
-        hashed = DIGESTS[manifest["format"]]
-        if manifest["format"] != FORMAT:
-            r["notes"].append(f"made by an older release ({manifest['format']}, SHA-256 file digests)")
-        for name, digest in sorted(manifest["files"].items()):
-            if name not in names:
-                problem(f"{name} is in the manifest but missing")
-            elif hashed(z.read(name)).hexdigest() != digest:
-                problem(f"{name} was changed after the bundle was made")
-            else:
-                r["files"][name] = digest
-        for name in sorted(set(names) - set(manifest["files"]) - RESERVED):
-            problem(f"{name} is not in the manifest: it was added after the bundle was made")
-        sig, pem = ("manifest.sig" in names), ("signer.pem" in names)
-        if sig != pem:
-            problem("the signature is incomplete: manifest.sig and signer.pem go together")
-        elif sig:
-            _signature(r, z.read("manifest.sig"), z.read("signer.pem"), manifest_bytes, ca_pem)
-        elif ca_pem:
-            problem("not signed, but a CA was given to check it against")
-        else:
-            r["notes"].append("not signed: anyone could have made this bundle")
+    try:
+        with z:
+            _check(r, z, ca_pem)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as e:
+        problem(f"the bundle is damaged: a file in it cannot be read ({e})")
     r["ok"] = not r["problems"]
     return r
+
+
+def _check(r, z, ca_pem):
+    """verify() for a zip that opened; a member that cannot be read (changed bytes, an unknown compression) raises."""
+    problem = r["problems"].append
+    infos = z.infolist()
+    if len(infos) > ENTRIES or sum(i.file_size for i in infos) > LIMIT:
+        problem(f"too large: over {ENTRIES} files or {LIMIT} bytes unpacked")
+        return
+    names = [i.filename for i in infos]
+    for n in sorted(set(names)):
+        if not _safe(n):
+            problem(f"unsafe file name {n!r}: an evidence bundle holds plain names only")
+        elif names.count(n) > 1:
+            problem(f"{n} appears more than once")
+    if "manifest.json" not in names:
+        problem("no manifest.json: not an evidence bundle")
+        return
+    manifest_bytes = z.read("manifest.json")
+    try:
+        manifest = json.loads(manifest_bytes)
+        assert manifest.get("format") in DIGESTS and isinstance(manifest.get("files"), dict)
+    except (ValueError, AssertionError, AttributeError):
+        problem(f"manifest.json is not an {FORMAT} manifest")
+        return
+    r["product"], r["created"] = manifest.get("product"), manifest.get("created")
+    hashed = DIGESTS[manifest["format"]]
+    if manifest["format"] != FORMAT:
+        r["notes"].append(f"made by an older release ({manifest['format']}, SHA-256 file digests)")
+    for name, digest in sorted(manifest["files"].items()):
+        if name not in names:
+            problem(f"{name} is in the manifest but missing")
+        elif hashed(z.read(name)).hexdigest() != digest:
+            problem(f"{name} was changed after the bundle was made")
+        else:
+            r["files"][name] = digest
+    for name in sorted(set(names) - set(manifest["files"]) - RESERVED):
+        problem(f"{name} is not in the manifest: it was added after the bundle was made")
+    sig, pem = ("manifest.sig" in names), ("signer.pem" in names)
+    if sig != pem:
+        problem("the signature is incomplete: manifest.sig and signer.pem go together")
+    elif sig:
+        _signature(r, z.read("manifest.sig"), z.read("signer.pem"), manifest_bytes, ca_pem)
+    elif ca_pem:
+        problem("not signed, but a CA was given to check it against")
+    else:
+        r["notes"].append("not signed: anyone could have made this bundle")
 
 
 def _signature(r, signature, chain_pem, manifest_bytes, ca_pem):

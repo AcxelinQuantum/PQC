@@ -220,6 +220,7 @@ class App:
         self.html, self.body_limit, self.limits = with_client(html), body_limit, limits or {}
         self.routes = {("GET", "/api/update"): lambda _: (200, {}), **routes}  # no update known until a product offers its Notice
         self.sessions = sessions or Sessions()
+        self.automation = None  # the token in console.token, once start() has it: /api/hello proves this console holds it
 
     def offer(self, notice):
         """Show an update.Notice in the page's corner, with its Update button."""
@@ -271,6 +272,12 @@ def serve(app, listen=("127.0.0.1", 0)):
                 return self.reply(404, {"error": "not found"})
             # Only a presented credential that is wrong counts towards the lockout, and a valid session is never locked out,
             # so requests another page can make without a credential cannot shut the real user out.
+            if method == "POST" and path == "/api/hello":
+                body = self.json_body(256)
+                nonce = body.get("nonce") if isinstance(body, dict) else None
+                if not (app.automation and isinstance(nonce, str) and 16 <= len(nonce) <= 128):
+                    return self.reply(400, {"error": "no such console"})
+                return self.reply(200, {"proof": proof(app.automation, nonce, self.server.server_address[1])})
             addr = self.client_address[0]
             locked = {"error": "too many wrong attempts; wait a minute"}
             if method == "POST" and path == "/api/session":
@@ -362,10 +369,23 @@ class AlreadyRunning(Exception):
         self.port = port
 
 
+def proof(token, nonce, port):
+    """What only the console holding `token` and listening on `port` can answer to `nonce`: bound to the port, so another program
+    on another port cannot pass on the real console's answer."""
+    return hmac.new(token.encode(), f"{nonce}:{port}".encode(), hashlib.sha384).hexdigest()
+
+
 def _ticket(port, token):
+    """A launch ticket from the console on `port`, once it has proved it holds `token`: any program can listen on a loopback port,
+    and the token goes only to this home's console."""
     import urllib.request
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ticket", b"{}", {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the token never goes through a proxy
+    nonce = secrets.token_urlsafe(32)
+    hello = urllib.request.Request(f"http://127.0.0.1:{port}/api/hello", json.dumps({"nonce": nonce}).encode(), {"Content-Type": "application/json"})
+    answer = json.loads(direct.open(hello, timeout=5).read())
+    if not (isinstance(answer, dict) and hmac.compare_digest(str(answer.get("proof")), proof(token, nonce, port))):
+        raise OSError(f"port {port} is held by another program, not this console")
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ticket", b"{}", {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     return json.loads(direct.open(req, timeout=5).read())["ticket"]
 
 
@@ -388,6 +408,7 @@ def start(app, home, port=8900, host="127.0.0.1"):
     Path(home).mkdir(parents=True, exist_ok=True)
     token = token_file.read_text().strip() if token_file.exists() else new_automation_token(token_file)
     app.sessions.tokens.add(token)
+    app.automation = token
     try:
         server = serve(app, (host, port))
     except OSError:

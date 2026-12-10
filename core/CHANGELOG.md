@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2.1.2
 
+- CA `maintain`: after a certificate was renewed in place and the new one revoked (for example after a key compromise) while the old one was still valid, `maintain` issued a fresh key and certificate into that folder; a folder whose newest certificate is revoked is now left alone. A certificate signed from a request (CSR, EST, ACME) is no longer judged by a `cert.pem` in the current folder when deciding whether it is due. Nothing to do when upgrading.
+- Console shell: motion and interaction rules every console shares. A short pulse confirms what just succeeded (`acxMotion.pulse`), a changed control label crossfades through a blur (`acxMotion.swap`), new results and alerts are revealed through a mask, opened details expand from where they were clicked, a wide table or the tabs give a little past their end and spring back, the sections around a form being filled recede slightly, primary buttons are 44 px targets and destructive ones (`.destructive`) are smaller and set apart, and rarely used options sit in `details.more`. Nothing moves with reduced motion. Nothing to do when upgrading.
 - Windows: OpenSSL library discovery skips directories on `PATH` that cannot be listed (`PermissionError`/`OSError`) instead of crashing `doctor` and TLS handshakes.
+- Consoles: `console link`, and a console starting on a busy port, sent the automation token from `console.token` to whatever
+  program held the port, so another local user listening there first could take it and use the console. The console now first
+  proves it holds the token (`POST /api/hello`, an HMAC bound to its own port, so it cannot be relayed from another port), and
+  the token goes only to it. Upgrade step: restart any console started by an older release before using `console link` with it.
+- `evidence verify` printed a traceback for a bundle whose files were changed inside the zip (a broken checksum or compressed
+  data); it now reports the bundle as damaged. `evidence create --sign-key` with an encrypted key and no passphrase, or a
+  passphrase for a plain key, says so instead of a traceback. Nothing to do when upgrading.
 
 ## 2.1.1
 

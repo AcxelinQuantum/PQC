@@ -45,3 +45,50 @@ const acxTheme = {
   },
 };
 acxTheme.apply(acxTheme.get());
+/* Motion (shell.css explains it): acxMotion.pulse(el) confirms what just succeeded, acxMotion.swap(button, label) crossfades a
+   control's label through a blur, and new results, alerts and tab panels are revealed through a mask. With reduced motion
+   the label simply changes. */
+const acxMotion = {
+  still: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  pulse(el) { if (!el || acxMotion.still()) return; el.classList.remove("acx-pulse"); void el.offsetWidth; el.classList.add("acx-pulse"); el.addEventListener("animationend", () => el.classList.remove("acx-pulse"), {once: true}); },
+  swap(el, label) {
+    if (acxMotion.still() || !el.animate) { el.textContent = label; return; }
+    el.animate([{opacity: 1, filter: "blur(0)"}, {opacity: 0, filter: "blur(4px)"}], {duration: 110, easing: "ease-in"}).onfinish = () => {
+      el.textContent = label;
+      el.animate([{opacity: 0, filter: "blur(4px)"}, {opacity: 1, filter: "blur(0)"}], {duration: 160, easing: "ease-out"});
+    };
+  },
+  reveal(el) {
+    if (acxMotion.still() || !el.animate) return;
+    const mask = "linear-gradient(to bottom,#000 40%,transparent 60%)";
+    el.animate([{maskImage: mask, webkitMaskImage: mask, maskSize: "100% 260%", webkitMaskSize: "100% 260%", maskPosition: "0 100%", webkitMaskPosition: "0 100%"},
+      {maskImage: mask, webkitMaskImage: mask, maskSize: "100% 260%", webkitMaskSize: "100% 260%", maskPosition: "0 0", webkitMaskPosition: "0 0"}], {duration: 320, easing: "cubic-bezier(.2,.7,.3,1)"});
+  },
+  /* Rubber band: a horizontal strip (tabs, a wide table) gives a little past its end and springs back. */
+  band(strip, dx) {
+    if (acxMotion.still() || strip.dataset.band) return;
+    const max = strip.scrollWidth - strip.clientWidth, x = strip.scrollLeft;
+    if (max <= 0 || !((dx < 0 && x <= 0) || (dx > 0 && x >= max - 1))) return;
+    strip.dataset.band = "1";
+    const d = Math.max(-14, Math.min(14, -dx * .25));
+    const a = [...strip.children].map((c) => c.animate([{transform: "none"}, {transform: `translateX(${d}px)`}, {transform: "none"}], {duration: 380, easing: "cubic-bezier(.3,1.6,.5,1)"}));
+    Promise.all(a.map((x) => x.finished)).finally(() => delete strip.dataset.band);
+  },
+};
+document.addEventListener("wheel", (e) => {
+  const strip = e.target.closest && e.target.closest(".tabs,.scroll");
+  const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+  if (strip && dx) acxMotion.band(strip, dx);
+}, {passive: true});
+new MutationObserver((changes) => {
+  for (const c of changes) {
+    const t = c.type === "characterData" ? c.target.parentElement : c.target;
+    if (c.type !== "childList" && !t) continue;
+    if (t && t.matches && t.matches(".msg,[role=alert]") && t.textContent) { acxMotion.reveal(t); continue; }
+    for (const n of c.addedNodes) {
+      if (n.nodeType !== 1 || !(n.matches(".result,.verdict,.ok-msg") || (t && t.matches && t.matches("[role=tabpanel]")))) continue;
+      acxMotion.reveal(n);
+      if (n.matches(".result") && n.querySelector(".ok-msg,.verdict.ok")) acxMotion.pulse(n);
+    }
+  }
+}).observe(document.body, {childList: true, subtree: true, characterData: true});
