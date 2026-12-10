@@ -117,7 +117,7 @@ def jwk_key(jwk):
             return ec.EllipticCurvePublicNumbers(_int(jwk["x"]), _int(jwk["y"]), CURVES[jwk["crv"]][0]).public_key(), {CURVES[jwk["crv"]][2]}
         if kty == "OKP" and jwk.get("crv") == "Ed25519":
             return ed25519.Ed25519PublicKey.from_public_bytes(unb64u(jwk["x"])), {"EdDSA"}
-    except (KeyError, ValueError):
+    except (KeyError, ValueError, TypeError):
         raise Problem("badPublicKey", "the account key is malformed") from None
     raise Problem("badPublicKey", "account keys must be RSA, P-256, P-384, P-521 or Ed25519")
 
@@ -208,7 +208,7 @@ class Service:
             protected = json.loads(unb64u(jws["protected"]))
             alg, sig = protected["alg"], unb64u(jws["signature"])
             if not (isinstance(protected, dict) and isinstance(protected.get("kid", ""), str) and isinstance(protected.get("jwk", {}), dict)
-                    and isinstance(jws.get("payload", ""), str)):
+                    and isinstance(jws.get("payload", ""), str) and isinstance(alg, str) and isinstance(protected.get("nonce", ""), str)):
                 raise TypeError
         except (ValueError, KeyError, TypeError, AttributeError):
             raise Problem("malformed", "the body must be a flattened JWS") from None
@@ -297,6 +297,8 @@ class Service:
             protected = json.loads(unb64u(eab["protected"]))
             kid = protected["kid"]
             inner = json.loads(unb64u(eab["payload"]))
+            if not isinstance(kid, str):
+                raise TypeError
         except (KeyError, ValueError, TypeError):
             raise Problem("malformed", "bad externalAccountBinding") from None
         with locked(self.ca.root):
@@ -324,7 +326,7 @@ class Service:
         return 200, self.account_view(aid), {}
 
     def allowed(self, value):
-        return not self.allow or any(fnmatch.fnmatch(value, pat) for pat in self.allow)
+        return not self.allow or any(fnmatch.fnmatchcase(value, pat.lower()) for pat in self.allow)  # the same on every platform
 
     def new_order(self, p, account):
         ids = p.get("identifiers")
@@ -595,7 +597,8 @@ class Service:
         o["status"] = "processing"
         try:
             values = [i["value"] for i in o["identifiers"]]
-            cert, rec = self.ca.sign(csr.public_key(), cn[0] if cn else values[0], "server", values, self.days)
+            name = cn[0] if cn else next((v for v in values if len(v) <= 64), values[0])  # a common name holds 64 characters, a DNS name 253
+            cert, rec = self.ca.sign(csr.public_key(), name, "server", values, self.days)
         except CAError as e:
             o["status"] = "ready"
             raise Problem("badCSR", f"{e}; ask for an ML-DSA key (for example certbot --csr with a CSR from `acxelin-qcertificate csr`)") from None

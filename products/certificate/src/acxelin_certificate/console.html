@@ -78,14 +78,19 @@ const field = (id, label, input, hint, mark) => {
 };
 function copyable(text, label = "Copy") {
   const b = h("button", {class: "btn quiet small", type: "button"}, label);
-  b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy"; } });
+  b.addEventListener("click", () => copyTo(b, text));
   return h("div", {class: "copyable"}, h("pre", {tabindex: "0"}, h("code", {}, text)), b);
 }
+async function copyTo(b, text) {
+  try { await navigator.clipboard.writeText(text); acxMotion.swap(b, "Copied"); acxMotion.pulse(b); } catch (e) { acxMotion.swap(b, "Select and copy"); }
+}
+const pathRow = (label, path, what) => [h("dt", {}, label), h("dd", {class: "row", style: "gap:8px"}, h("span", {class: "path"}, path),
+  h("button", {class: "btn quiet small", type: "button", "aria-label": "Copy the " + what + " path", onclick: (e) => copyTo(e.currentTarget, path)}, "Copy"))];
 // A destructive button asks once more: the first click arms it for six seconds and says so.
 function twoStep(label, aria, confirmText, run) {
-  const b = h("button", {class: "btn quiet small", type: "button", "aria-label": aria}, label);
+  const b = h("button", {class: "btn quiet small destructive", type: "button", "aria-label": aria}, label);
   let armed = false, timer;
-  const set = (a) => { armed = a; b.textContent = a ? confirmText : label; b.setAttribute("aria-label", a ? confirmText : aria); b.className = "btn small " + (a ? "danger" : "quiet"); };
+  const set = (a) => { armed = a; acxMotion.swap(b, a ? confirmText : label); b.setAttribute("aria-label", a ? confirmText : aria); b.className = "btn small destructive " + (a ? "danger" : "quiet"); };
   b.addEventListener("click", async () => {
     if (!armed) { set(true); timer = setTimeout(() => set(false), 6000); return; }
     clearTimeout(timer);
@@ -171,7 +176,7 @@ async function caView() {
     try {
       const r = await call("certificates/issue", {kind: kind.value, common_name: cn.value, names: names.value, days: Number(days.value)}, issueMsg);
       result.replaceChildren(h("div", {class: "result"}, h("p", {class: "ok-msg", style: "margin-top:0"}, "Issued " + r.common_name + "."),
-        h("dl", {class: "kv"}, h("dt", {}, "Certificate"), h("dd", {class: "path"}, r.chain), h("dt", {}, "Key"), h("dd", {class: "path"}, r.key)),
+        h("dl", {class: "kv"}, ...pathRow("Certificate", r.chain, "certificate"), ...pathRow("Key", r.key, "key")),
         r.kind === "server" ? h("p", {style: "margin:10px 0 0"}, "Point the service at these two files: QGuard's service form, nginx, Apache, HAProxy or PostgreSQL. Or download them from the list below.")
           : h("p", {style: "margin:10px 0 0"}, "Give the partner or device these two files, or download them from the list below.")));
       const was = state.run && state.run.open;
@@ -191,12 +196,13 @@ async function caView() {
       h("p", {class: "legend", style: "margin-top:0"}, "For a service (QGuard, a web server, a database) or for a person, device or partner who must prove who they are."),
       ...field("kind", "Certificate for", kind, "A service proves its address to clients; a person, device or partner proves who they are to a service that asks for a client certificate."),
       ...field("cn", "Name", cn, "For a service, its address, such as web.example.com. For a person, device or partner, a name you will recognise in the list and in the service's logs.", "Required"),
-      ...field("names", "Other addresses (one per line, optional)", names, "Other names or IP addresses clients use to reach the same service. Leave empty for a person, device or partner."),
-      ...field("days", "Valid for (days)", days, "397 days (about 13 months) is the usual limit for a server certificate; Renew what expires soon replaces it before then. At most 3650.", "Default 397"),
+      h("details", {class: "more"}, h("summary", {}, "More options: other addresses, how long it lasts"),
+        ...field("names", "Other addresses (one per line, optional)", names, "Other names or IP addresses clients use to reach the same service. Leave empty for a person, device or partner."),
+        ...field("days", "Valid for (days)", days, "397 days (about 13 months) is the usual limit for a server certificate; Renew what expires soon replaces it before then. At most 3650.", "Default 397")),
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Issue certificate")), issueMsg, result),
     h("div", {id: "cert-list", class: "section"}),
     h("section", {class: "section", "aria-labelledby": "rev-h"}, h("h2", {id: "rev-h"}, "Revocation list"),
-      h("p", {class: "legend", style: "margin-top:0"}, "Services that ask for client certificates refuse the revoked ones listed here. Give them crl.pem from the authority's folder, or let them fetch it (`acxelin-qcertificate publish`)."),
+      h("p", {class: "legend", style: "margin-top:0"}, ...acxText("Services that ask for client certificates refuse the revoked ones listed here. Give them crl.pem from the authority's folder, or let them fetch it (`acxelin-qcertificate publish`).")),
       crlLine, h("div", {class: "row"}, refreshCrl, maintain), revMsg),
     h("div", {id: "activity", class: "section"}));
   await paintCerts();
@@ -221,7 +227,7 @@ async function paintCerts() {
 }
 function certRow(c) {
   const acts = h("div", {class: "row inline-acts"});
-  const downloads = h("div", {class: "row inline-acts downloads", hidden: true});
+  const downloads = h("div", {class: "row inline-acts downloads expands", hidden: true});
   const dl = (label, body) => h("button", {class: "btn quiet small", type: "button", onclick: async () => {
     try { say(""); await acx.download("certificates/download", {serial: c.serial, ...body}); state.status = await call("status"); const act = $("#activity"); if (act) act.replaceWith(activityList(state.status.activity || [])); }
     catch (e) { say(e.message); } }}, label);
@@ -283,10 +289,10 @@ function enrolSection() {
       ...field("t-kind", "Enrols as", kind), ...field("t-hours", "Token lasts (hours)", hours, "Shorter is safer: the token works once, and only until then. At most 720 (30 days).", "Default 24"),
       h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn", type: "submit"}, "Create a one-time token")), msg, out),
     h("div", {id: "token-list"}),
-    h("h3", {style: "margin-top:26px"}, "ACME account keys"),
-    h("p", {class: "legend", style: "margin-top:0"}, "For ACME clients such as certbot, when the ACME service requires an account key (acxelin-qcertificate acme --require-eab)."),
-    h("form", {class: "form", onsubmit: makeEab}, ...field("eab-note", "What it is for", note, "A note so you recognise the key in the list later, such as the client and the server it runs on.", "Optional"), h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn quiet", type: "submit"}, "Create an account key")), eabMsg, eabOut),
-    h("div", {id: "eab-list"}));
+    h("details", {class: "more", style: "margin-top:26px"}, h("summary", {}, "ACME account keys, for certbot and other ACME clients"),
+      h("p", {class: "legend"}, ...acxText("Needed only when the ACME service requires an account key (`acxelin-qcertificate acme --require-eab`).")),
+      h("form", {class: "form", onsubmit: makeEab}, ...field("eab-note", "What it is for", note, "A note so you recognise the key in the list later, such as the client and the server it runs on.", "Optional"), h("div", {class: "row", style: "margin-top:16px"}, h("button", {class: "btn quiet", type: "submit"}, "Create an account key")), eabMsg, eabOut),
+      h("div", {id: "eab-list"})));
 }
 async function paintEnrolment() {
   let d; try { d = await call("enrollment"); } catch (e) { return; }
@@ -305,8 +311,8 @@ function authoritySection(a) {
   return h("section", {class: "section", "aria-labelledby": "auth-h"}, h("h2", {id: "auth-h"}, "The authority"),
     h("p", {class: "legend", style: "margin-top:0"}, "Clients that should trust your services need the CA certificate. Keep the authority's folder backed up and its passphrase in your password manager."),
     h("dl", {class: "kv", style: "margin-top:10px"}, h("dt", {}, "Name"), h("dd", {}, a.name), h("dt", {}, "Signature"), h("dd", {}, a.algorithm + " (post-quantum)"),
-      h("dt", {}, "Valid until"), h("dd", {}, day(a.not_after)), h("dt", {}, "Key"), h("dd", {}, a.encrypted ? (a.unlocked ? "Protected by a passphrase, unlocked" : "Protected by a passphrase, locked") : "Not protected by a passphrase"),
-      h("dt", {}, "Folder"), h("dd", {class: "path"}, a.folder), h("dt", {}, "Fingerprint (SHA-256)"), h("dd", {class: "path"}, a.fingerprint)),
+      h("dt", {}, "Valid until"), h("dd", {}, day(a.not_after)), h("dt", {}, "Key"), h("dd", {}, a.external_signer ? "Held by an external signer (KMS, HSM or signing command)" : a.encrypted ? (a.unlocked ? "Protected by a passphrase, unlocked" : "Protected by a passphrase, locked") : "Not protected by a passphrase"),
+      h("dt", {}, "Folder"), h("dd", {class: "path"}, a.folder), h("dt", {}, "Fingerprint (SHA-384)"), h("dd", {class: "path"}, a.fingerprint_sha384)),
     acts, msg);
 }
 
@@ -338,7 +344,7 @@ async function settingsView() {
 }
 
 async function load() {
-  try { state.status = await call("status"); state.run = await acxFirstRun.get(); } catch (e) { return signedOut(); }
+  try { state.status = await call("status"); state.run = await acxFirstRun.get(); } catch (e) { return e.status === 401 ? signedOut() : $("#app").replaceChildren(); }
   if (!state.status.configured) return createCa();
   if (state.status.encrypted && !state.status.unlocked) return unlock();
   shell();

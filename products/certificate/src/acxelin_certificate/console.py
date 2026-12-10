@@ -12,6 +12,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import threading
 import time
 import zipfile
@@ -23,7 +24,7 @@ from acxelin_core import shell, tls, update
 from acxelin_core.files import append
 from acxelin_core.firstrun import FirstRun, Step
 from acxelin_core.http import explain
-from acxelin_core.pki import CA, CAError, encrypted, est
+from acxelin_core.pki import CA, CAError, encrypted, est, locked
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import NameOID
@@ -125,14 +126,14 @@ class CertificateConsole:
             return 200, {"configured": False}
         ca = CA(self.ca_dir)
         rows = ca.records()
-        soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)).isoformat()
+        current = dt.datetime.now(dt.timezone.utc)
         ext = self._external_signer()
         enc = False if ext else encrypted(self.ca_dir / "ca.key")
         crl, crl_damaged = self._crl()
         return 200, {"configured": True, "home": str(self.home), "name": next((str(a.value) for a in ca.cert.subject if a.oid == NameOID.COMMON_NAME), ""), "algorithm": ca.algorithm,
                      "external_signer": ext, "encrypted": enc, "unlocked": bool(self.passphrase) or not enc, "crl": crl, "crl_damaged": crl_damaged,
-                     "counts": {"valid": sum(r.status == "valid" for r in rows), "revoked": sum(r.status == "revoked" for r in rows),
-                                "expiring": sum(r.status == "valid" and r.not_after < soon for r in rows)}, "activity": self.activity()}
+                     "counts": {"valid": sum(r.status == "valid" and dt.datetime.fromisoformat(r.not_after) > current for r in rows), "revoked": sum(r.status == "revoked" for r in rows),
+                                "expiring": len(ca.expiring(30, current=True))}, "activity": self.activity()}
 
     @task
     def create(self, body):
@@ -232,16 +233,17 @@ class CertificateConsole:
     @task
     def renew(self, body):
         ca = self._ca()
-        r = self._record(ca, body)
-        if not r.path:
-            raise ValueError("this certificate was signed from a request (CSR, EST or ACME); its key is with whoever asked for it, so renew it there")
-        current = self._files(r)[0]
-        if current != r.serial:
-            raise ValueError(f"{r.common_name}'s folder already holds a newer certificate ({current}); renew that one")
-        if encrypted(Path(r.path) / "key.pem"):
-            raise ValueError(f"{r.common_name}'s key is encrypted with a passphrase the console does not hold: renew it with "
-                             "`acxelin-qcertificate renew --key-passphrase-env`, so the new key is encrypted too")
-        _, new = ca.renew(r.serial, out=r.path)
+        with locked(ca.root):  # checked and renewed in one step: a second click or `maintain` cannot renew the folder twice
+            r = self._record(ca, body)
+            if not r.path:
+                raise ValueError("this certificate was signed from a request (CSR, EST or ACME); its key is with whoever asked for it, so renew it there")
+            current = self._files(r)[0]
+            if current != r.serial:
+                raise ValueError(f"{r.common_name}'s folder already holds a newer certificate ({current}); renew that one")
+            if encrypted(Path(r.path) / "key.pem"):
+                raise ValueError(f"{r.common_name}'s key is encrypted with a passphrase the console does not hold: renew it with "
+                                 "`acxelin-qcertificate renew --key-passphrase-env`, so the new key is encrypted too")
+            _, new = ca.renew(r.serial, out=r.path)
         self.audit("renew", {"serial": r.serial, "new_serial": new.serial, "common_name": r.common_name})
         return 200, {"renewed": r.serial, "serial": new.serial, "not_after": new.not_after}
 
@@ -314,8 +316,9 @@ class CertificateConsole:
             raise ValueError("A token lasts 1 to 720 hours")
         token = est.create_token(CA(self.ca_dir), cn, kind, names, hours)
         self.audit("token", {"common_name": cn, "kind": kind, "id": token.split(".")[0]})
+        q = shlex.quote(cn)  # 'Alice Smith' stays one argument in sh and PowerShell
         return 200, {"token": token, "expires_hours": hours, "common_name": cn,
-                     "command": f"set ACXELIN_TLS_ENROLL_TOKEN to the token, then: acxelin-qcertificate enroll https://CA-ADDRESS:9443 --cn {cn} --out {cn} --ca ca.crt"}
+                     "command": f"set ACXELIN_TLS_ENROLL_TOKEN to the token, then: acxelin-qcertificate enroll https://CA-ADDRESS:9443 --cn {q} --out {q} --ca ca.crt"}
 
     @task
     def create_eab(self, body):

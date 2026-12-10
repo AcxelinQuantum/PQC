@@ -262,3 +262,53 @@ def test_a_first_time_customer_is_told_each_step_and_the_first_certificate_finis
     assert steps.locator("[aria-current=step]").inner_text() == "Issue your first certificate"
     issue(page, "web.example.invalid")
     page.get_by_text("Getting started is done").wait_for()
+
+
+def test_each_issued_file_path_has_a_copy_button_that_confirms(browser, console):
+    ctx = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+    page = ctx.new_page()
+    try:
+        app, base, home = console
+        open_console(page, console)
+        create_ca(page)
+        issue(page, "web.example.invalid")
+        folder = next((home / "issued").iterdir())
+        copy = page.get_by_role("button", name="Copy the certificate path")
+        copy.click()
+        page.get_by_role("button", name="Copy the certificate path").get_by_text("Copied").wait_for()
+        assert page.evaluate("navigator.clipboard.readText()") == str(folder / "chain.pem")
+        page.get_by_role("button", name="Copy the key path").click()
+        assert page.evaluate("navigator.clipboard.readText()") == str(folder / "key.pem")
+    finally:
+        ctx.close()
+
+
+def test_the_authority_shows_its_sha384_fingerprint_and_commands_show_as_code(page, console):
+    open_console(page, console)
+    create_ca(page)
+    assert "`" not in page.inner_text("#panel")
+    assert page.locator("#panel code", has_text="acxelin-qcertificate publish").count() == 1
+    tab(page, "Authority")
+    page.get_by_text("Fingerprint (SHA-384)").wait_for()
+    shown = page.locator("dt:text-is('Fingerprint (SHA-384)') + dd").inner_text()
+    assert len(shown) == 96 and shown == page.evaluate("acx.api('authority').then((a) => a.fingerprint_sha384)")
+    assert "SHA-256" not in page.inner_text("#panel")
+
+
+def test_a_server_error_at_start_is_shown_not_called_an_expired_link(page, console):
+    page.route("**/api/status", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error": "the console hit an unexpected error; try again"}'))
+    open_console(page, console)
+    page.get_by_text("the console hit an unexpected error").first.wait_for()
+    assert page.get_by_role("heading", name="This link has expired").count() == 0
+
+
+def test_rarely_used_issue_options_wait_behind_more_options(page, console):
+    app, base, home = console
+    open_console(page, console)
+    create_ca(page)
+    assert not page.get_by_label("Valid for (days)").is_visible()
+    page.get_by_text("More options").first.click()
+    page.get_by_label("Valid for (days)").fill("30")
+    issue(page, "short.example.invalid")
+    tab(page, "Enrolment")
+    assert not page.get_by_label("What it is for").is_visible(), "ACME account keys are folded away"

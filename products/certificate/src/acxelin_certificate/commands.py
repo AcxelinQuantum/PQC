@@ -196,6 +196,8 @@ def cmd_enroll(a):
         token = a.token or os.environ.get("ACXELIN_TLS_ENROLL_TOKEN")
     if not (token and a.common_name):
         raise CAError("first enrollment needs the token (ACXELIN_TLS_ENROLL_TOKEN, or --token) and --cn (renewal needs --renew FOLDER)")
+    if (Path(a.out) / "key.pem").exists():  # before fetching the CA, which would replace the ca.crt that folder renews with
+        raise CAError(f"{a.out} already holds a key; renew it with `enroll URL --renew {a.out}`, or choose another --out")
     ca = a.ca
     if not ca:
         if not a.ca_fingerprint:

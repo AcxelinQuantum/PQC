@@ -68,10 +68,11 @@ def ca(root):
         if r.status == "valid" and r.kind != "ca":
             key = r.path or r.serial
             latest[key] = max(latest.get(key, r), r, key=lambda x: x.not_after)
-    soon = [r for r in latest.values() if c.due(r)]
+    # one signed from a request has no folder here: core's lifetime() would read cert.pem in the current folder instead
+    soon = [r for r in latest.values() if (c.due(r) if r.path else c.remaining(r) < dt.timedelta(days=30))]
     out.append(("warn", f"{len(soon)} certificate(s) are due for renewal: {', '.join(r.common_name for r in soon[:5])} "
                         "(acxelin-qcertificate maintain renews them)") if soon else ("ok", "no certificate is due for renewal"))
-    shortest = min((c.lifetime(r) for r in latest.values()), default=None)
+    shortest = min((c.lifetime(r) for r in latest.values() if r.path), default=None)
     if shortest is not None and shortest < dt.timedelta(days=30):
         hours = shortest.total_seconds() / 3600 / 3
         out.append(("ok", f"the shortest-lived certificate lasts {shortest.total_seconds() / 3600:g} hours: run `acxelin-qcertificate maintain` at least every {hours:g} hours or it expires"))
