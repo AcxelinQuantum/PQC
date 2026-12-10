@@ -93,7 +93,7 @@ def qguard(browser, tmp):
         time.sleep(0.3)
     server, base = serve(app, home)
     try:
-        page = browser.new_page(viewport=SIZE)
+        page = browser.new_page(viewport=SIZE, reduced_motion="reduce")
         page.goto(f"{base}/#{app.sessions.ticket()}")
         page.get_by_role("tab", name="Overview").click()
         page.get_by_text("Nothing needs your attention").wait_for()
@@ -122,7 +122,7 @@ def qcertificate(browser, tmp):
     app.routes[("POST", "/api/first-run")]({"action": "close"})
     server, base = serve(app, home)
     try:
-        page = browser.new_page(viewport=SIZE)
+        page = browser.new_page(viewport=SIZE, reduced_motion="reduce")
         page.goto(f"{base}/#{app.sessions.ticket()}")
         page.get_by_role("heading", name="Issued certificates").wait_for()
         page.wait_for_timeout(500)
@@ -146,7 +146,7 @@ def qvpn(browser, tmp):
         call("/api/people/invite", {"name": person, "hours": 72})
     server, base = serve(app, home)
     try:
-        page = browser.new_page(viewport=SIZE)
+        page = browser.new_page(viewport=SIZE, reduced_motion="reduce")
         page.goto(f"{base}/#{app.sessions.ticket()}")
         page.get_by_role("tab", name="People").click()
         page.get_by_text("alice").first.wait_for()
@@ -161,7 +161,7 @@ def qvpn(browser, tmp):
     server = va.serve(window)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        page = browser.new_page(viewport=SIZE)
+        page = browser.new_page(viewport=SIZE, reduced_motion="reduce")
         page.goto(f"http://127.0.0.1:{server.server_address[1]}/#{window.ticket()}")
         page.wait_for_timeout(1500)
         save(page, "qvpn-app.png", clip={"x": 150, "y": 0, "width": 980, "height": 460})  # the window, not the empty page under it
@@ -184,7 +184,7 @@ def qreadiness(browser, tmp):
     app.routes[("POST", "/api/first-run")]({"action": "close"})  # the guided first run is done: the picture is the scanned project
     server, base = serve(app, home)
     try:
-        page = browser.new_page(viewport=SIZE)
+        page = browser.new_page(viewport=SIZE, reduced_motion="reduce")
         page.goto(f"{base}/#{app.sessions.ticket()}")
         page.get_by_text("to fix now").first.wait_for(timeout=60000)
         page.wait_for_timeout(800)
