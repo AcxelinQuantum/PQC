@@ -340,3 +340,22 @@ def test_a_first_time_customer_is_told_each_step_what_to_enter_and_what_comes_ne
     assert steps.locator("[aria-current=step]").inner_text() == "Start QGuard and check it"
     start = page.get_by_role("button", name="Start QGuard on this computer")
     assert start.bounding_box()["y"] < page.get_by_role("heading", name=f"intranet.example.com:{port}").bounding_box()["y"], "the next step comes first"
+
+
+def test_cnsa2_only_waits_behind_more_options_and_is_saved_from_there(page, console, web_app):
+    open_console(page, console)
+    first_screen(page)
+    page.get_by_label("Internal app or API").check()
+    assert not page.get_by_label("CNSA 2.0 only", exact=False).is_visible(), "one recommended path first"
+    page.get_by_text("More options").first.click()
+    page.get_by_label("CNSA 2.0 only", exact=False).check()
+    assert "policy cnsa2" in page.locator("#service-form").inner_text()
+    page.get_by_label("Address people use").fill("api.example.invalid")
+    cert, key = certificate(console, "api.example.invalid")
+    page.get_by_label("Post-quantum certificate (full chain)", exact=True).fill(cert)
+    page.get_by_label("Post-quantum key", exact=True).fill(key)
+    page.get_by_label("Port", exact=True).fill(str(free_port()))
+    page.get_by_label("Where it runs now").fill(web_app)
+    page.get_by_role("button", name="Protect service").click()
+    page.get_by_text("api.example.invalid").first.wait_for()
+    assert [s["policy"] for s in page.evaluate("acx.api('services').then((d) => d.services)")] == ["cnsa2"]

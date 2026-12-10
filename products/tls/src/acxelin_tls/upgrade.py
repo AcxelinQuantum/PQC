@@ -172,26 +172,46 @@ def parse_ss(out):
 
 
 def parse_netstat(net, tasks):
-    """(host, port, process) from `netstat -ano -p tcp` and `tasklist /fo csv /nh` (Windows)."""
+    """(host, port, process) from `netstat -ano -p tcp` and `tasklist /fo csv /nh` (Windows). The state is in the system's language
+    (ABHÖREN in German), so a listener is told by its remote port 0."""
     names = {row[1]: Path(row[0]).stem for row in (re.findall(r'"([^"]*)"', line) for line in tasks.splitlines()) if len(row) > 1}
     found = {}
     for line in net.splitlines():
         parts = line.split()
-        if len(parts) == 5 and parts[0] == "TCP" and parts[3] == "LISTENING":
+        if len(parts) == 5 and parts[0] == "TCP" and parts[2].endswith(":0"):
             host, _, port = parts[1].rpartition(":")
             if port.isdigit():
                 found.setdefault(int(port), (local(host.strip("[]")), int(port), names.get(parts[4], "?")))
     return list(found.values())
 
 
-def listening():
-    def out(args):
-        return subprocess.run(args, capture_output=True, text=True, timeout=30).stdout
-    if os.name == "nt":
+def parse_lsof(out):
+    """(host, port, process) from `lsof -nP -iTCP -sTCP:LISTEN -Fpcn` (macOS, or Linux without ss): a p line starts each process,
+    its c line names it, and each n line is one listening address."""
+    found, proc = {}, "?"
+    for line in out.splitlines():
+        if line[:1] == "c":
+            proc = line[1:]
+        elif line[:1] == "p":
+            proc = "?"
+        elif line[:1] == "n":
+            host, _, port = line[1:].rpartition(":")
+            if port.isdigit():
+                found.setdefault(int(port), (local(host.strip("[]")), int(port), proc))
+    return list(found.values())
+
+
+def listening(windows=os.name == "nt"):
+    def out(args):  # Windows tools answer in the console's code page
+        return subprocess.run(args, capture_output=True, timeout=30).stdout.decode("oem" if windows else "utf-8", "replace")
+    if windows:
         return parse_netstat(out(["netstat", "-ano", "-p", "tcp"]), out(["tasklist", "/fo", "csv", "/nh"]))
     if shutil.which("ss"):
         return parse_ss(out(["ss", "-ltnpH"]))
-    raise ValueError("cannot list listening services here: `ss` (Linux) is missing; name the server instead, e.g. `upgrade nginx`")
+    if shutil.which("lsof"):  # macOS; without root it sees only this user's processes
+        return parse_lsof(out(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]))
+    raise ValueError("cannot list listening services here: neither `ss` (Linux) nor `lsof` (macOS) is installed; name the server "
+                     "instead, e.g. `upgrade nginx`")
 
 
 def _open(host, port, starttls):
@@ -379,10 +399,11 @@ def fix(server, apply=False, rollback=False, run=None, check=live_group, backups
         return "\n".join(lines)
     originals = {p: Path(p).read_bytes() for p, (new, cs) in edits.items() if cs}
     store.mkdir(parents=True, exist_ok=True)
-    saved = {}
-    for i, (p, data) in enumerate(originals.items(), 1):
-        saved[p] = f"{i}{Path(p).suffix or '.conf'}"
-        (store / saved[p]).write_bytes(data)
+    saved = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}  # an earlier --apply's backups are kept
+    for p, data in originals.items():
+        if p not in saved:  # a file changed before keeps its backup from before the first change
+            saved[p] = f"{len(saved) + 1}{Path(p).suffix or '.conf'}"
+            (store / saved[p]).write_bytes(data)
     manifest.write_text(json.dumps(saved, indent=1), encoding="utf-8")
     for p, (new, cs) in edits.items():
         if cs:

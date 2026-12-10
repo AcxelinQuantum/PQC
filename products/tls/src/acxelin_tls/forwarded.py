@@ -14,6 +14,7 @@ TOKEN = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 REQUEST = re.compile(rb"(" + TOKEN.pattern + rb") (\S+) HTTP/1\.([01])")
 CHUNK = re.compile(rb"[0-9A-Fa-f]{1,16}")
 STATUS = re.compile(rb"HTTP/1\.[01] (\d{3})")
+BARE = re.compile(rb"[\r\n\0]")  # a lone CR or LF, or a NUL, inside a line: some servers end the line there
 STRIP = {b"forwarded", b"x-forwarded-for", b"x-forwarded-proto", b"x-forwarded-host", b"x-real-ip"}
 REASONS = {400: b"Bad Request", 431: b"Request Header Fields Too Large"}
 
@@ -165,7 +166,7 @@ class Forwarder:
             return False
         line, self.buf = self.buf[:end], self.buf[end + 2:]
         size = line.split(b";", 1)[0]
-        if not CHUNK.fullmatch(size) or b"\n" in line:
+        if not CHUNK.fullmatch(size) or BARE.search(line):
             raise Refused(400, "a chunk size is not a hexadecimal number")
         out += line + b"\r\n"
         self.left = int(size, 16)
@@ -202,7 +203,7 @@ class Forwarder:
             self.state = "head"
             return True
         name, sep, _ = line.partition(b":")
-        if not sep or not TOKEN.fullmatch(name) or b"\n" in line:
+        if not sep or not TOKEN.fullmatch(name) or BARE.search(line):
             raise Refused(400, "a trailer is malformed")
         if name.lower() not in STRIP:
             out += line + b"\r\n"

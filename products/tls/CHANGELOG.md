@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Console, bundles, CLI and docs: QGuard's service form strips surrounding quotes from pasted Windows paths and validates that `cert`, `key`, `client_ca` and `client_crl` are valid matching PEM files (and rejects unconfigured encrypted keys) before saving `edge.toml`; damaged `edges.json` no longer breaks Settings; `bundle` accepts IP address SANs and verifies that `--key` exists and matches `--cert`; `update` honours `ACXELIN_TLS_HOME`; `evidence` closes its TLS context after handshakes; Dockerfile exposes console port 8902; `README.md` removes the outdated "does not serve HTTP/2" statement and `docs/manual.md` updates Windows `install.cmd`/OpenSSL instructions and removes the stale CA-key troubleshooting row. No upgrade action required.
-- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
-
 ## 3.0.0
 
 - **The certificate authority is its own product now: Acxelin QCertificate** (`acxelin-qcertificate`, released as
@@ -24,6 +19,22 @@
   2. In scripts and scheduled jobs, replace `acxelin-qguard ca` with `acxelin-qcertificate`; on Linux, replace the
      `acxelin-tls-maintain` and `acxelin-tls-acme-renew@` units with QCertificate's (its CHANGELOG).
   3. `bundle` commands gain `--cert` and `--key`. Services the console already protects keep their certificates; nothing to do.
+- Console: CNSA 2.0 only waits behind More options in the service form (it opens there for a service that already uses it); Remove and Stop QGuard are set apart from the other actions; copied commands confirm with a pulse. Needs acxelin-core 2.1.2. Nothing to do when upgrading.
+- Console, bundles, CLI and docs: QGuard's service form strips surrounding quotes from pasted Windows paths and validates that `cert`, `key`, `client_ca` and `client_crl` are valid matching PEM files (and rejects unconfigured encrypted keys) before saving `edge.toml`; damaged `edges.json` no longer breaks Settings; `bundle` accepts IP address SANs and verifies that `--key` exists and matches `--cert`; `update` honours `ACXELIN_TLS_HOME`; `evidence` closes its TLS context after handshakes; Dockerfile exposes console port 8902; `README.md` removes the outdated "does not serve HTTP/2" statement and `docs/manual.md` updates Windows `install.cmd`/OpenSSL instructions and removes the stale CA-key troubleshooting row. No upgrade action required.
+- Settings: an `[edge]` table where `[[edge]]` belongs, or `metrics = "HOST:PORT"` where a `[metrics]` table belongs, gave a
+  traceback in `edge`, `doctor --config` and the console; it is now refused in one sentence. `doctor --config` no longer prints
+  "edge configuration loads" above FAIL lines for missing files.
+- `ocsp_staple`: after a certificate was renewed in place, the edge kept stapling the answer about the old certificate to the
+  new one, and refused the refreshed answer as being for another certificate until it was restarted; a reload now follows the
+  renewed certificate.
+- `forwarded_headers`: a bare CR or a NUL inside a chunk size line or a trailer is refused with 400, as it already was in the
+  headers; some servers end a line at a bare CR, and the edge and the app would then disagree on where a request ends.
+- `upgrade`: on Windows in another language (netstat says ABHÖREN, not LISTENING) no listening service was found, and process
+  names outside the console's code page could stop the scan; listeners are now told by their remote port 0 and read in the
+  console's code page. Without `ss` (macOS) the listening services come from `lsof` (tested with captured `lsof -F` output, not
+  run on macOS; without root it sees only the current user's processes). A second `--apply` that changed other files replaced
+  the first one's backups, so `--rollback` left the first files changed; backups now accumulate until `--rollback`. No upgrade action required.
+- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
 
 ## 2.1.1
 

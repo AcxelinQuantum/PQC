@@ -198,7 +198,9 @@ class Edge:
             served = policies.policy("transition" if r.shadow else r.policy)  # shadow serves everyone and only reports
             def make():
                 ctx = tls.server_context(served, r.cert, r.key, r.ca or None, r.require_client_cert, r.passphrase(), fallback=fallback)
-                if self.staple:
+                if r.ocsp_staple:  # a renewed certificate needs answers about itself, not the one it replaced
+                    if self.server:
+                        self.staple = self._staple_follower(r)
                     ctx.set_staple(self.staple)
                 if r.http2:
                     ctx.set_alpn(["h2"])
@@ -391,6 +393,10 @@ def render_config(routes, metrics):
 def load_config(path):
     """Read and check [[edge]] routes from a TOML file."""
     doc = read_toml(path)
+    if not (isinstance(doc.get("edge", []), list) and all(isinstance(e, dict) for e in doc.get("edge", []))):
+        raise ValueError(f"{path}: each route is an [[edge]] table (two brackets), with its settings on the lines below it")
+    if not isinstance(doc.get("metrics", {}), dict):
+        raise ValueError(f'{path}: metrics is a [metrics] table with listen = "HOST:PORT" below it')
     routes, here = [], Path(path).resolve().parent
     files = ("cert", "key", "ca", "crl", "fallback_cert", "fallback_key", "ocsp_staple")
     for i, e in enumerate(doc.get("edge", [])):  # relative paths are relative to the file, not to wherever the edge was started

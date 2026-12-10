@@ -78,14 +78,14 @@ const field = (id, label, input, hint, mark) => {
 };
 function copyable(text, label = "Copy") {
   const b = h("button", {class: "btn quiet small", type: "button"}, label);
-  b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy"; } });
+  b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); acxMotion.swap(b, "Copied"); acxMotion.pulse(b); } catch (e) { acxMotion.swap(b, "Select and copy"); } });
   return h("div", {class: "copyable"}, h("pre", {tabindex: "0"}, h("code", {}, text)), b);
 }
 // A destructive button asks once more: the first click arms it for six seconds and says so.
 function twoStep(label, aria, confirmText, run) {
   const b = h("button", {class: "btn quiet small", type: "button", "aria-label": aria}, label);
   let armed = false, timer;
-  const set = (a) => { armed = a; b.textContent = a ? confirmText : label; b.setAttribute("aria-label", a ? confirmText : aria); b.className = "btn small " + (a ? "danger" : "quiet"); };
+  const set = (a) => { armed = a; acxMotion.swap(b, a ? confirmText : label); b.setAttribute("aria-label", a ? confirmText : aria); b.classList.toggle("danger", a); b.classList.toggle("quiet", !a); };
   b.addEventListener("click", async () => {
     if (!armed) { set(true); timer = setTimeout(() => set(false), 6000); return; }
     clearTimeout(timer);
@@ -254,7 +254,7 @@ function serviceItem(s, running) {
     else if (s.policy !== "transition") acts.append(twoStep("Watch only", "Watch only " + s.host, "Confirm: allow conventional TLS without changing client-certificate requirements", async () => { state.services = await call("services/watch", service); servicesView(); }));
     acts.append(h("button", {class: "btn quiet small", type: "button", "aria-label": "Edit " + s.host, onclick: () => { state.editing = s.name; servicesView(); $("#service-form") && $("#service-form").scrollIntoView(); }}, "Edit"));
   }
-  acts.append(twoStep("Remove", "Remove " + s.name, "Confirm remove " + s.name, async () => { state.services = await call("services/remove", service); servicesView(); }));
+  acts.append(Object.assign(twoStep("Remove", "Remove " + s.name, "Confirm remove " + s.name, async () => { state.services = await call("services/remove", service); servicesView(); }), {className: "btn quiet small destructive"}));
   const reasons = s.status && Object.keys(s.status.reasons || {}).length ? h("p", {class: "legend"}, "Why they would be refused: " + Object.entries(s.status.reasons).map(([r, n]) => r + " (" + n + ")").join("; ")) : "";
   return h("section", {class: "svc", "aria-labelledby": "svc-" + s.name},
     h("div", {class: "row", style: "justify-content:space-between"}, h("h2", {id: "svc-" + s.name}, s.host ? s.host + ":" + s.port : s.name), pill(s)),
@@ -302,12 +302,12 @@ function serviceForm(editing, first) {
     h("p", {class: "legend"}, "Use the certificate that existing clients already trust. Supply its full chain and matching key to support clients that cannot verify ML-DSA. Conventional key exchange is allowed in transition and watch mode."),
     ...field("s-pub", "Full chain file (optional)", pub, "The certificate your website uses today, as a PEM file on this computer. With Let's Encrypt (certbot) it is fullchain.pem in /etc/letsencrypt/live/YOUR-NAME/."),
     ...field("s-pubkey", "Its key file", pubKey, "The private key that goes with it, such as privkey.pem in the same folder. QGuard reads it where it is; it is not copied.", "Needed with a full chain"));
-  const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching (recommended): prefer post-quantum key exchange and allow conventional TLS. Clients still need to trust the server certificate. Turn on enforcement after checking your clients.")),
-    h("label", {class: "check", for: "s-cnsa2", style: "margin-top:10px"}, only, h("span", {}, "CNSA 2.0 only: let in only ML-KEM-1024 with AES-256, as NSA's CNSA 2.0 requires. Leave it off to also let in clients that use a hybrid such as X25519MLKEM768, which most current software offers.")));
+  const watchBox = h("div", {}, h("label", {class: "check", for: "s-watch", style: "margin-top:18px"}, watch, h("span", {}, "Start by watching (recommended): prefer post-quantum key exchange and allow conventional TLS. Clients still need to trust the server certificate. Turn on enforcement after checking your clients.")));
+  const onlyChoice = h("label", {class: "check", for: "s-cnsa2", style: "margin-top:10px"}, only, h("span", {}, "CNSA 2.0 only: let in only ML-KEM-1024 with AES-256, as NSA's CNSA 2.0 requires. Leave it off to also let in clients that use a hybrid such as X25519MLKEM768, which most current software offers."));
   const tech = h("p", {class: "legend"});
   const EXAMPLE = {website: "shop.example.com", app: "api.example.com", partner: "partners.example.com", tcp: "db.example.com"};
   function sync() {
-    publicBox.hidden = kind !== "website" && !watch.checked; watchBox.hidden = kind === "website"; host.placeholder = EXAMPLE[kind];
+    publicBox.hidden = kind !== "website" && !watch.checked; watchBox.hidden = onlyChoice.hidden = kind === "website"; host.placeholder = EXAMPLE[kind];
     publicBox.querySelector("#s-cert-title").textContent = kind === "website" ? "Public certificate for browsers" : "Existing server certificate (optional)";
     mtlsChoice.hidden = kind !== "partner" && !mtls.checked && !(editing && editing.mtls); mtlsBox.hidden = !mtls.checked;
     tech.textContent = "Settings written: policy " + (kind === "website" ? "transition" : only.checked ? "cnsa2" : "strict") + (kind !== "website" && watch.checked ? ", shadow" : "") + (kind !== "tcp" ? ", forwarded_headers (the app sees the visitor's address and https)" : "") + (mtls.checked ? ", require_client_cert with revocation checking" : "") + ", sni (chosen by name on a shared port).";
@@ -326,7 +326,7 @@ function serviceForm(editing, first) {
     ...field("s-host", "Address people use", host, "The name people type in the browser, or put in their app's settings. Just the name: no https:// and no path. Its DNS record must point to this computer.", "Required"),
     ...field("s-port", "Port", port, "Where QGuard listens. 443 is the usual port for websites and APIs. For a database, the port its clients use, such as 5432 for PostgreSQL; if the database itself runs on this computer on that port, move it to another port first.", "Default 443"),
     ...field("s-target", "Where it runs now", target, "Where QGuard passes the traffic on to: the address and port the service listens on today, usually on this computer, such as 127.0.0.1:8080. You find it in the service's own settings.", "Required"),
-    certBox, publicBox, watchBox, mtlsChoice, mtlsBox, h("details", {style: "margin-top:16px"}, h("summary", {class: "mute"}, "What this writes in the settings file"), tech),
+    certBox, publicBox, watchBox, mtlsChoice, mtlsBox, h("details", {class: "more", open: Boolean(editing && editing.policy === "cnsa2")}, h("summary", {}, "More options"), onlyChoice, tech),
     h("div", {class: "row", style: "margin-top:18px"}, h("button", {class: "btn", type: "submit"}, editing ? "Save changes" : "Protect service"),
       editing || !first ? h("button", {class: "btn quiet", type: "button", onclick: () => { state.editing = null; servicesView(); }}, "Cancel") : ""),
     msg);
@@ -340,8 +340,8 @@ function guardSection(svc) {
   const stop = async () => { try { state.services = await call("guard/stop", {}, msg); servicesView(); } catch (e) {} };
   const acts = h("div", {class: "row", style: "margin-top:10px"});
   if (!svc.running && svc.services.length) acts.append(h("button", {class: "btn", type: "button", onclick: start}, "Start QGuard on this computer"));
-  if (svc.started_here) acts.append(h("button", {class: "btn quiet", type: "button", onclick: stop}, "Stop QGuard"));
   acts.append(h("button", {class: "btn quiet", type: "button", onclick: () => servicesView()}, "Refresh"));
+  if (svc.started_here) acts.append(h("button", {class: "btn quiet destructive", type: "button", onclick: stop}, "Stop QGuard"));
   return h("section", {class: "section", "aria-labelledby": "guard-h"}, h("h2", {id: "guard-h"}, "QGuard on this computer"),
     h("p", {style: "margin:0"}, svc.running ? (svc.started_here ? "QGuard is running, started from this console. It keeps running when you close the console." : "QGuard is running (as a system service, or from a terminal).")
       : svc.services.length ? "QGuard is not running, so nothing is protected yet. Start it here to try it now; then use Check connection on a service to see a quantum-safe connection." : "QGuard is not running."),

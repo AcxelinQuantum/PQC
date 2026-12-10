@@ -113,8 +113,6 @@ def config(path):
         found = browser_setup(r.policy, r.fallback_cert, r.shadow)
         if found:
             out.append(("warn" if found[0] == "warn" else "ok", f"{path} edge {r.name}: {found[1]}"))
-    if not any(level == "fail" for level, _ in out):
-        out.insert(0, ("ok", f"{path}: edge configuration loads"))
     keys = ("cert", "key", "ca", "crl", "fallback_cert", "fallback_key")
     for i, r in enumerate(doc["edge"]):
         where = f"{path} edge {r.get('name', i + 1)}"
@@ -123,6 +121,8 @@ def config(path):
             out.append(("fail", f"{where}: mutual TLS without a CRL accepts revoked clients"))
         if r.get("crl") and not r.get("crl_url"):
             out.append(("warn", f"{where}: the CRL is a local file; unless this machine is the CA, set crl_url so revocations arrive"))
+    if not any(level == "fail" for level, _ in out):
+        out.insert(0, ("ok", f"{path}: edge configuration loads"))
     return out
 
 
