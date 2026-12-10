@@ -39,7 +39,11 @@ def parse(text, where="this file"):
         raise ValueError(f"{where} is not an Acxelin QIPVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
     if inv.get("transport", "wireguard") == "wireguard":  # 1.x invitations carry no transport
         raise ValueError(f"{where}: {OLD}")
-    if not GATEWAY_NAME.fullmatch(str(inv.get("gateway_name", ""))):
+    try:
+        aware = dt.datetime.fromisoformat(inv["expires"]).tzinfo is not None
+    except (KeyError, TypeError, ValueError):
+        aware = False
+    if not GATEWAY_NAME.fullmatch(str(inv.get("gateway_name", ""))) or not aware:
         raise ValueError(f"{where} is not an Acxelin QIPVPN invitation: choose the .acxinvite file your administrator sent, or ask them for a new one")
     hostport(inv["gateway"])
     return inv
@@ -119,6 +123,9 @@ def make(ca, name, enroll, gateway, gateway_name=None, hours=24):
     the bytes only, so treat them as a secret."""
     from cryptography.x509 import load_pem_x509_certificate
     from acxelin_core.pki.est import create_token, fingerprint
+    if not isinstance(name, str) or not GATEWAY_NAME.fullmatch(name):  # the gateway admits only such certificate names
+        raise ValueError(f"{name!r} is not a certificate name the gateway admits: up to 64 letters, digits, dot, dash, underscore "
+                         "and @, starting with a letter or digit, such as alice@acme.example")
     host, _ = hostport(gateway)
     gateway_name = gateway_name or host
     if not GATEWAY_NAME.fullmatch(gateway_name):

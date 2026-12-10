@@ -18,17 +18,18 @@ def gateway(folder, name, address=None, pool="10.99.0.0/24", routes=(), dns=(), 
             state=None):
     """Set up a gateway called `name` in `folder`; returns the configuration file's path. `ca_dir` is an existing certificate
     authority to use instead of `folder`/pki, such as an Acxelin QCertificate folder (the same acxelin-core CA format)."""
-    from .openvpn import load_gateway
+    from .openvpn import GatewayConfig, load_gateway
     if not NAME.match(name) or len(name) > 253:
         raise ValueError(f"{name!r} is not a host name: use the name laptops reach the gateway by, such as vpn.acme.example")
     if address:
         ipaddress.ip_address(address)
     try:  # checked before anything is written, so a typo leaves no half-made folder behind
         ipaddress.ip_network(pool)
-        [ipaddress.ip_network(r, strict=False) for r in routes]
+        routes = [str(ipaddress.ip_network(r, strict=False)) for r in routes]
         [ipaddress.ip_address(d) for d in dns]
     except ValueError as e:
         raise ValueError(f"not a network or address: {e}") from None
+    GatewayConfig(name, f"{address or name}:1194", pool, "cert", "key", "ca", routes=routes, dns=list(dns), full_tunnel=full_tunnel).validate()
     folder = Path(folder).resolve()
     conf = folder / "gateway.toml"
     if conf.exists() and not force:

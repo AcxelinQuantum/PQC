@@ -23,12 +23,16 @@ def label(name):
 
 
 def ruleset(interface, restricted):
-    """nftables text that replaces the table in one step. `restricted` is {name: (leased address, [networks])}."""
+    """nftables text that replaces the table in one step. `restricted` is {name: (leased address, [networks])}, or for a branch site
+    {name: (leased address, [networks], [the site's networks])}: packets from the hosts behind it are limited too."""
     if not isinstance(interface, str) or not INTERFACE.fullmatch(interface):
         raise ValueError(f"{interface!r} is not an interface name")
     rules = []
-    for name, (address, networks) in sorted(restricted.items(), key=lambda kv: ipaddress.IPv4Address(kv[1][0])):
+    for name, (address, networks, *site) in sorted(restricted.items(), key=lambda kv: ipaddress.IPv4Address(kv[1][0])):
         source = str(ipaddress.IPv4Address(address))
+        behind = [str(n) for n in ipaddress.collapse_addresses(ipaddress.IPv4Network(n, strict=True) for n in (site[0] if site else ()))]
+        if behind:
+            source = "{ " + ", ".join([source, *behind]) + " }"
         allowed = ", ".join(str(n) for n in sorted({ipaddress.IPv4Network(n, strict=True) for n in networks}))
         if not allowed:
             raise ValueError(f"{name}: no networks")

@@ -202,12 +202,7 @@ def openvpn_connect(device, gateway_name, endpoint, passphrase, no_apply=False, 
 
 
 def openvpn_gateway(a):
-    from acxelin_core.config import read_toml
     from . import openvpn
-    doc = read_toml(a.config)
-    if "wireguard" in doc and "openvpn" not in doc:
-        raise ValueError(f"{a.config} is a QVPN 1.x WireGuard gateway, which QIPVPN no longer runs: run `acxelin-qipvpn setup` for an "
-                         "OpenVPN gateway and send everyone a new invitation (the CHANGELOG's upgrade steps)")
     gw = openvpn.Gateway(openvpn.load_gateway(a.config)).start()
     c = gw.cfg
     print(f"OpenVPN gateway {c.name} on {c.listen} (UDP), {'CNSA 2.0 only' if c.cnsa2_only else 'CNSA 2.0 first, 1.x computers admitted'}")
@@ -385,7 +380,7 @@ def cmd_access(a):
         others = [u for u in cfg.users if u not in cfg.access] if cfg.users else []
         print(f"everyone else{' (' + ', '.join(others) + ')' if others else ''} gets all routes: {', '.join(cfg.routes) or 'none'}")
         return 0
-    print(access.ruleset(cfg.interface, {n: (leases[n], nets) for n, nets in cfg.access.items() if n in leases}), end="")
+    print(access.ruleset(cfg.interface, {n: (leases[n], nets, cfg.sites.get(n, [])) for n, nets in cfg.access.items() if n in leases}), end="")
     return 0
 
 

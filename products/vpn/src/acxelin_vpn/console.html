@@ -96,7 +96,7 @@ function gatewayStep() {
     h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn", id: "fr-setup", onclick: go}, "Set up gateway")), result,
     linux ? h("div", {style: "margin-top:20px"}, h("h3", {}, "Or run it as services on this Linux gateway"),
       h("p", {class: "lede"}, "Starting services needs root, which this console does not have. In a terminal on the gateway, run this command. It sets up its own certificate authority in /var/lib/acxelin-vpn/ca, starts enrollment and the gateway, and prints the first invitation command. Then open this console on that authority: sudo \"$(command -v acxelin-qipvpn)\" console --ca /var/lib/acxelin-vpn/ca."),
-      h("div", {class: "row"}, cmd, h("button", {class: "btn quiet", type: "button", id: "fr-copy", onclick: async () => { try { await navigator.clipboard.writeText(cmd.textContent); say("Copied."); } catch (e) { say("Select the command and copy it."); } }}, "Copy"))) : "");
+      h("div", {class: "row"}, cmd, h("button", {class: "btn quiet", type: "button", id: "fr-copy", onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(cmd.textContent); acxMotion.swap(b, "Copied"); acxMotion.pulse(b); } catch (x) { say("Select the command and copy it."); } }}, "Copy"))) : "");
 }
 
 function unlock() {
@@ -148,12 +148,12 @@ function serviceForm(kind, label, hint, after, heading = label) {
 }
 // A button that changes something for good asks once more. The armed state lasts 6 s, and says so, and says when it lapsed.
 function confirmButton(verb, name, done, run) {
-  const b = h("button", {class: "btn quiet small", "aria-label": verb + " " + name}, verb);
+  const b = h("button", {class: "btn quiet small destructive", "aria-label": verb + " " + name}, verb);
   const note = h("span", {class: "legend", role: "status"});
   let armed = false, timer;
-  const set = (on) => { armed = on; b.textContent = on ? "Confirm " + verb.toLowerCase() : verb; b.setAttribute("aria-label", b.textContent + " " + name); b.className = "btn small " + (on ? "danger" : "quiet"); };
+  const set = (on) => { armed = on; const t = on ? "Confirm " + verb.toLowerCase() : verb; acxMotion.swap(b, t); b.setAttribute("aria-label", t + " " + name); b.className = "btn small destructive " + (on ? "danger" : "quiet"); };
   b.addEventListener("click", async () => {
-    if (!armed) { set(true); note.textContent = "Click " + b.textContent + " to go ahead. This resets in 6 seconds."; timer = setTimeout(() => { set(false); note.textContent = "Not " + done + ": not confirmed in time."; }, 6000); return; }
+    if (!armed) { set(true); note.textContent = "Click Confirm " + verb.toLowerCase() + " to go ahead. This resets in 6 seconds."; timer = setTimeout(() => { set(false); note.textContent = "Not " + done + ": not confirmed in time."; }, 6000); return; }
     clearTimeout(timer);
     note.textContent = "";
     try { await run(); } catch (e) { set(false); }
@@ -317,10 +317,9 @@ async function paintPeople() {
     if (r.current !== state.run.current || r.open !== state.run.open) { state.run = r; return shell(); }
   }
   const rows = d.people.map((p) => h("tr", {}, h("td", {}, p.name),
-    h("td", {}, p.connected ? pill("ok", "Connected") : p.agreed ? pill("warn", "Keys agreed, no handshake") : pill("mute", "Not connected"),
+    h("td", {}, p.connected ? pill("ok", "Connected") : pill("mute", "Not connected"),
       p.connected && p.since ? h("div", {class: "legend"}, "since " + when(p.since)) : ""),
-    h("td", {class: "num"}, p.agreed ? ["↓ " + bytes(p.bytes_in), h("br"), "↑ " + bytes(p.bytes_out)] : ""),
-    h("td", {class: "num", title: p.handshake_age_s == null ? "" : "last handshake " + span(p.handshake_age_s) + " ago"}, p.key_age_s == null ? "" : span(p.key_age_s) + " ago"),
+    h("td", {class: "num"}, p.key_exchange || "", p.cnsa2 ? [" ", pill("ok", "CNSA 2.0")] : ""),
     h("td", {}, p.address || ""),
     h("td", {}, p.certificate === "valid" ? pill("ok", "Valid") : p.certificate === "revoked" ? pill("bad", "Revoked") : pill("mute", "Unknown")),
     h("td", {}, p.certificate === "valid" ? revokeButton(p) : "")));
@@ -333,7 +332,7 @@ async function paintPeople() {
       }}, "Cancel"))))) : "";
   out.replaceChildren(noteLine("peopleNote"), pending, d.gateways.length ? h("p", {class: "legend", style: "margin:0 0 12px"}, d.gateways.map((g) => g.error ? g.name + ": not answering. " : g.name + (g.up_s == null ? "" : ": up " + span(g.up_s)) + ". "))
       : h("p", {class: "legend", style: "margin:0 0 12px"}, "Add your gateway under See who is connected to list who is online."),
-    d.people.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "People, scrolls sideways"}, h("table", {}, h("thead", {}, h("tr", {}, ["Person", "Now", "Traffic", "Key renewed", "Address", "Certificate", "Action"].map((c) => h("th", {}, c)))), h("tbody", {}, rows)))
+    d.people.length ? h("div", {class: "scroll", tabindex: "0", role: "region", "aria-label": "People, scrolls sideways"}, h("table", {}, h("thead", {}, h("tr", {}, ["Person", "Now", "Key exchange", "Address", "Certificate", "Action"].map((c) => h("th", {}, c)))), h("tbody", {}, rows)))
       : h("p", {class: "empty"}, "Nobody yet. Use Invite someone to add the first person."),
     h("h2", {style: "margin-top:26px"}, "Recent activity"),
     d.activity.length ? h("ul", {class: "acts"}, d.activity.map((a) => h("li", {}, h("span", {class: "mute"}, (a.time || "").replace("T", " ").replace("Z", " UTC")), " ",

@@ -11,7 +11,7 @@ from . import NAME, __version__, checks, inventory, load_config
 def _loaded(path):
     """The configuration as the VPN reads it, and the certificate files it names."""
     from .openvpn import load_gateway
-    kind = next((k for k in ("site", "openvpn") if k in read_toml(path)), None)
+    kind = next((k for k in ("site", "openvpn", "wireguard") if k in read_toml(path)), None)  # wireguard: load_gateway says what to do
     if kind is None:
         raise ValueError(f"{path}: no [site] or [openvpn] section")
     try:

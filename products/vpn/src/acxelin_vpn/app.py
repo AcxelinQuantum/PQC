@@ -75,7 +75,7 @@ class App:
     def load(self, name, text):
         """Keep an invitation the person opened in the page next to the device folder it will create."""
         inv = join.parse(text, Path(str(name)).name[:80] or "the chosen file")
-        stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(str(name)).stem)[:60] or inv["name"]
+        stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(str(name)).stem or inv["name"])[:60] or "invitation"
         path = self.folder / f"{stem}.acxinvite"
         if self.client:
             raise ValueError("disconnect before opening another invitation")
@@ -117,9 +117,8 @@ class App:
         with self.lock:
             client, thread, self.client = self.client, self.thread, None
         if client:
-            client.stop.set()
+            client.close()  # its run() returns only once OpenVPN has stopped
             thread.join(15)
-            client.close()
         return self.state()
 
     def handle(self, method, path, body):
@@ -154,7 +153,8 @@ def claim(folder, name):
     recorded (`name`.json), so a second launch reuses it instead of starting a client that fights over the tunnel."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    f = open(folder / f"{name}.lock", "a+b")
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)  # run as root from a person's folder: never follow a planted link
+    f = os.fdopen(os.open(folder / f"{name}.lock", flags, 0o600), "a+b")
     try:
         if os.name == "nt":
             import msvcrt

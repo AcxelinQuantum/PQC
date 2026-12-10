@@ -54,7 +54,7 @@ main[data-state="connecting"] { --state: var(--exposed); }
 main[data-state="not_protected"] { --state: var(--bad); }
 .hero { background: var(--pane); border: 1px solid var(--rule); border-radius: 8px; padding: 22px 20px 16px;
   display: grid; justify-items: center; text-align: center; gap: 4px; }
-.dial { position: relative; width: 132px; height: 132px; margin-bottom: 10px; }
+.dial { position: relative; width: 132px; height: 132px; margin-bottom: 10px; border-radius: 50%; }
 .dial svg.ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .dial .track { fill: none; stroke: var(--sunken); stroke-width: 7; }
 .dial .arc { fill: none; stroke: var(--state); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .9s linear, stroke .3s; }
@@ -284,7 +284,12 @@ function render(s) {
   last = s;
   const st = s.status || {state: "disconnected"}, inv = s.invitation, running = st.state !== "disconnected";
   const state = !inv && !running ? "none" : st.state;
-  document.querySelector("main").dataset.state = state;
+  const main = document.querySelector("main"), was = main.dataset.state;
+  main.dataset.state = state;
+  if (was && was !== state && !matchMedia("(prefers-reduced-motion: reduce)").matches) {  // the new state crossfades in through a blur; protected pulses once
+    document.querySelector(".core").animate([{filter: "blur(6px)", opacity: .2}, {filter: "blur(0)", opacity: 1}], {duration: 280, easing: "ease-out"});
+    if (state === "protected") document.querySelector(".dial").animate([{boxShadow: "0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent)"}, {boxShadow: "0 0 0 14px transparent"}], {duration: 700, easing: "ease-out"});
+  }
   $("word").textContent = WORDS[state] || state;
   document.title = (WORDS[state] || state) + " · Acxelin QIPVPN";
   $("kicker").textContent = inv ? (inv.name + " · this computer") : "This computer";

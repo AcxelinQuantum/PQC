@@ -215,3 +215,17 @@ def test_the_window_tour(browser, window):
     page.click("#tour")
     expect(card).to_contain_text("Step 1 of 6")
     page.close()
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_a_new_state_crossfades_in_and_protected_pulses_unless_motion_is_reduced(browser, window, motion):
+    w, base = window
+    ctx = browser.new_context(reduced_motion=motion)
+    page = ctx.new_page()
+    page.goto(base + "#" + w.ticket())
+    expect(page.locator("#word")).to_have_text("Not set up")
+    moving = page.evaluate("""() => { try { render({...last, invitation: {name: "laptop"}, enrolled: true,
+        status: {state: "protected", full_tunnel: false, routes: [], key_agreement: {}}}); } catch (e) {}
+        return [document.querySelector('.core').getAnimations().length, document.querySelector('.dial').getAnimations().length]; }""")
+    assert moving == ([1, 1] if motion == "no-preference" else [0, 0])
+    ctx.close()

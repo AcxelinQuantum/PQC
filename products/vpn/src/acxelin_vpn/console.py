@@ -29,7 +29,7 @@ from acxelin_core.http import explain
 from acxelin_core.pki import CA, CAError, encrypted, est
 
 from . import __version__, audit, checks, join
-from .ca_commands import CA_PASS_ENV, REVOCATION, console_home
+from .ca_commands import CA_PASS_ENV, REVOCATION, console_home, keep_owner
 
 NAME = re.compile(r"[A-Za-z0-9@._-]{1,128}")
 from .setup import NAME as HOST  # noqa: E402  a gateway host name, as `setup` accepts it
@@ -162,7 +162,9 @@ class VPNConsole:
         write(self.home / name, json.dumps(data, indent=1).encode())
 
     def audit(self, action, detail):
+        """Every change to the CA ends here: as root on `setup --gateway`'s CA, give what was written back to its service user."""
         audit.record(self.ca_dir, action, **detail)
+        keep_owner(self.ca_dir)
 
     def activity(self, n=15):
         return audit.recent(self.ca_dir, n)
@@ -368,7 +370,7 @@ class VPNConsole:
             out.append({"name": name, "certificate": "valid" if any(r.status == "valid" for r in mine) else "revoked" if mine else "unknown",
                         "connected": bool(c), "since": int(now - c["connected_s"]) if c and isinstance(c.get("connected_s"), (int, float)) else None,
                         "address": c.get("address") if c else None, "gateway": c.get("gateway") if c else None,
-                        "cnsa2": c.get("cnsa2") if c else None})
+                        "key_exchange": c.get("key_exchange") if c else None, "cnsa2": c.get("cnsa2") if c else None})
         activity = sorted(self.activity(30) + history, key=lambda e: str(e.get("time", "")), reverse=True)[:30]
         return 200, {"people": out, "gateways": gateways, "activity": activity, "pending": self._pending()}
 

@@ -185,7 +185,8 @@ class Controller:
         with self.lock:
             self.charon.terminate(name)
             for key in self.charon.shared_ids():
-                if key == f"psk-{name}" or key.startswith(f"ppk-{name}-"):
+                tag = key.removeprefix(f"ppk-{name}-")  # exactly this peer's: another peer's name may start with "{name}-"
+                if key == f"psk-{name}" or tag != key and (TAG.match(tag) or tag == "static"):
                     self.charon.unload_key(key)
             self.keys[name] = []
         self.serials.pop(name, None)

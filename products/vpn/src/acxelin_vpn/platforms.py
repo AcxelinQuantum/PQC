@@ -143,7 +143,7 @@ class WindowsKillSwitch(KillSwitch):
         import json
         if not self.state.exists() and not getattr(self, "applied", None):
             return  # never turned on: nothing to restore, and removing no rules makes PowerShell report a failure
-        names = {0: "NotConfigured", 1: "Allow", 4: "Block", "NotConfigured": "NotConfigured", "Allow": "Allow", "Block": "Block"}
+        names = {0: "NotConfigured", 2: "Allow", 4: "Block", "NotConfigured": "NotConfigured", "Allow": "Allow", "Block": "Block"}  # ConvertTo-Json's numbers
         lines = []
         if self.state.exists():
             for p in json.loads(self.state.read_text(encoding="utf-8")):

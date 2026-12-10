@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Console, desktop, CLI and manual: the console now removes `ACXELIN_VPN_CA_PASSPHRASE` from the process environment after reading it (so the browser it opens cannot inherit it); headless `console` prints the non-ticket address and `console link` command, and `console link` off a terminal exits non-zero; console and desktop update checks watch `qipvpn-v` releases; `ca init`/`issue`/`maintain`/`list` reject non-positive `--days`/`--renew-within`/`--expiring`; `status` handles a damaged laptop status file cleanly; CLI help and `docs/manual.md` reference standalone `acxelin-qcertificate` (instead of removed `acxelin-qguard ca`), Windows `install.cmd` and bundled OpenSSL 3.5. No upgrade action required.
-- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
-
 ## 2.2.0
 
 - Renamed: Acxelin QVPN is now **Acxelin QIPVPN**. The command and package are `acxelin-qipvpn`; `acxelin-qvpn` (2.1) and
@@ -24,6 +19,27 @@
   (`--server-name`), so the joining computer checks the right name; removing the command-line copy on Windows no longer
   removes the desktop app's start-at-login entry.
 - Settings has an **Appearance** choice (Automatic, Light or Dark) with acxelin-core 2.1.1 or later. Nothing to do when upgrading.
+- Console: the People table drops the Traffic and Key renewed columns, which OpenVPN never filled, and shows each connection's key exchange (with CNSA 2.0 marked); Revoke and Remove are set apart; copied commands confirm with a pulse. The VPN window crossfades its shield when the state changes and pulses once when protected; nothing moves with reduced motion. Nothing to do when upgrading.
+- Console, desktop, CLI and manual: the console now removes `ACXELIN_VPN_CA_PASSPHRASE` from the process environment after reading it (so the browser it opens cannot inherit it); headless `console` prints the non-ticket address and `console link` command, and `console link` off a terminal exits non-zero; console and desktop update checks watch `qipvpn-v` releases; `ca init`/`issue`/`maintain`/`list` reject non-positive `--days`/`--renew-within`/`--expiring`; `status` handles a damaged laptop status file cleanly; CLI help and `docs/manual.md` reference standalone `acxelin-qcertificate` (instead of removed `acxelin-qguard ca`), Windows `install.cmd` and bundled OpenSSL 3.5. No upgrade action required.
+- Console: run with sudo on `setup --gateway`'s CA (as its first run says), it now gives the files it writes back to the CA's
+  service user, as `invite` and `ca` already did; before, the first invitation made the enrollment service unable to read its
+  tokens, so every invitation failed. No upgrade action required; if enrollment already fails this way, run
+  `sudo chown -R acxelin: /var/lib/acxelin-vpn/ca`.
+- Per-user access: a branch site (`[openvpn.sites]`) listed in `[openvpn.access]` is now limited for the hosts behind it too, not
+  only for its own tunnel address. Run `acxelin-qipvpn access rules` again if you load the rules yourself.
+- Invitations are made only for certificate names the gateway admits (up to 64 letters, digits, `.`, `-`, `_` and `@`, starting
+  with a letter or digit); before, `invite` and the console made invitations for names such as `bob smith` or `-alice` that
+  enrolled and were then always refused. An invitation without a valid expiry time is refused in words instead of a traceback.
+- `setup` checks the gateway it will write before writing anything, so a route, pool or name the gateway refuses no longer
+  leaves a half-made gateway that needs `--force`; a route written with host bits (`192.168.10.1/24`) is written as its network.
+- The VPN window and tray: Disconnect and Quit stop OpenVPN at once (they waited 15 seconds first, so the tray reported a time-out);
+  a disconnect while OpenVPN was restarting no longer leaves it running; an invitation opened without a file name stays in the
+  VPN folder; the window's lock file is never opened through a link (it runs as root from the person's folder on Linux and macOS).
+- The Windows kill switch restores a profile whose outbound default was Allow as Allow (it restored NotConfigured).
+- Sites: cutting a peer no longer unloads the keys of another peer whose name starts with that peer's name and a dash
+  (`branch` and `branch-2`). The gateway's `/status` no longer fails now and then while people connect or disconnect.
+- `evidence` and `access` refuse a 1.x `[wireguard]` gateway file with what to do, as `gateway` and `doctor` do.
+- Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
 
 ## 2.1.0
 

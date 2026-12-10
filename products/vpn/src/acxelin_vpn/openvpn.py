@@ -131,7 +131,11 @@ class GatewayConfig:
 
 
 def load_gateway(path):
-    d = read_toml(path).get("openvpn")
+    doc = read_toml(path)
+    d = doc.get("openvpn")
+    if d is None and "wireguard" in doc:
+        raise ValueError(f"{path} is a QVPN 1.x WireGuard gateway, which QIPVPN no longer runs: run `acxelin-qipvpn setup` for an "
+                         "OpenVPN gateway and send everyone a new invitation (the CHANGELOG's upgrade steps)")
     if d is None:
         raise ValueError(f"{path}: missing [openvpn]")
     return build(GatewayConfig, d, "[openvpn]").validate()
@@ -411,7 +415,7 @@ class Gateway:
             self.label(cid)
 
     def restricted(self, cfg):
-        return {cn: (self.leases[cn], list(nets)) for cn, nets in cfg.access.items() if cn in self.leases}
+        return {cn: (self.leases[cn], list(nets), cfg.sites.get(cn, [])) for cn, nets in cfg.access.items() if cn in self.leases}
 
     def enforce(self, cfg):
         if self.firewall is not None:
@@ -560,13 +564,15 @@ class Gateway:
 
     def status(self):
         now = time.time()
+        with self.lock:  # the management thread adds and removes connections meanwhile
+            clients, replaced = [dict(c) for c in self.clients.values()], {k: dict(v) for k, v in self.replaced.items()}
         out = {c["name"]: {"name": c["name"], "address": c["address"], "connected_s": int(now - c["since"]),
                            "certificate": format(c["serial"], "x") if c["serial"] is not None else None,
                            "certificate_algorithm": c["certificate_algorithm"], "key_exchange": c["key_exchange"], "cnsa2": c["cnsa2"]}
-               | ({"replaced_another_device": self.replaced[c["name"]] | {"why": SHARED}} if c["name"] in self.replaced else {})
-               for c in self.clients.values()}
+               | ({"replaced_another_device": replaced[c["name"]] | {"why": SHARED}} if c["name"] in replaced else {})
+               for c in clients}
         return out | {"_events": dict(self.counts), "_gateway": {"started": int(self.started), "transport": "openvpn",
-                                                                 "cnsa2_only": self.cfg.cnsa2_only, "replaced": self.replaced,
+                                                                 "cnsa2_only": self.cfg.cnsa2_only, "replaced": replaced,
                                                                  "history": audit.recent(Path(self.cfg.state).parent, 50)}}
 
     def metrics(self):
@@ -796,6 +802,8 @@ class Client:
                     self.feed(line)
                     if self.stop.is_set():
                         break
+                if self.stop.is_set():  # close() may have come while this OpenVPN was starting
+                    self.halt()
                 self.process.wait()
                 if not self.stop.is_set() and not self.refused:
                     with self.lock:
@@ -808,6 +816,15 @@ class Client:
 
     def close(self):
         self.stop.set()
+        self.halt()
+        if self.kill_switch and self.blocking:
+            self.kill_switch.off()
+            self.switched(False)
+        with self.lock:
+            self.state, self.since = "disconnected", None
+        self.report()
+
+    def halt(self):
         if self.process and self.process.poll() is None:
             if self.management and self.ask_to_stop(self.management, self.password):
                 try:
@@ -820,12 +837,6 @@ class Client:
                     self.process.wait(10)
                 except subprocess.TimeoutExpired:
                     self.process.kill()
-        if self.kill_switch and self.blocking:
-            self.kill_switch.off()
-            self.switched(False)
-        with self.lock:
-            self.state, self.since = "disconnected", None
-        self.report()
 
     def status(self):
         with self.lock:

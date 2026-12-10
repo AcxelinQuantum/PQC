@@ -337,3 +337,39 @@ def test_getting_started_sets_up_the_gateway_then_asks_for_the_first_invitation_
     finally:
         c.close()
         server.shutdown()
+
+
+def test_a_connected_person_shows_how_long_and_how_their_keys_were_agreed(browser, console):
+    """The People table shows what an OpenVPN gateway reports: since when someone is connected and the key exchange, and no
+    columns the gateway never fills."""
+    status = {"_gateway": {"started": 0, "transport": "openvpn", "history": []},
+              "alice": {"name": "alice", "address": "10.99.0.2", "connected_s": 1800, "certificate_algorithm": "ML-DSA-87",
+                        "key_exchange": "MLKEM1024", "cnsa2": True}}
+
+    class Gateway(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps(status).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    gw = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    threading.Thread(target=gw.serve_forever, daemon=True).start()
+    try:
+        c, page = opened(browser, console)
+        page.get_by_role("tab", name="People").click()
+        page.get_by_text("See who is connected", exact=True).click()
+        page.get_by_label("Name", exact=True).fill("Remote access")
+        page.get_by_label("Status address").fill(f"http://127.0.0.1:{gw.server_address[1]}")
+        page.get_by_role("button", name="Add the gateway").click()
+        page.get_by_text("Connected", exact=True).first.wait_for()
+        table = page.get_by_role("region", name="People, scrolls sideways").inner_text()
+        assert "since 20" in table and "UTC" in table and "1970" not in table, table
+        assert "MLKEM1024" in table and "CNSA 2.0" in table, table
+        heads = page.locator("#people-list th").all_inner_texts()
+        assert "Traffic" not in heads and "Key renewed" not in heads, heads
+        c.close()
+    finally:
+        gw.shutdown()
