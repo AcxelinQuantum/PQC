@@ -177,10 +177,10 @@ def main(argv=None):
         if args.command == "doctor":
             from acxelin_core import openssl
             problem = openssl.available()
-            print("QVerify is installed.")
+            print(f"acxelin-qverify {version('acxelin-qverify')}")
             print(f"TLS endpoint checks unavailable: {problem}" if problem else openssl.lib().version)
-            for path in (config, scope):
-                print(f"{'Found' if path.is_file() else 'Missing'}: {path}")
+            for path, example in ((config, "verify.example.toml"), (scope, "challenge-scope.example.toml")):
+                print(f"Found: {path}" if path.is_file() else f"Missing: {path} (copy config/{example} from the release folder there and edit it)")
             return int(bool(problem))
         if args.command.startswith("challenge-"):
             if args.command == "challenge-approve":

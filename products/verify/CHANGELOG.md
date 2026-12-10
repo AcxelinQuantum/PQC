@@ -1,13 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- `doctor` gives the QVerify version and, for a missing `verify.toml` or `challenge-scope.toml`, which `config/*.example.toml` from the release folder to copy there. No upgrade action required.
 - Installers: reinstalling on Windows with `ACXELIN_OPENSSL` set removes any stale `.exe` launcher that would shadow the `.cmd` wrapper; falling back from optional extras prints a notice instead of dropping them silently; `install.sh --uninstall` stops running consoles/apps before removing the install folder. No upgrade action required.
 - Docs: add an offline release-folder install guide and rename `## Configure` to `## Inventory` in `docs/manual.md` (matching CLI error messages); document `acxelin-qverify inventory`, the 12/120 MCP rate budgets, `cooldown`/`scope_invalid` refusal reasons, and example config setup in `README.md` and `docs/manual.md`. No upgrade action required.
 - Usability and setup: add `acxelin-qverify inventory [--json]` and subcommand/option `--help` descriptions; show observed group, signature, cipher and certificate key details in CLI text output (and record `cipher`/`required` on the `cipher` check); name offending entries and options in `verify.toml` and `challenge-scope.toml` errors and unknown CLI IDs; ship `config/verify.example.toml` and `config/challenge-scope.example.toml`. No upgrade action required.
 - Reliability: damaged saved reports give a plain error instead of a traceback; `mcp-https` catches missing `starlette`/`uvicorn` dependencies cleanly; `endpoint` falls back to the next eligible DNS or pinned address when the first is unreachable before TLS completes (for example IPv6-first dual-stack hosts on an IPv4-only network). No upgrade action required.
 - Challenge: check OpenSSL 3.5+ and platform trust roots before consuming an MCP approval, starting the cooldown or writing a send audit record; missing OpenSSL 3.5+ reports `UNSUPPORTED` instead of silent `INCONCLUSIVE` or a credential error. No upgrade action required.
 - Linux/macOS installer: use an older supported Python when the newest one cannot create a virtual environment. No upgrade action required.
+- Fixed: a Challenge scope whose `ca` file cannot be loaded is refused as `scope_invalid` before any test is sent or logged as sent, the cooldown starts or an approval is spent; the run had failed after all three, and `challenge-run` printed a traceback. No upgrade action required.
+- Fixed: an endpoint whose configured `ca` or client certificate and key cannot be loaded reports that (`trust` INCONCLUSIVE) without contacting it, instead of a handshake that did not complete at every address. No upgrade action required.
+- Fixed: `challenge-approve` given while an MCP run is spending an approval for the same target is no longer overwritten by the older approval's remaining runs, or deleted. No upgrade action required.
 
 ## 0.3.0
 

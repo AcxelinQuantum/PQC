@@ -30,3 +30,11 @@ def test_qverify_has_no_console():
     with pytest.raises(SystemExit):
         cli.main(["console"])
     assert "console" not in cli.START
+
+
+def test_doctor_says_its_version_and_how_to_create_each_missing_file(tmp_path, capsys):
+    from importlib.metadata import version
+    cli.main(["--home", str(tmp_path), "doctor"])
+    out = capsys.readouterr().out
+    assert f"acxelin-qverify {version('acxelin-qverify')}" in out
+    assert "config/verify.example.toml" in out and "config/challenge-scope.example.toml" in out

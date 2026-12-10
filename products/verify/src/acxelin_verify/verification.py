@@ -308,6 +308,15 @@ def endpoint_report(target, policy_id):
             ca = target.ca or tls.public_roots(Path(temp) / "roots.pem")
         except (OSError, openssl.TLSError, ValueError):
             return finish(policy_id, [check("trust", "INCONCLUSIVE", "Configured trust anchors are unavailable.")], **meta)
+        client = target.client
+        if target.ca or client:  # an operator's file that cannot be loaded is not a handshake that failed
+            try:
+                openssl.Context(False, GROUPS[0], cert=client and client.cert, key=client and client.key, ca=ca).close()
+            except openssl.OpenSSLUnavailable:
+                return finish(policy_id, [check("tls", "UNSUPPORTED", "OpenSSL 3.5 or newer is required.")], **meta)
+            except (openssl.TLSError, OSError, ValueError):
+                return finish(policy_id, [check("trust", "INCONCLUSIVE",
+                                                "The configured trust anchors or client credential could not be loaded.")], **meta)
         preferred = policy.groups + tuple(g for g in GROUPS if g not in policy.groups)
         baseline = problem = None
         for candidate in candidates:

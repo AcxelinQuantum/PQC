@@ -7,13 +7,13 @@ Endpoint checks and Challenge need Python 3.11 to 3.14 and OpenSSL 3.5 or newer 
 
 The release folder installs offline for your user on Linux (x86-64 and ARM), Windows (x64) and Apple-silicon Macs:
 
-1. Download `acxelin-qverify-0.3.0-wheelhouse.tar.gz` and `SHA256SUMS` from the release page.
+1. Download `acxelin-qverify-0.4.0-wheelhouse.tar.gz` and `SHA256SUMS` from the release page.
 2. Verify the download:
    - Linux: `sha256sum -c SHA256SUMS --ignore-missing` (must print `OK`)
-   - macOS: `shasum -a 256 acxelin-qverify-0.3.0-wheelhouse.tar.gz` and compare with `SHA256SUMS`
-   - Windows (PowerShell): `Get-FileHash .\acxelin-qverify-0.3.0-wheelhouse.tar.gz` and compare with `SHA256SUMS`
-   - Optional: `gh attestation verify acxelin-qverify-0.3.0-wheelhouse.tar.gz --owner AcxelinQuantum`
-3. Unpack and enter the folder: `tar xzf acxelin-qverify-0.3.0-wheelhouse.tar.gz`, then `cd acxelin-qverify-0.3.0-wheelhouse`.
+   - macOS: `shasum -a 256 acxelin-qverify-0.4.0-wheelhouse.tar.gz` and compare with `SHA256SUMS`
+   - Windows (PowerShell): `Get-FileHash .\acxelin-qverify-0.4.0-wheelhouse.tar.gz` and compare with `SHA256SUMS`
+   - Optional: `gh attestation verify acxelin-qverify-0.4.0-wheelhouse.tar.gz --owner AcxelinQuantum`
+3. Unpack and enter the folder: `tar xzf acxelin-qverify-0.4.0-wheelhouse.tar.gz`, then `cd acxelin-qverify-0.4.0-wheelhouse`.
 4. Install: `sh install.sh` on Linux/macOS, or double-click `install.cmd` (in a terminal, `.\install.cmd`) on Windows.
    To remove it later, run `sh install.sh --uninstall` or `install.cmd -Uninstall` (your inventory, scope and reports stay).
 

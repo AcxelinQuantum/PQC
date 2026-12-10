@@ -186,24 +186,27 @@ def approve(home, scope, target_id, minutes=30, runs=1, now=None):
     if type(minutes) is not int or not 1 <= minutes <= 1440 or type(runs) is not int or not 1 <= runs <= 20:
         raise ValueError("Approve 1 to 1440 minutes and 1 to 20 runs.")
     record = {"target": target_id, "scope_digest": digest, "expires": (time.time() if now is None else now) + minutes * 60, "runs": runs}
-    write(Path(home) / "challenge-approvals" / f"{target_id}.json", json.dumps(record).encode(), secret=True)
+    Path(home).mkdir(parents=True, exist_ok=True)
+    with locked(home, ".challenge-approvals.lock"):
+        write(Path(home) / "challenge-approvals" / f"{target_id}.json", json.dumps(record).encode(), secret=True)
     return record
 
 
 def consume(home, target_id, digest):
     path = Path(home) / "challenge-approvals" / f"{target_id}.json"
-    try:
-        record = json.loads(path.read_bytes()) if path.is_file() and not path.is_symlink() else None
-    except (OSError, ValueError):
-        record = None
-    if (not isinstance(record, dict) or record.get("target") != target_id or record.get("scope_digest") != digest
-            or not isinstance(record.get("expires"), (int, float)) or record["expires"] <= time.time()
-            or type(record.get("runs")) is not int or record["runs"] < 1):
-        raise Refused("needs_approval")
-    if record["runs"] == 1:
-        path.unlink()
-    else:
-        write(path, json.dumps(record | {"runs": record["runs"] - 1}).encode(), secret=True)
+    with locked(home, ".challenge-approvals.lock"):  # a new approval written between the read and the write is not lost
+        try:
+            record = json.loads(path.read_bytes()) if path.is_file() and not path.is_symlink() else None
+        except (OSError, ValueError):
+            record = None
+        if (not isinstance(record, dict) or record.get("target") != target_id or record.get("scope_digest") != digest
+                or not isinstance(record.get("expires"), (int, float)) or record["expires"] <= time.time()
+                or type(record.get("runs")) is not int or record["runs"] < 1):
+            raise Refused("needs_approval")
+        if record["runs"] == 1:
+            path.unlink()
+        else:
+            write(path, json.dumps(record | {"runs": record["runs"] - 1}).encode(), secret=True)
 
 
 def stranger(control, folder):
@@ -249,13 +252,18 @@ def scoped(scope):
 
 
 def preflight(target):
-    """Load every credential the run will present, so an unusable one stops it before the first test."""
+    """Load every credential the run will present and the trust anchors, so an unusable one stops it before the first test."""
     pairs = ([target.client] if target.client else []) + list(target.credentials.values())
     for cert, key in pairs:
         try:
             openssl.Context(False, "X25519MLKEM768", cert=cert, key=key).close()
         except (openssl.TLSError, OSError, ValueError) as error:
             raise Refused("scope_invalid", detail=f"QVerify cannot load {Path(cert).name} with {Path(key).name}: {error}") from None
+    if target.ca:
+        try:
+            openssl.Context(False, "X25519MLKEM768", ca=target.ca).close()
+        except (openssl.TLSError, OSError, ValueError) as error:
+            raise Refused("scope_invalid", detail=f"QVerify cannot load the trust anchors in {target.ca.name}: {error}") from None
 
 
 def run(home, scope, target_id, approved=True):
