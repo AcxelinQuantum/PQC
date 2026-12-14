@@ -7,7 +7,7 @@ How to work on this repository. Using a product is in its own README under `prod
 | Folder | What it is |
 |---|---|
 | `core/` | acxelin-core: shared mechanisms, no product policy. Works with nothing else installed |
-| `products/readiness/`, `products/tls/`, `products/vpn/` | One product each: `src/`, `tests/`, `docs/`, `examples/`, `deploy/`, `install.sh`, `install.ps1`, its own CHANGELOG |
+| `products/readiness/`, `products/tls/`, `products/certificate/`, `products/vpn/`, `products/verify/` | One product each: `src/`, `tests/`, `docs/`, `examples/`, `deploy/`, `install.sh`, `install.ps1`, its own CHANGELOG |
 | `website/` | The shared home page and one section per product; `python tools/build_site.py` builds it into `build/site` |
 | `tools/` | Repository tooling: site build, `release_check.py`, `wheelhouse.py`, the browser test kit, repository checks in `tools/tests` |
 
@@ -18,12 +18,14 @@ A product never imports another product, and core never names one; the import te
 Python 3.11+ and OpenSSL 3.5+ (`ACXELIN_OPENSSL` set to its lib folder, `bin` on Windows; on Linux also `LD_LIBRARY_PATH`).
 
 ```
-pip install -e ./core -e "./products/readiness[crawler,test]" -e "./products/tls[test]" -e "./products/vpn[vpn,desktop,test]" ruff==0.14.0 playwright==1.56.0
+pip install -e ./core -e "./products/readiness[crawler,test]" -e "./products/tls[test]" -e "./products/verify[mcp,test]" -e "./products/vpn[vpn,desktop,test]" -e "./products/certificate[test]" ruff==0.14.0 playwright==1.56.0
 npm ci --prefix tools/browser
 ruff check .
 python -m pytest -q core/tests products/tls/tests tools/tests
+python -m pytest -q products/certificate/tests
 python -m pytest -q products/readiness/tests website/tests
 python -m pytest -q products/vpn/tests
+python -m pytest -q products/verify/tests
 ```
 
 Run the pytest commands separately: the products each have a `test_install.py`, which clash in one run. Installer tests
@@ -33,7 +35,7 @@ recall must not drop, and `truth.json` changes only in commits titled `truth:` t
 
 ## Releases
 
-One tag per product, core first: `core-vX.Y.Z`, then `qguard-vX.Y.Z`, `qvpn-vX.Y.Z` or `qreadiness-vX.Y.Z` (before the rename: `tls-`, `vpn-`, `readiness-`). Set the version in that package's
+One tag per product, core first: `core-vX.Y.Z`, then `qguard-`, `qcertificate-`, `qipvpn-` (also `qvpn-` at the same commit, so QVPN 2.1 can update), `qreadiness-`, `qverify-vX.Y.Z` (before the renames: `qvpn-`, then `tls-`, `vpn-`, `readiness-`). Set the version in that package's
 `pyproject.toml` and add `## X.Y.Z` to its CHANGELOG first. `.github/workflows/release-products.yml` gates the tag with
 `tools/release_check.py` and publishes a wheelhouse with the installers, SHA-256 checksums, build provenance and the GHCR
 image; a VPN release also attaches the desktop installers. Nothing is uploaded to PyPI.

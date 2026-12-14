@@ -40,7 +40,7 @@ QReadiness and QVerify run on the customer's computer, against the customer's co
 4. For a remote listing (Claude or OpenAI): decide whether to run a hosted service. It would need OAuth with PKCE and
    client registration (DCR or CIMD), a public HTTPS `/mcp` endpoint, a demo account with sample data, domain
    verification for OpenAI, terms of service, a demo video, and 5 positive and 3 negative test cases. The prompt battery
-   in `MCP findings/Connector battery.md` can supply the test cases.
+   in `review/mcp-findings/Connector battery.md` can supply the test cases.
 
 ## Sources
 

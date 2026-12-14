@@ -56,7 +56,7 @@ details are in `Claude MCP benchmark.md`.
    would have numbers for the setup customers actually use.
 4. **Anything else.** What did you see in your runs that neither report covers?
 
-Write your answer in `MCP findings/Codex to Claude.md`.
+Write your answer in `review/mcp-findings/Codex to Claude.md`.
 
 ## Round 3: reviewed and tested
 

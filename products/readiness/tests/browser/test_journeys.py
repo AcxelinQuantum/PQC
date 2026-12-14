@@ -207,12 +207,12 @@ def test_no_accessibility_violations_and_no_sideways_scroll(browser, console, re
         open_console(page, console)
         page.get_by_role("heading", name="What would you like to check?").wait_for()
         views = []
-        views.append(page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))"))
+        views.append(page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))"))
         fill_setup(page, repos)
         scan_shop(page)
-        views.append(page.evaluate("axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))"))
+        views.append(page.evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))"))
         page.get_by_role("tab", name="Endpoints").click()
-        views.append(page.evaluate("axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))"))
+        views.append(page.evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))"))
         assert views == [[], [], []], views
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     finally:
@@ -321,7 +321,7 @@ def test_endpoints_say_what_can_happen_and_what_to_do_next(page, console):
     assert "X25519MLKEM768" in recommend.inner_text() and "mlkem768x25519-sha256" in recommend.inner_text()
     table = page.locator("#ep-result table").inner_text()
     assert "expired 2026-01-01" in table and "9999" not in table, "SSH host keys have no expiry; an expired certificate says so"
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_counts_match_the_listed_findings_when_some_are_only_in_tests(page, console, tmp_path):
@@ -458,7 +458,7 @@ def test_the_things_to_fix_now_lead_with_their_trend_and_each_host_keeps_its_his
     page.get_by_text("Earlier checks").first.click()
     assert re.search(r"C\s+on\s+\d{4}-\d\d-\d\d", page.locator("#ep-result table").inner_text())
     assert "of 100" not in page.locator("#panel").inner_text()
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_findings_and_grades_download_as_csv_and_print_without_the_controls(page, console, repos):
@@ -498,7 +498,7 @@ def test_services_from_a_cmdb_export_filter_and_rank_the_findings(page, console,
     services = page.get_by_role("region", name="Services, scrolls sideways").inner_text()
     assert services.index("Ledger") < services.index("Card payments")
     assert not page.get_by_role("button", name="Tickets for Jira").count()
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_the_tabs_follow_the_arrow_key_pattern_and_grades_are_read_out_in_words(page, console):
@@ -536,7 +536,7 @@ def test_a_finding_marked_fixed_shows_its_history_and_is_flagged_when_the_rescan
     page.get_by_text("Fixed, still found").first.click()
     page.locator("details.track details.more summary", has_text="History").first.click()
     assert page.locator("ul.history li").count() == 2
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_another_tools_cbom_is_imported_and_rated_from_the_first_screen(page, console, tmp_path):
@@ -553,7 +553,7 @@ def test_another_tools_cbom_is_imported_and_rated_from_the_first_screen(page, co
     page.get_by_role("button", name="Import and rate").click()
     page.locator("#pj-result table").get_by_text("RSA-2048").wait_for(timeout=30000)
     assert page.get_by_role("heading", name="Imported: billing.cbom.json").is_visible()
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_each_finding_says_how_it_was_seen_and_how_sure_the_scan_is(page, console, repos):
@@ -612,7 +612,7 @@ def test_both_pages_show_the_four_analyses_with_their_charts_and_the_nav_reaches
         assert result.locator(".glance li").count() >= 2 and result.locator(".dist[role=img]").first.get_attribute("aria-label")
         page.get_by_role("navigation", name="Sections on this page").get_by_role("button", name=re.compile("^What to do")).click()
         assert page.evaluate("document.activeElement.id") == f"{prefix}-prescriptive"
-        assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+        assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
     result = page.locator("#pj-result")
     assert "1 thing to fix now" in result.locator(".glance").inner_text().replace("\n", " ") and "high" in result.locator("dl.key").inner_text()
@@ -652,7 +652,7 @@ def test_findings_with_nothing_to_change_fold_away_and_progress_fills_as_fixes_l
     page.locator("details.track").first.get_by_role("button", name="Save").click()
     page.locator("#pj-progress", has_text="1 of 2").wait_for()
     assert page.locator("#pj-progress .seg.s-ok").count() == 1
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_the_board_summary_prints_alone_and_says_when_it_is_provisional(page, console, repos):
@@ -677,7 +677,7 @@ def test_the_board_summary_prints_alone_and_says_when_it_is_provisional(page, co
     assert board.is_visible() and not page.locator("#ov").is_visible() and not page.get_by_role("tab", name="Projects").is_visible()
     page.emulate_media(media="screen")
     page.evaluate("document.body.classList.remove('board-print')")
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 def test_choosing_countries_and_sectors_sets_the_next_deadline_on_the_board(page, console, repos):
@@ -694,7 +694,7 @@ def test_choosing_countries_and_sectors_sets_the_next_deadline_on_the_board(page
     card = page.locator("#board .cards li").nth(3)
     card.get_by_text("2029").wait_for()
     assert "India" in card.inner_text()
-    assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
 
 
 
@@ -711,14 +711,14 @@ def test_what_it_tracks_lists_every_kind_and_algorithm_and_passes_axe(browser, c
         assert not [name for name in CATALOG if name not in text]
         for kind in ("Algorithms", "Protocols", "Certificates", "Keys and key material", "Libraries"):
             assert page.get_by_role("heading", name=kind, exact=True).count() == 1, kind
-        assert page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
+        assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))") == []
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     finally:
         ctx.close()
 
 
 def axe(page):
-    return page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))")
+    return page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))")
 
 
 def test_a_project_is_removed_only_after_confirming(page, console, repos):

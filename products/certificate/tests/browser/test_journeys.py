@@ -69,7 +69,7 @@ def issue(page, cn, kind="A service"):
 
 
 def axe(page):
-    return page.evaluate("axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))")
+    return page.evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))")
 
 
 def test_first_run_signs_in_without_a_ticket_or_cookie_and_creates_the_ca(page, console):

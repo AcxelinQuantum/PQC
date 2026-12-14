@@ -76,7 +76,7 @@ def invitation(tmp_path, monkeypatch):
 
 
 def axe(page):
-    return page.evaluate(AXE.read_text() + ";axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))")
+    return page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))")
 
 
 def closed(page, why=None):
@@ -201,7 +201,7 @@ def test_the_window_tour(browser, window):
     card = page.locator(".tour-card")
     expect(card).to_contain_text("Step 1 of 6")
     expect(card).not_to_contain_text(re.compile(r"\b(Two|Three|Four|Five|Seven|Eight) short steps"))
-    assert page.evaluate(AXE.read_text() + ";axe.run('.tour-card').then(r=>r.violations.map(v=>v.id))") == []
+    assert page.evaluate(AXE.read_text() + ";Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run('.tour-card')).then(r=>r.violations.map(v=>v.id))") == []
     page.click(".tour-card .go")
     expect(card).to_contain_text("Step 2 of 6")
     page.click(".tour-card button:has-text('Back')")

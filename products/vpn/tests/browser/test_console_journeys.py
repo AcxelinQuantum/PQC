@@ -254,7 +254,7 @@ def test_a_new_administrator_creates_the_certificate_authority_in_the_console(br
 def test_every_tab_passes_axe_and_fits_the_screen(browser, console, width, scheme):
     c, page = opened(browser, console, viewport={"width": width, "height": 900}, color_scheme=scheme)
     axe = AXE.read_text()
-    run = "axe.run().then(r=>r.violations.map(v=>v.id+': '+v.help))"
+    run = "Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>0))).then(()=>axe.run()).then(r=>r.violations.map(v=>v.id+': '+v.help))"
     found = {"sites": page.evaluate(axe + ";" + run)}
     for tab in ("People", "Health"):
         page.get_by_role("tab", name=tab).click()

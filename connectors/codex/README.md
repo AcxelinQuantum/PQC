@@ -14,7 +14,7 @@ default. The first start on Windows can take 30 to 40 seconds while Microsoft De
 than Codex waits by default, so the start timeout is 120 s.
 
 Tested with the Codex CLI on GPT-6.2-Sol: Codex launched both servers from its own configuration and answered the 15
-prompts in `MCP findings/Connector battery.md` through them. The tools, refusals and privacy notes are the same as for
+prompts in `review/mcp-findings/Connector battery.md` through them. The tools, refusals and privacy notes are the same as for
 Claude: see [the Claude plugin's README](../claude/README.md).
 
 Listing in OpenAI's plugin directory needs a public HTTPS server with OAuth; see [listing.md](../listing.md).

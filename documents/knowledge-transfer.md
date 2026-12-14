@@ -506,9 +506,9 @@ the starting point.
 
 | Where | What |
 |---|---|
-| Releases | Core 2.0.0, QReadiness 2.0.0, QGuard 2.0.0, QIPVPN 2.0.0 and QVerify 0.2.0 are on `main` but not released. Release by pushing the tags in order (*Part 8*) |
+| Releases | Everything on `main` was released on 10 Dec 2026 (core 2.1.2, QGuard 3.0.0, QCertificate 1.0.0, QIPVPN 2.2.0, QReadiness 2.2.0, QVerify 0.4.0). The current list of open items is `docs/open-issues.md` |
 | Distribution | The repository and its releases are public, while the licence calls the software confidential and the website says access is by request. Decide which is intended |
-| Update signing key | `update` refuses every release until the key exists: run `python tools/sign_release.py keygen PRIVATE.pem`, commit the public key it writes, put PRIVATE.pem's text in the secret `RELEASE_SIGNING_KEY`, keep the file offline. Prove the release workflow's new steps with a test tag |
+| Update signing key | The key exists (public half in core, private half in the `RELEASE_SIGNING_KEY` secret). Its offline copy must move from the developer to the company vault (`docs/third-party.md`) |
 | Code signing | The QIPVPN desktop installers aren't signed (Authenticode, Apple notarisation) |
 | Container images | GHCR images can't be pulled anonymously yet, so customers build them |
 | AI directories | The Claude plugin needs the logo as its icon, an approved privacy policy and a submission in Claude's portal; remote listings (Claude, OpenAI) need a hosted service decision (`connectors/listing.md`) |
