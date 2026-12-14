@@ -42,6 +42,7 @@ Everything on `main` was released on 10 December 2026. Release history is in eac
 | Release, deploy, roll back | `docs/deployment.md` |
 | Run it | `docs/operations.md`, each product's `docs/manual.md` |
 | Accounts and services | `docs/third-party.md` |
+| Copies for non-developers (product pages, standards, films) | SharePoint, https://acxelinquantum.sharepoint.com/sites/AcxelinQuantum/Shared%20Documents/QuantumComputing/Solution%20Accelerator |
 | What is unfinished | `docs/open-issues.md` |
 | Why things are the way they are | `docs/sessions/` (redacted histories of the AI-assisted sessions), CHANGELOGs, `review/` |
 | Security model | each product's `docs/threat-model.md`, `SECURITY.md` |
@@ -110,3 +111,4 @@ is required to work on the code.
 | Date | Change |
 |---|---|
 | 2026-12-14 | First version, written at handoff |
+| 2026-12-14 | SharePoint locations recorded; merged branches deleted |

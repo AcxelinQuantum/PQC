@@ -39,7 +39,7 @@ Latest commit on `main` before the handoff: `16d5213` (10 Dec 2026). 41 version 
 | Branch | State |
 |---|---|
 | `main` | The only branch to develop from |
-| `origin/customer-journey`, `customer-journey-stage-2`, `customer-journey-stage-3`, `hardening`, `products-split` | Fully merged into `main`; safe to delete |
+| `origin/customer-journey`, `customer-journey-stage-2`, `customer-journey-stage-3`, `hardening`, `products-split` | Fully merged into `main`; deleted from GitHub on 14 Dec 2026 |
 | `review/readiness-verify` (local on the developer's machine, not on GitHub) | 9 commits not in `main` (4 Dec 2026: QReadiness and QVerify hardening, review report). Probably superseded by QReadiness 2.2.0 and QVerify 0.4.0: **Not verified** |
 | Other local branches (`ci-fixes`, `claude/*`, `review/all-products`) | Merged; safe to delete |
 

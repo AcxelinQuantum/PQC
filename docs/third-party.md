@@ -19,7 +19,7 @@ entry name once it exists.
 | Claude plugin marketplace | QReadiness and QVerify MCP connectors (`/plugin install acxelin-quantum --marketplace AcxelinQuantum/PQC`) | `.claude-plugin/marketplace.json`, `connectors/claude` | Served from the GitHub repository; directory submission not made (`connectors/listing.md`) | None | n/a |
 | Codex (OpenAI) | MCP setup for Codex users; used during development for reviews | `connectors/codex` | Developer's own accounts were used for development; **Not verified** | None stored in the repository | n/a |
 | OpenVPN Inc. installer | Bundled unchanged in the QIPVPN Windows Setup | https://openvpn.net | n/a | None | n/a |
-| SharePoint | Company project folders for this handoff | https://acxelinquantum.sharepoint.com/sites/AcxelinQuantum | Company | Company Microsoft 365 sign-in | n/a |
+| SharePoint | Handoff copies for non-developers: `QuantumComputing/Solution Accelerator` (HANDOFF and one page per product), `QuantumComputing/Research Papers` (standards reading list), `QuantumComputing/Videos/PQC` (product films). The repository stays the source of truth | https://acxelinquantum.sharepoint.com/sites/AcxelinQuantum/Shared%20Documents/QuantumComputing/Solution%20Accelerator | Company. The site is a **public** Microsoft 365 group (19 members), so these folders are open to every member; restricting them is the owner's call | Company Microsoft 365 sign-in | n/a |
 
 ## To do at handoff
 
