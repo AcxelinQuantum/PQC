@@ -447,7 +447,23 @@ class VPNConsole:
 
     @task
     def invite(self, body):
-        name = _text(body, "name", "the person's name", NAME)
+        raw = body.get("names") if isinstance(body.get("names"), list) else body.get("name")
+        if isinstance(raw, list):
+            parts = [str(x).strip() for x in raw if str(x).strip()]
+        elif isinstance(raw, str):
+            parts = [x.strip() for x in re.split(r"[,\r\n]+", raw) if x.strip()]
+        else:
+            parts = []
+        if not parts:
+            raise ValueError("Enter the person's name")
+        if len(parts) > 50:
+            raise ValueError("Invite at most 50 people at a time")
+        if len(set(parts)) != len(parts):
+            raise ValueError("Remove duplicate names before inviting")
+        for n in parts:  # all checked before any invitation is made, so one bad name never leaves the others half-issued
+            if not join.GATEWAY_NAME.fullmatch(n):
+                raise ValueError(f"{n!r} is not a certificate name the gateway admits: up to 64 letters, digits, dot, dash, underscore and @, "
+                                 "starting with a letter or digit, such as alice@acme.example")
         hours = body.get("hours", 24)
         if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 < hours <= 24 * 30:
             raise ValueError("An invitation lasts between a few minutes and 30 days (hours)")
@@ -457,9 +473,17 @@ class VPNConsole:
                              "gateway's name first" if self._load("settings.json", {}) else
                              "Say where invitations point first: the name people's computers reach your VPN gateway by "
                              "(its enrollment service and port follow from it)")
-        data, expires = join.make(ca, name, s["enroll"], s["gateway"], s["gateway_name"], hours)
-        self.audit("invite", {"name": name, "expires": expires, "token": join.token_id(data)})
-        return 200, core.Download(f"{name}.acxinvite", data, "application/json")
+        if len(parts) == 1:
+            data, expires = join.make(ca, parts[0], s["enroll"], s["gateway"], s["gateway_name"], hours)
+            self.audit("invite", {"name": parts[0], "expires": expires, "token": join.token_id(data)})
+            return 200, core.Download(f"{parts[0]}.acxinvite", data, "application/json")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for n in parts:
+                data, expires = join.make(ca, n, s["enroll"], s["gateway"], s["gateway_name"], hours)
+                self.audit("invite", {"name": n, "expires": expires, "token": join.token_id(data)})
+                z.writestr(f"{n}.acxinvite", data)
+        return 200, core.Download("acxelin-invitations.zip", buf.getvalue(), "application/zip")
 
     @task
     def revoke(self, body):
@@ -542,6 +566,20 @@ def run(home, port=8901, open_browser=True, ca_dir=None, host="127.0.0.1"):
     return 0
 
 
+def find_ca(cwd=None):
+    """Auto-detect a gateway CA created by `setup` (./acxelin-vpn/pki), `ca init` (./pki), or `setup --gateway` (/var/lib/acxelin-vpn/ca)."""
+    base = Path(cwd or Path.cwd())
+    if (base / "pki" / "ca.crt").is_file() and os.access(base / "pki", os.R_OK):
+        return "pki" if cwd is None else (base / "pki").resolve()
+    for d in (base / "acxelin-vpn" / "pki", Path("/var/lib/acxelin-vpn/ca")):
+        try:
+            if (d / "ca.crt").is_file() and os.access(d, os.R_OK):
+                return d.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def cmd_console(a):
     import sys
     home = Path(a.home) if a.home else console_home()
@@ -554,7 +592,7 @@ def cmd_console(a):
             sys.exit("acxelin-qipvpn: console link prints only to a terminal (a sign-in address must never go into a log); "
                      "run it in an interactive session")
         return 0
-    ca = a.ca or ("pki" if Path("pki/ca.crt").exists() else None)  # the folder the manual creates with `ca init --dir pki`
+    ca = a.ca or find_ca()
     return run(home, a.port, open_browser=not a.no_browser and not a.container, ca_dir=ca, host="0.0.0.0" if a.container else "127.0.0.1")
 
 

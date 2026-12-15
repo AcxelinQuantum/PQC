@@ -277,12 +277,28 @@ async function peopleView() {
     h("details", {style: "margin-top:8px"}, h("summary", {}, "Different port or enrollment address"),
       ...field("gw-port", "OpenVPN port", port), ...field("gw-enroll", "Enrollment address", enroll, "Leave empty for https://NAME:9443.")),
     h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn", onclick: save}, "Save")));
-  const who = h("input", {type: "text", id: "who", autocomplete: "off", placeholder: "alice"});
+  const who = h("input", {type: "text", id: "who", autocomplete: "off", placeholder: "alice (or alice, bob)"});
   const hours = h("input", {type: "text", id: "hours", value: "24", inputmode: "numeric"});
   const invite = async (ev) => {
     ev.preventDefault();
-    try { const f = await acx.download("people/invite", {name: who.value, hours: Number(hours.value)}); say(""); $("#invited").replaceChildren(h("p", {class: "ok-msg"}, "Downloaded " + f + ". Send it to " + who.value + " through a channel you trust. It works once, within " + hours.value + " hours.")); who.value = ""; await paintPeople(); }
-    catch (e) { say(e.status === 401 ? "This session has ended. Run the console command again to open a new one." : e.message); }
+    const entered = who.value.trim(), hrs = Number(hours.value);
+    try {
+      const f = await acx.download("people/invite", {name: entered, hours: hrs});
+      say("");
+      const many = f.endsWith(".zip");
+      const note = many
+        ? "Your Acxelin QIPVPN invitation file is attached. Open it in the Acxelin QIPVPN app (or run: acxelin-qipvpn join NAME.acxinvite) within " + hrs + " hours to connect."
+        : "Your Acxelin QIPVPN invitation (" + f + ") is attached. Open it in the Acxelin QIPVPN app (or run: acxelin-qipvpn join " + f + ") within " + hrs + " hours to connect.";
+      const copyBtn = h("button", {class: "btn quiet small", type: "button", onclick: async () => {
+        try { await navigator.clipboard.writeText(note); copyBtn.textContent = "Copied"; } catch (e) { copyBtn.textContent = "Select and copy"; }
+      }}, "Copy instructions");
+      const mail = h("a", {class: "btn quiet small", href: "mailto:?subject=" + encodeURIComponent("Your Acxelin QIPVPN invitation") + "&body=" + encodeURIComponent(note)}, "Draft email");
+      $("#invited").replaceChildren(
+        h("p", {class: "ok-msg"}, "Downloaded " + f + ". Send " + (many ? "each file inside it" : "it to " + entered) + " through a channel you trust. Works once, within " + hrs + " hours."),
+        h("div", {class: "row", style: "margin-top:8px"}, copyBtn, mail));
+      who.value = "";
+      await paintPeople();
+    } catch (e) { say(e.status === 401 ? "This session has ended. Run the console command again to open a new one." : e.message); }
   };
   const left = [];
   if (!ready) {
@@ -290,8 +306,8 @@ async function peopleView() {
       h("p", {class: "lede"}, "Invitations tell people's computers where to connect. You set this once."), gatewayForm()));
   } else {
     left.push(h("form", {onsubmit: invite}, h("h2", {}, "Invite someone"),
-      h("p", {class: "lede"}, "You download a file and send it to them. They open it in the Acxelin QIPVPN app and connect."),
-      ...field("who", "Their name", who, "Shown here when they connect, and on their certificate."),
+      h("p", {class: "lede"}, "Enter one name for a single file, or comma-separated names for a zip of invitations. They open their file in the Acxelin QIPVPN app and connect."),
+      ...field("who", "Their name", who, "Shown here when they connect, and on their certificate. Separate multiple names with commas."),
       ...field("hours", "The file works for (hours)", hours),
       h("div", {class: "row", style: "margin-top:14px"}, h("button", {class: "btn", type: "submit"}, "Download invitation")), h("div", {id: "invited", "aria-live": "polite"})));
     if (openvpn) left.push(h("p", {class: "legend", style: "margin-top:18px"}, "They connect to " + s.gateway + " with OpenVPN (ML-KEM-1024, ML-DSA-87). ",

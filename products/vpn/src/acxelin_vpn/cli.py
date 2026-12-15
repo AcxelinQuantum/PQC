@@ -47,9 +47,9 @@ def cmd_vpn(a):
         if s:  # `app --no-apply`, or the tray's service before it has a tunnel: no status file, but a window to ask
             print(json.dumps(s, indent=1) if a.json else describe_vpn(s, a.details))
             return 0 if s["state"] == "protected" else 1
-    if a.cmd in ("invite", "join", "app", "desktop", "setup", "openvpn-profile"):
+    if a.cmd in ("invite", "join", "app", "desktop", "setup", "serve", "openvpn-profile"):
         return {"invite": cmd_invite, "join": cmd_join, "app": cmd_app, "desktop": cmd_desktop, "setup": cmd_setup,
-                "openvpn-profile": cmd_openvpn_profile}[a.cmd](a)
+                "serve": cmd_serve, "openvpn-profile": cmd_openvpn_profile}[a.cmd](a)
     try:
         ch = Charon(load_config(a.config).vici if a.config else a.vici or "unix:///var/run/charon.vici")
     except CharonError:
@@ -129,22 +129,83 @@ def exposed(address):
 
 def cmd_invite(a):
     from acxelin_core.files import write
-    from . import join
-    if not a.enroll.startswith("https://"):
+    from . import join, setup
+    names = list(a.name)
+    if a.out and len(names) > 1:
+        raise ValueError("--out works with one name; use --out-dir DIR when inviting several people")
+    if a.out and a.out_dir:
+        raise ValueError("use either --out FILE or --out-dir DIR, not both")
+    for n in names:  # all checked before any invitation is made, so one bad name never leaves the others half-issued
+        if not join.GATEWAY_NAME.fullmatch(n):
+            raise ValueError(f"{n!r} is not a certificate name the gateway admits: up to 64 letters, digits, dot, dash, underscore and @, "
+                             "starting with a letter or digit, such as alice@acme.example")
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate name in the invitation list")
+    if a.enroll and not a.enroll.startswith("https://"):
         raise ValueError("--enroll must be the https:// address of `acxelin-qipvpn ca serve`")
-    out = Path(a.out or f"{a.name}.acxinvite")
-    if out.exists():
-        raise ValueError(f"{out} already exists; choose another --out")
+    defaults = {}
+    if a.config or not (a.enroll and a.gateway):
+        defaults = setup.gateway_defaults(setup.find_gateway(a.config))
+    ca_dir = Path(a.dir or defaults.get("ca_dir") or "pki")
+    enroll = a.enroll or defaults["enroll"]
+    gateway = a.gateway or defaults["gateway"]
+    server_name = a.server_name or (defaults.get("gateway_name") if not a.gateway else None)
+    if not enroll.startswith("https://"):
+        raise ValueError("--enroll must be the https:// address of `acxelin-qipvpn ca serve`")
+    out_dir = Path(a.out_dir) if a.out_dir else None
+    targets = [Path(a.out)] if a.out else [(out_dir / f"{n}.acxinvite" if out_dir else Path(f"{n}.acxinvite")) for n in names]
+    for out in targets:
+        if out.exists():
+            raise ValueError(f"{out} already exists; choose another --out or --out-dir")
+    a.dir = str(ca_dir)
     ca_commands.require_ca(a)
-    data, expires = join.make(CA(a.dir), a.name, a.enroll, a.gateway, a.server_name, a.hours)
-    write(out, data, secret=True)
-    audit.record(a.dir, "invite", name=a.name, expires=expires, token=join.token_id(data))
-    ca_commands.keep_owner(a.dir)
-    if os.name != "nt" and os.geteuid() == 0 and os.environ.get("SUDO_UID") and not out.is_symlink():  # the file is the administrator's
-        os.chown(out, int(os.environ["SUDO_UID"]), int(os.environ.get("SUDO_GID", os.environ["SUDO_UID"])), follow_symlinks=False)
-    print(f"wrote {out}: it lets {a.name} enroll once before {expires} and then connect to {a.gateway}.\n"
-          f"Send it through a channel you trust (it holds a one-time token and the CA fingerprint the device will trust).\n"
-          f"On the device, in an administrator terminal: acxelin-qipvpn join {out.name}")
+    if out_dir:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    ca = CA(ca_dir)
+    written = []
+    for n, out in zip(names, targets):
+        data, expires = join.make(ca, n, enroll, gateway, server_name, a.hours)
+        write(out, data, secret=True)
+        audit.record(ca_dir, "invite", name=n, expires=expires, token=join.token_id(data))
+        if os.name != "nt" and os.geteuid() == 0 and os.environ.get("SUDO_UID") and not out.is_symlink():
+            os.chown(out, int(os.environ["SUDO_UID"]), int(os.environ.get("SUDO_GID", os.environ["SUDO_UID"])), follow_symlinks=False)
+        written.append((n, out, expires))
+    ca_commands.keep_owner(ca_dir)
+    for n, out, expires in written:
+        print(f"wrote {out}: lets {n} enroll once before {expires} and connect to {gateway}.")
+    print("Send each file through a channel you trust (it holds a one-time token and the CA fingerprint).\n"
+          f"Message to send: \"Open {written[0][1].name} in the Acxelin QIPVPN app (or run: acxelin-qipvpn join {written[0][1].name}) to connect.\"")
+    return 0
+
+
+def cmd_serve(a):
+    """Start both the EST enrollment service and the OpenVPN gateway from one gateway.toml."""
+    from acxelin_core.pki.est import serve as serve_est
+    from . import openvpn, setup
+    conf = setup.find_gateway(a.config)
+    info = setup.gateway_defaults(conf)
+    cfg = openvpn.load_gateway(conf)
+    ca_dir = info["ca_dir"]
+    cert, key = info.get("cert") or cfg.cert, info.get("key") or cfg.key
+    passphrase = ca_commands.ca_passphrase(ca_dir)
+    est_srv = serve_est(ca_dir, a.enroll_listen, cert, key, passphrase)
+    est_thread = threading.Thread(target=est_srv.serve_forever, daemon=True, name="est-enroll")
+    est_thread.start()
+    try:
+        gw = openvpn.Gateway(cfg).start()
+    except Exception:
+        est_srv.stop()
+        raise
+    print(f"Enrollment on https://{a.enroll_listen}/.well-known/est and OpenVPN gateway {cfg.name} on {cfg.listen} (UDP). Ctrl+C stops both.")
+    if cfg.metrics:
+        serve_http(cfg.metrics, {"/metrics": (METRICS, gw.metrics), "/status": (JSON, lambda: json.dumps(gw.status(), default=str))})
+        exposed(cfg.metrics)
+
+    def stop_both():
+        est_srv.stop()
+        gw.shutdown()
+
+    run_until_signal(gw.stop.wait, stop_both)
     return 0
 
 
@@ -446,9 +507,10 @@ Start here:
   acxelin-qipvpn doctor                       check that this machine can run a gateway or join one
   acxelin-qipvpn setup NAME --gateway --route CIDR
                                             on the Linux gateway, with sudo: CA, enrollment and gateway as services
-  acxelin-qipvpn invite NAME ...              administrator: one file that lets a person join (setup prints it)
+  acxelin-qipvpn serve                        start enrollment and the gateway together from gateway.toml
+  acxelin-qipvpn invite alice [bob ...]       administrator: one file per person (auto-reads gateway.toml)
   acxelin-qipvpn join NAME.acxinvite          on the person's computer: enroll and connect in one step
-  acxelin-qipvpn --help                       every command (setup, gateway, app, desktop, status, ca ...)
+  acxelin-qipvpn --help                       every command (setup, serve, gateway, app, desktop, status, ca ...)
 With sudo, type the command's full path (`command -v acxelin-qipvpn` prints it): sudo does not search ~/.local/bin."""
 
 
@@ -492,13 +554,19 @@ def parser():
     p.add_argument("--force", action="store_true", help="replace an existing gateway.toml and gateway certificate (the CA is kept)")
     p.add_argument("--gateway", action="store_true", help="Linux, as root: also install and start the CA's enrollment service, the "
                                                           "gateway and daily CA maintenance as systemd services, then print the first invitation command")
-    p = v.add_parser("invite", parents=[common], help="administrator: one file that lets a person enroll and connect with `join`")
-    p.add_argument("name", help="the person's or device's certificate name (also add it to the gateway's users list, if it has one)")
-    p.add_argument("--enroll", required=True, metavar="URL", help="the enrollment service, https://host:9443 (see `ca serve`)")
-    p.add_argument("--gateway", required=True, metavar="HOST:PORT", help="the OpenVPN gateway's address, such as vpn.acme.example:1194")
+    p = v.add_parser("invite", help="administrator: one file per person to enroll and connect (auto-reads gateway.toml when flags are omitted)")
+    p.add_argument("name", nargs="+", help="one or more person or device certificate names")
+    p.add_argument("--config", metavar="FILE", help="gateway.toml to read CA, enrollment and gateway settings from (auto-detected if omitted)")
+    p.add_argument("--dir", help="CA folder (auto-detected from gateway.toml if omitted)")
+    p.add_argument("--enroll", metavar="URL", help="the enrollment service, https://host:9443 (auto-detected from gateway.toml if omitted)")
+    p.add_argument("--gateway", metavar="HOST:PORT", help="the OpenVPN gateway's address (auto-detected from gateway.toml if omitted)")
     p.add_argument("--server-name", help="the name in the gateway's certificate, which the computer checks, if it is not HOST")
-    p.add_argument("--hours", type=positive(float), default=24, help="how long the invitation can be used (default: 24)")
-    p.add_argument("--out", help="the invitation file (default: NAME.acxinvite)")
+    p.add_argument("--hours", type=positive(float), default=24, help="how long each invitation can be used (default: 24)")
+    p.add_argument("--out", help="the invitation file for a single name (default: NAME.acxinvite)")
+    p.add_argument("--out-dir", metavar="DIR", help="folder to write invitation files into")
+    p = v.add_parser("serve", help="start both the enrollment service and the OpenVPN gateway from gateway.toml")
+    p.add_argument("--config", metavar="FILE", help="gateway.toml (auto-detected from ./acxelin-vpn, . or /etc/acxelin-vpn if omitted)")
+    p.add_argument("--enroll-listen", default="0.0.0.0:9443", metavar="HOST:PORT", help="enrollment listen address (default: 0.0.0.0:9443)")
     p = v.add_parser("join", help="enroll this computer from an invitation file and connect it, in one step")
     p.add_argument("invitation", help="the .acxinvite file from your administrator")
     p.add_argument("--device", help="folder for this computer's certificate and key (default: next to the invitation, named after it)")

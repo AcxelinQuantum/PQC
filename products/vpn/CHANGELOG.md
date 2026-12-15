@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Easier setup, running and invitations: added `acxelin-qipvpn serve` to start the EST enrollment service and OpenVPN gateway together from one `gateway.toml` (auto-detected from `./acxelin-vpn`, `.`, console home or `/etc/acxelin-vpn`); `acxelin-qipvpn invite alice [bob ...]` now auto-reads `gateway.toml` so no flags are needed, supports inviting multiple people at once with `--out-dir`, and prints ready-to-send recipient instructions; `acxelin-qipvpn console` auto-detects `./acxelin-vpn/pki` and `/var/lib/acxelin-vpn/ca`; the console People tab supports comma-separated batch invitations (downloaded as a zip) plus one-click Copy instructions and Draft email buttons (no tokens in URLs). No wire or file format changes; no upgrade action required.
+
 ## 2.2.0
 
 - Renamed: Acxelin QVPN is now **Acxelin QIPVPN**. The command and package are `acxelin-qipvpn`; `acxelin-qvpn` (2.1) and
