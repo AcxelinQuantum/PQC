@@ -42,8 +42,12 @@ sudo "$(command -v acxelin-qipvpn)" setup vpn.acme.example --gateway --route 192
 `setup --gateway` creates the certificate authority, the gateway's and the enrollment service's certificates and a checked
 `gateway.toml` where the shipped systemd units expect them, starts enrollment, the gateway and daily CA maintenance as services,
 and prints the command that invites the first person. sudo does not search `~/.local/bin`, where the installer puts the
-command, so give its full path as above. Plain `acxelin-qipvpn setup vpn.acme.example` (any system, no root) only writes the
-files into `./acxelin-vpn` and prints the commands to start each part yourself.
+command, so give its full path as above. Plain `acxelin-qipvpn setup vpn.acme.example` (any system, no root) writes the
+files into `./acxelin-vpn`; run `acxelin-qipvpn serve` to start enrollment and the gateway together, and
+`acxelin-qipvpn invite alice` (or several names at once: `acxelin-qipvpn invite alice bob`) to create invitation files
+without repeating `--dir`, `--enroll` or `--gateway`. `acxelin-qipvpn console` finds `./acxelin-vpn/pki` or
+`/var/lib/acxelin-vpn/ca` automatically, and its People tab can invite one or several people and copy or draft the
+instructions to send.
 
 On a person's Linux computer, `sudo "$(command -v acxelin-qipvpn)" join alice.acxinvite` enrols, connects and prints
 "Protected" with the key exchange and whether the connection is CNSA 2.0; `acxelin-qipvpn status` reports it from any account.

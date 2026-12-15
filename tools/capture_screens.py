@@ -201,7 +201,10 @@ MAKERS = {"qguard": qguard, "qcertificate": qcertificate, "qvpn": qvpn, "qreadin
 def main(names):
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
-        browser = p.chromium.launch()
+        try:
+            browser = p.chromium.launch()
+        except Exception:
+            browser = p.chromium.launch(channel="chrome")
         for name in names or MAKERS:
             MAKERS[name](browser, Path(tmp))
         browser.close()

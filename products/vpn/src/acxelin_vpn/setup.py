@@ -61,6 +61,48 @@ def _arg(path):
     return shlex.quote(text)
 
 
+def find_gateway(config=None, cwd=None, system_paths=None):
+    """Locate gateway.toml from an explicit path, the current folder (./acxelin-vpn or .), console home, or /etc/acxelin-vpn."""
+    if config:
+        p = Path(config)
+        if not p.is_file():
+            raise ValueError(f"{p} does not exist: give the gateway.toml that `acxelin-qipvpn setup` wrote")
+        return p.resolve()
+    base = Path(cwd or Path.cwd())
+    candidates = [base / "acxelin-vpn" / "gateway.toml", base / "gateway.toml"]
+    if system_paths is None:
+        candidates += [Path.home() / ".acxelin-vpn" / "console" / "gateway.toml", Path("/etc/acxelin-vpn/gateway.toml")]
+    else:
+        candidates += [Path(p) for p in system_paths]
+    for p in candidates:
+        try:
+            if p.is_file():
+                return p.resolve()
+        except OSError:
+            continue
+    raise ValueError("no gateway.toml found here (checked ./acxelin-vpn/gateway.toml, ./gateway.toml and /etc/acxelin-vpn/gateway.toml): "
+                     "run `acxelin-qipvpn setup YOUR-GATEWAY-NAME` first, or pass --config / --enroll / --gateway")
+
+
+def gateway_defaults(config_path):
+    """Read CA folder, gateway address, host name, cert and key from gateway.toml."""
+    from acxelin_core.config import read_toml
+    doc = read_toml(config_path)
+    if "wireguard" in doc and "openvpn" not in doc:
+        raise ValueError(f"{config_path} is a QVPN 1.x WireGuard gateway, which QIPVPN no longer runs: run `acxelin-qipvpn setup` for an "
+                         "OpenVPN gateway and send everyone a new invitation (the CHANGELOG's upgrade steps)")
+    o = doc.get("openvpn")
+    if not isinstance(o, dict) or not o.get("name"):
+        raise ValueError(f"{config_path} has no [openvpn] section with a gateway name")
+    name = str(o["name"])
+    endpoint = str(o.get("endpoint") or f"{name}:1194")
+    if ":" not in endpoint:
+        endpoint += ":1194"
+    ca_path = Path(o["ca"]) if o.get("ca") else Path(config_path).parent / "pki" / "ca.crt"
+    return {"ca_dir": ca_path.parent, "gateway_name": name, "gateway": endpoint, "enroll": f"https://{name}:9443",
+            "cert": o.get("cert"), "key": o.get("key")}
+
+
 def next_steps(conf, name, pki=None, routes=()):
     d = conf.parent
     pki = Path(pki or d / "pki")
@@ -70,14 +112,15 @@ def next_steps(conf, name, pki=None, routes=()):
                f"  the certificate authority in {pki}, shared: its revocation list and passphrase now serve this VPN too\n") +
             f"  gateway/      the gateway's ML-DSA certificate and key\n"
             f"  gateway.toml  its settings, checked\n\n"
-            f"Next, on this machine:\n"
+            f"Quick start: run `acxelin-qipvpn serve --config {_arg(conf)}` (starts enrollment and the gateway together),\n"
+            f"then `acxelin-qipvpn invite alice` (auto-reads gateway.toml). Or start each piece separately:\n"
             f"  1. Enrollment, where invitations are redeemed (port 9443):\n"
             f"     acxelin-qipvpn ca serve --dir {_arg(pki)} --cert {_arg(d / 'gateway' / 'chain.pem')} --key {_arg(d / 'gateway' / 'key.pem')}\n"
             f"  2. The gateway (as root, with OpenVPN 2.7 and OpenSSL 3.5 installed{sudo}):\n"
             f"     acxelin-qipvpn gateway --config {_arg(conf)}\n"
             f"  3. Invite someone, and send them the file:\n"
             f"     acxelin-qipvpn invite alice --dir {_arg(pki)} --enroll https://{name}:9443 --gateway {name}:1194\n"
-            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qipvpn console --ca {_arg(pki)}` shows who is connected once\n"
+            f"Laptops need to reach UDP 1194 and TCP 9443. `acxelin-qipvpn console` shows who is connected once\n"
             f"you add the gateway's status address, http://127.0.0.1:9102."
             + ("" if os.name == "nt" else "\nFor a gateway that keeps running after you log out, as systemd services, run instead on the "
                f"Linux gateway:\n  {as_root(f'acxelin-qipvpn setup {name} --gateway' + ''.join(' --route ' + r for r in routes))}"))
